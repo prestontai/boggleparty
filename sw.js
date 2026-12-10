@@ -1,5 +1,5 @@
-// Boggle Party Offline-First Service Worker (GitHub Pages / PWA)
-const CACHE_NAME = "boggle-party-pwa-v1";
+// Poggle Party Offline Service Worker (Cache-First for Offline Mobile Play)
+const CACHE_NAME = "poggle-party-pwa-v2";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -8,7 +8,7 @@ const CORE_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS))
   );
   self.skipWaiting();
 });
@@ -23,44 +23,32 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  const req = event.request;
-  if (req.method !== "GET") return;
+  if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return;
 
-  const url = new URL(req.url);
-
-  // Never intercept Gemini API calls
-  if (url.hostname.includes("generativelanguage.googleapis.com")) return;
-
-  // Network-first for HTML navigation so GitHub Pages updates pull automatically when online,
-  // with instant offline cache fallback when in airplane mode
-  if (req.mode === "navigate" || req.destination === "document") {
-    event.respondWith(
-      fetch(req)
-        .then((resp) => {
-          const copy = resp.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
-          return resp;
-        })
-        .catch(() =>
-          caches.match(req).then((hit) => hit || caches.match("./index.html") || caches.match("./"))
-        )
-    );
-    return;
-  }
-
-  // Cache-first with background update for Tailwind CDN, Google Fonts, and local assets
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const networkFetch = fetch(req)
+    caches.match(event.request).then((cached) => {
+      if (cached) {
+        fetch(event.request)
+          .then((resp) => {
+            if (resp && resp.status === 200) {
+              const clone = resp.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+            }
+          })
+          .catch(() => {});
+        return cached;
+      }
+      return fetch(event.request)
         .then((resp) => {
           if (resp && (resp.status === 200 || resp.type === "opaque")) {
-            const copy = resp.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
           }
           return resp;
         })
-        .catch(() => cached);
-      return cached || networkFetch;
+        .catch(() => caches.match("./index.html"));
     })
   );
 });
