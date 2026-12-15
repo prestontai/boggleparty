@@ -30,6 +30,8 @@
       --pp-tile-edge: #21033d;
     }
 
+    .hidden { display: none !important; }
+
     * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
@@ -4520,7 +4522,7 @@
       DailyStore.renderLobbyBadge();
       AchievementsStore.renderDockCount();
       if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost")) {
-        navigator.serviceWorker.register("./sw.js").catch(() => {});
+        navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
       }
       if (els.dictStatusBadge) els.dictStatusBadge.innerHTML = "";
     });
