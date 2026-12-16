@@ -890,26 +890,26 @@
 
   <main class="relative z-10 mx-auto max-w-5xl px-2.5 py-2.5 sm:px-5 sm:py-5">
     <!-- ================= SCREEN 1: LOBBY ================= -->
-    <section id="screenLobby" class="mx-auto max-w-xl space-y-3">
-      <div class="bp-card rounded-3xl p-4 sm:p-5">
-        <div class="flex items-center justify-center pb-2.5">
-          <h1 class="font-display flex items-center gap-1.5 text-lg font-bold tracking-wide text-white sm:text-xl leading-none"><span id="lobbySeasonEmoji" class="seasonal-bob hidden"></span><span>New Game</span></h1>
+    <section id="screenLobby" class="mx-auto max-w-xl space-y-4 pt-1">
+      <div class="bp-card rounded-3xl p-5 sm:p-6">
+        <div class="flex items-center justify-center pb-3.5">
+          <h1 class="font-display flex items-center gap-2 text-xl font-bold tracking-wide text-white sm:text-2xl leading-none"><span id="lobbySeasonEmoji" class="seasonal-bob hidden"></span><span>New Game</span></h1>
         </div>
 
-        <div class="space-y-3">
+        <div class="space-y-4">
           <!-- Mode -->
           <div>
-            <div class="grid grid-cols-3 gap-2" id="modeGroup">
-              <button data-mode="party" class="seg-btn active rounded-xl px-2 py-2.5 text-center">
-                <div class="text-xs sm:text-sm font-extrabold">🎉 Party</div>
+            <div class="grid grid-cols-3 gap-2.5" id="modeGroup">
+              <button data-mode="party" class="seg-btn active rounded-2xl px-2 py-3 text-center">
+                <div class="text-sm font-extrabold">🎉 Party</div>
               </button>
-              <button data-mode="survival" class="seg-btn rounded-xl px-2 py-2.5 text-center">
-                <div class="text-xs sm:text-sm font-extrabold">⏱️ Survival</div>
+              <button data-mode="survival" class="seg-btn rounded-2xl px-2 py-3 text-center">
+                <div class="text-sm font-extrabold">⏱️ Survival</div>
               </button>
-              <button data-mode="daily" class="seg-btn rounded-xl px-2 py-2.5 text-center">
+              <button data-mode="daily" class="seg-btn rounded-2xl px-2 py-3 text-center">
                 <div class="flex items-center justify-center gap-1">
-                  <span class="text-xs sm:text-sm font-extrabold">📅 Daily</span>
-                  <span id="dailyStreakBadge" class="hidden rounded bg-[#ffe600] px-1 py-0.5 text-[9px] font-black text-[#1e0338]">🔥0</span>
+                  <span class="text-sm font-extrabold">📅 Daily</span>
+                  <span id="dailyStreakBadge" class="hidden rounded bg-[#ffe600] px-1 py-0.5 text-[10px] font-black text-[#1e0338]">🔥0</span>
                 </div>
                 <div id="dailyStatusSub" class="hidden"></div>
               </button>
@@ -917,61 +917,61 @@
           </div>
 
           <!-- Grid Size & Min Letters -->
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-2 gap-3.5">
             <div>
-              <label class="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-300">Grid</label>
+              <label class="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-200">Grid</label>
               <div class="grid grid-cols-3 gap-1.5" id="gridGroup">
-                <button data-grid="4" class="seg-btn active rounded-xl py-2 text-xs font-extrabold">4×4</button>
-                <button data-grid="5" class="seg-btn rounded-xl py-2 text-xs font-extrabold">5×5</button>
-                <button data-grid="6" class="seg-btn rounded-xl py-2 text-xs font-extrabold">6×6</button>
+                <button data-grid="4" class="seg-btn active rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">4×4</button>
+                <button data-grid="5" class="seg-btn rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">5×5</button>
+                <button data-grid="6" class="seg-btn rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">6×6</button>
               </div>
             </div>
             <div>
-              <label class="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-300">Min Letters</label>
+              <label class="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-200">Min Letters</label>
               <div class="grid grid-cols-3 gap-1.5" id="minLenGroup">
-                <button data-minlen="3" class="seg-btn active rounded-xl py-2 text-xs font-extrabold">3+</button>
-                <button data-minlen="4" class="seg-btn rounded-xl py-2 text-xs font-extrabold">4+</button>
-                <button data-minlen="5" class="seg-btn rounded-xl py-2 text-xs font-extrabold">5+</button>
+                <button data-minlen="3" class="seg-btn active rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">3+</button>
+                <button data-minlen="4" class="seg-btn rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">4+</button>
+                <button data-minlen="5" class="seg-btn rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">5+</button>
               </div>
             </div>
           </div>
 
           <!-- Round Timer -->
           <div id="timerSection">
-            <label class="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-300">Timer</label>
+            <label class="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-200">Timer</label>
             <div class="grid grid-cols-5 gap-1.5" id="timerGroup">
-              <button data-time="30" class="seg-btn rounded-xl py-2 text-xs font-extrabold">30s</button>
-              <button data-time="60" class="seg-btn rounded-xl py-2 text-xs font-extrabold">60s</button>
-              <button data-time="90" class="seg-btn active rounded-xl py-2 text-xs font-extrabold">90s</button>
-              <button data-time="120" class="seg-btn rounded-xl py-2 text-xs font-extrabold">120s</button>
-              <button data-time="180" class="seg-btn rounded-xl py-2 text-xs font-extrabold">180s</button>
+              <button data-time="30" class="seg-btn rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">30s</button>
+              <button data-time="60" class="seg-btn rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">60s</button>
+              <button data-time="90" class="seg-btn active rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">90s</button>
+              <button data-time="120" class="seg-btn rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">120s</button>
+              <button data-time="180" class="seg-btn rounded-xl py-2.5 text-xs sm:text-sm font-extrabold">180s</button>
             </div>
           </div>
 
           <!-- Players & Bot Skill -->
-          <div id="partyPlayersSection" class="grid grid-cols-2 gap-3">
+          <div id="partyPlayersSection" class="grid grid-cols-2 gap-3.5">
             <div>
-              <label class="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-300">Players</label>
+              <label class="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-200">Players</label>
               <div class="grid grid-cols-4 gap-1" id="playerCountGroup">
-                <button data-players="1" class="seg-btn rounded-xl py-2 text-[11px] font-extrabold">1P</button>
-                <button data-players="2" class="seg-btn rounded-xl py-2 text-[11px] font-extrabold">2P</button>
-                <button data-players="3" class="seg-btn active rounded-xl py-2 text-[11px] font-extrabold">3P</button>
-                <button data-players="4" class="seg-btn rounded-xl py-2 text-[11px] font-extrabold">4P</button>
+                <button data-players="1" class="seg-btn rounded-xl py-2.5 text-xs font-extrabold">1P</button>
+                <button data-players="2" class="seg-btn rounded-xl py-2.5 text-xs font-extrabold">2P</button>
+                <button data-players="3" class="seg-btn active rounded-xl py-2.5 text-xs font-extrabold">3P</button>
+                <button data-players="4" class="seg-btn rounded-xl py-2.5 text-xs font-extrabold">4P</button>
               </div>
             </div>
             <div id="botSkillWrap">
-              <label class="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-300">Bots</label>
+              <label class="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-200">Bots</label>
               <div class="grid grid-cols-3 gap-1" id="botSkillGroup">
-                <button data-skill="casual" class="seg-btn rounded-xl py-2 text-[11px] font-extrabold">Easy</button>
-                <button data-skill="sharp" class="seg-btn active rounded-xl py-2 text-[11px] font-extrabold">Med</button>
-                <button data-skill="pro" class="seg-btn rounded-xl py-2 text-[11px] font-extrabold">Hard</button>
+                <button data-skill="casual" class="seg-btn rounded-xl py-2.5 text-xs font-extrabold">Easy</button>
+                <button data-skill="sharp" class="seg-btn active rounded-xl py-2.5 text-xs font-extrabold">Med</button>
+                <button data-skill="pro" class="seg-btn rounded-xl py-2.5 text-xs font-extrabold">Hard</button>
               </div>
             </div>
           </div>
 
           <!-- Primary CTA -->
-          <div class="pt-1">
-            <button id="btnStartGame" class="bp-cta font-display w-full rounded-2xl px-6 py-3 text-lg font-bold tracking-wide">
+          <div class="pt-1.5">
+            <button id="btnStartGame" class="bp-cta font-display w-full rounded-2xl px-6 py-4 text-xl font-bold tracking-wide">
               START ROUND
             </button>
           </div>
@@ -979,35 +979,22 @@
       </div>
 
       <!-- Clean 3-Button Bottom Dock: High Scores · Achievements · Help -->
-      <div class="grid grid-cols-3 gap-2">
-        <button id="btnLobbyOpenStats" class="bp-card rounded-2xl px-2 py-2.5 text-center hover:brightness-110 active:scale-[0.98] transition">
-          <div class="text-base leading-none">🏆</div>
-          <div class="mt-1 text-[11px] font-extrabold text-white">High Scores</div>
-          <div id="dockBestScore" class="text-[10px] font-bold text-[#ffe600]">Best: —</div>
+      <div class="grid grid-cols-3 gap-2.5">
+        <button id="btnLobbyOpenStats" class="bp-card rounded-2xl px-2 py-3.5 text-center hover:brightness-110 active:scale-[0.98] transition">
+          <div class="text-xl leading-none">🏆</div>
+          <div class="mt-1.5 text-xs font-extrabold text-white">High Scores</div>
+          <div id="dockBestScore" class="mt-0.5 text-[11px] font-bold text-[#ffe600]">Best: —</div>
         </button>
-        <button id="btnLobbyOpenAch" class="bp-card rounded-2xl px-2 py-2.5 text-center hover:brightness-110 active:scale-[0.98] transition">
-          <div class="text-base leading-none">🏅</div>
-          <div class="mt-1 text-[11px] font-extrabold text-white">Achievements</div>
-          <div id="dockAchCount" class="text-[10px] font-bold text-[#32f58c]">0 / 80</div>
+        <button id="btnLobbyOpenAch" class="bp-card rounded-2xl px-2 py-3.5 text-center hover:brightness-110 active:scale-[0.98] transition">
+          <div class="text-xl leading-none">🏅</div>
+          <div class="mt-1.5 text-xs font-extrabold text-white">Achievements</div>
+          <div id="dockAchCount" class="mt-0.5 text-[11px] font-bold text-[#32f58c]">0 / 80</div>
         </button>
-        <button id="btnOpenHelp" class="bp-card rounded-2xl px-2 py-2.5 text-center hover:brightness-110 active:scale-[0.98] transition">
-          <div class="text-base leading-none">❓</div>
-          <div class="mt-1 text-[11px] font-extrabold text-white">Help</div>
-          <div class="text-[10px] font-bold text-slate-300">Rules &amp; Tips</div>
+        <button id="btnOpenHelp" class="bp-card rounded-2xl px-2 py-3.5 text-center hover:brightness-110 active:scale-[0.98] transition">
+          <div class="text-xl leading-none">❓</div>
+          <div class="mt-1.5 text-xs font-extrabold text-white">Help</div>
+          <div class="mt-0.5 text-[11px] font-bold text-slate-200">Rules &amp; Tips</div>
         </button>
-      </div>
-      <!-- DEBUG SEASON SWITCHER (remove later) -->
-      <div id="debugSeasonBar" class="flex flex-wrap items-center justify-center gap-1 rounded-2xl border border-dashed border-white/35 bg-black/25 px-2.5 py-1.5 backdrop-blur-sm">
-        <span class="mr-1 text-[10px] font-black uppercase tracking-wider text-white/80">🛠️ Debug:</span>
-        <button data-dbg-season="auto" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">Auto</button>
-        <button data-dbg-season="classic" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🎨</button>
-        <button data-dbg-season="cny" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🧧</button>
-        <button data-dbg-season="spring" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🌸</button>
-        <button data-dbg-season="summer" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">☀️</button>
-        <button data-dbg-season="fall" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🍂</button>
-        <button data-dbg-season="halloween" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🎃</button>
-        <button data-dbg-season="thanksgiving" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🦃</button>
-        <button data-dbg-season="christmas" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🎄</button>
       </div>
     </section>
 
@@ -4751,9 +4738,7 @@
     };
     const THEME_CLASSES = ["theme-cny", "theme-spring", "theme-summer", "theme-fall", "theme-halloween", "theme-thanksgiving", "theme-christmas"];
 
-    let debugSeasonOverride = "auto";
     function getSeasonalThemeForToday() {
-      if (debugSeasonOverride && debugSeasonOverride !== "auto") return debugSeasonOverride;
       const m = new Date().getMonth(); // 1=Feb, 2=Mar, 5=Jun, 8=Sep, 9=Oct, 10=Nov, 11=Dec
       if (m === 1) return "cny";
       if (m === 2) return "spring";
@@ -4848,18 +4833,6 @@
     }
 
     applySeasonalTheme(false);
-
-    // DEBUG season bar wiring (remove later)
-    document.querySelectorAll("[data-dbg-season]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        debugSeasonOverride = btn.dataset.dbgSeason;
-        document.querySelectorAll("[data-dbg-season]").forEach(b => {
-          b.classList.toggle("ring-2", b === btn);
-          b.classList.toggle("ring-[#ffe600]", b === btn);
-        });
-        applySeasonalTheme(true);
-      });
-    });
 
     document.getElementById("menuBtnSound").addEventListener("click", () => document.getElementById("btnToggleSound").click());
     document.getElementById("menuBtnVoice").addEventListener("click", () => document.getElementById("btnToggleVoice").click());
