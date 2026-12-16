@@ -306,127 +306,546 @@
     }
 
     /* =====================================================================
-       MAHJONG TILE THEME (Emerald Baize Table + Carved Ivory/Jade 3D Tiles)
+       SEASONAL THEMES: Spring (Mar), Summer (Jun), Fall (Sep), Halloween (Oct), Christmas (Dec)
        ===================================================================== */
-    body.theme-mahjong {
-      background:
-        radial-gradient(circle at 50% 18%, #1d8a5e 0%, #106342 52%, #083b27 100%);
+
+    /* 🌸 SPRING (March) — Cherry Blossom & Fresh Meadow */
+    body.theme-spring {
+      background: linear-gradient(180deg, #9ce8cf 0%, #7ad8b9 48%, #ffc6d9 100%);
       background-attachment: fixed;
     }
-
-    body.theme-mahjong .pp-pill-btn {
-      background: linear-gradient(180deg, #175c40 0%, #0e3f2b 100%);
-      border-color: #072619;
-      box-shadow: 0 3px 0 #072619, inset 0 1.5px 0 rgba(255, 250, 220, 0.22);
+    body.theme-spring .pp-pill-btn {
+      background: linear-gradient(180deg, #2d7a5e 0%, #1e5944 100%);
+      border-color: #133b2c;
+      box-shadow: 0 3px 0 #133b2c, inset 0 1.5px 0 rgba(255, 255, 255, 0.22);
+    }
+    body.theme-spring .pp-timer-pill {
+      background: #225e48;
+      border-color: #fff5f8;
+    }
+    body.theme-spring .pp-word-count-num {
+      text-shadow: -2px -2px 0 #1d523e, 2px -2px 0 #1d523e, -2px 2px 0 #1d523e, 2px 2px 0 #1d523e, 0 3px 0 #1d523e;
+    }
+    body.theme-spring .pp-board-tray {
+      background: rgba(255, 240, 246, 0.66);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 10px 26px rgba(34, 94, 72, 0.16);
+    }
+    body.theme-spring .poggle-tile {
+      background: linear-gradient(180deg, #328a6b 0%, #226b51 65%, #19543f 100%);
+      border-color: #123d2e;
+      box-shadow: 0 5px 0 #103628, 0 7px 12px rgba(18, 61, 46, 0.24), inset 0 2px 0 rgba(255, 255, 255, 0.22);
+    }
+    body.theme-spring .poggle-tile.selected {
+      background: linear-gradient(160deg, #ffbdd4 0%, #ff7aa8 60%, #e84c85 100%);
+      color: #ffffff;
+      border-color: #7d1940;
+      box-shadow: 0 3px 0 #7d1940, 0 0 20px rgba(255, 122, 168, 0.72), inset 0 2px 0 rgba(255, 255, 255, 0.45);
+    }
+    body.theme-spring .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #fff176 0%, #ffd54f 100%);
+      color: #19543f;
+      border-color: #9e7800;
+      box-shadow: 0 3px 0 #9e7800, 0 0 24px rgba(255, 213, 79, 0.85);
     }
 
-    body.theme-mahjong .pp-timer-pill {
-      background: #0d3d29;
-      border-color: #f7efd8;
-      box-shadow: 0 6px 18px rgba(4, 26, 16, 0.42), inset 0 2px 0 rgba(255, 250, 220, 0.14);
+    /* ☀️ SUMMER (June) — Tropical Poolside & Coral Sunset */
+    body.theme-summer {
+      background: linear-gradient(180deg, #2be0ff 0%, #24b6f0 50%, #ff935c 100%);
+      background-attachment: fixed;
+    }
+    body.theme-summer .pp-pill-btn {
+      background: linear-gradient(180deg, #0c6980 0%, #074b5c 100%);
+      border-color: #04323d;
+      box-shadow: 0 3px 0 #04323d, inset 0 1.5px 0 rgba(255, 255, 255, 0.2);
+    }
+    body.theme-summer .pp-timer-pill {
+      background: #085063;
+      border-color: #fff6d6;
+    }
+    body.theme-summer .pp-word-count-num {
+      text-shadow: -2px -2px 0 #074859, 2px -2px 0 #074859, -2px 2px 0 #074859, 2px 2px 0 #074859, 0 3px 0 #074859;
+    }
+    body.theme-summer .pp-board-tray {
+      background: rgba(255, 243, 214, 0.62);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 10px 26px rgba(7, 75, 92, 0.2);
+    }
+    body.theme-summer .poggle-tile {
+      background: linear-gradient(180deg, #0d8299 0%, #086378 65%, #054d5e 100%);
+      border-color: #033642;
+      box-shadow: 0 5px 0 #022d38, 0 7px 12px rgba(4, 50, 61, 0.26), inset 0 2px 0 rgba(255, 255, 255, 0.22);
+    }
+    body.theme-summer .poggle-tile.selected {
+      background: linear-gradient(160deg, #ff9d6c 0%, #ff6b4a 60%, #e04628 100%);
+      color: #ffffff;
+      border-color: #7d1f0d;
+      box-shadow: 0 3px 0 #7d1f0d, 0 0 20px rgba(255, 107, 74, 0.78), inset 0 2px 0 rgba(255, 255, 255, 0.45);
+    }
+    body.theme-summer .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #fff25c 0%, #ffc800 100%);
+      color: #04323d;
+      border-color: #9e7800;
+      box-shadow: 0 3px 0 #9e7800, 0 0 24px rgba(255, 215, 0, 0.88);
     }
 
-    body.theme-mahjong .pp-word-count-num {
-      color: #fffdf6;
-      text-shadow:
-        -2px -2px 0 #0a3623,
-         2px -2px 0 #0a3623,
-        -2px  2px 0 #0a3623,
-         2px  2px 0 #0a3623,
-         0px  3px 0 #0a3623;
+    /* 🍂 FALL (September) — Vibrant Sunlit Maple, Crisp Tangerine & Golden Amber */
+    body.theme-fall {
+      background:
+        radial-gradient(circle at 20% 14%, rgba(255, 232, 115, 0.35) 0%, transparent 42%),
+        linear-gradient(180deg, #ffbe42 0%, #ff7324 50%, #c93322 100%);
+      background-attachment: fixed;
     }
-
-    body.theme-mahjong .pp-board-tray {
-      background: linear-gradient(180deg, rgba(8, 52, 34, 0.82) 0%, rgba(5, 36, 23, 0.88) 100%);
-      border-top: 3px solid #c79a4b;
-      border-bottom: 3px solid #8a6223;
-      box-shadow:
-        inset 0 2px 12px rgba(0, 0, 0, 0.35),
-        0 12px 28px rgba(3, 22, 14, 0.42);
+    body.theme-fall .bp-card {
+      background: linear-gradient(180deg, rgba(168, 46, 22, 0.94) 0%, rgba(128, 30, 15, 0.96) 100%);
+      border: 3px solid #ffe08a;
+      box-shadow: 0 6px 0 #661308, 0 14px 28px rgba(102, 19, 8, 0.28);
     }
-
+    body.theme-fall .seg-btn {
+      background: rgba(138, 35, 16, 0.9);
+      border-color: #661308;
+      box-shadow: 0 3px 0 #661308;
+    }
+    body.theme-fall .seg-btn.active {
+      background: linear-gradient(180deg, #ff991f 0%, #eb5e00 100%);
+      border-color: #ffe699;
+      box-shadow: 0 3px 0 #7a2c00, 0 0 16px rgba(255, 166, 43, 0.55);
+    }
+    body.theme-fall #appHeader {
+      background: rgba(173, 45, 20, 0.95);
+      border-bottom: 3px solid #ffe08a;
+    }
+    body.theme-fall .pp-pill-btn {
+      background: linear-gradient(180deg, #bf3319 0%, #8f1f0c 100%);
+      border-color: #ffe08a;
+      box-shadow: 0 3px 0 #591004, inset 0 1.5px 0 rgba(255, 236, 179, 0.3);
+    }
+    body.theme-fall .pp-timer-pill {
+      background: linear-gradient(180deg, #b82e16 0%, #8a1d0b 100%);
+      border: 5px solid #fff0c2;
+      box-shadow: 0 6px 18px rgba(102, 19, 8, 0.28);
+    }
+    body.theme-fall .pp-word-count-num {
+      color: #fff8e6;
+      text-shadow: -2px -2px 0 #8a1d0b, 2px -2px 0 #8a1d0b, -2px 2px 0 #8a1d0b, 2px 2px 0 #8a1d0b, 0 3px 0 #591004;
+    }
+    body.theme-fall .pp-board-tray {
+      background: rgba(255, 240, 204, 0.78);
+      border-top: 4px solid #ff9429;
+      border-bottom: 4px solid #c93322;
+      box-shadow: inset 0 2px 8px rgba(255, 250, 235, 0.75), 0 10px 26px rgba(102, 19, 8, 0.24);
+    }
     @media (min-width: 640px) {
-      body.theme-mahjong .pp-board-tray {
-        border: 3px solid #b88b3f;
-      }
+      body.theme-fall .pp-board-tray { border: 4px solid #ff9429; }
+    }
+    body.theme-fall .poggle-tile {
+      background: linear-gradient(180deg, #d9461a 0%, #b52d0d 65%, #911f06 100%);
+      color: #fff9eb;
+      border: 2.5px solid #6b1403;
+      box-shadow: 0 5px 0 #570f02, 0 7px 12px rgba(87, 15, 2, 0.28), inset 0 2px 0 rgba(255, 224, 153, 0.35);
+    }
+    body.theme-fall .poggle-tile.selected {
+      background: linear-gradient(160deg, #ffe666 0%, #ffb319 60%, #e08200 100%);
+      color: #570f02;
+      border-color: #854900;
+      box-shadow: 0 3px 0 #703d00, 0 0 22px rgba(255, 187, 38, 0.88), inset 0 2px 0 rgba(255, 255, 255, 0.65);
+    }
+    body.theme-fall .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #7be874 0%, #34bd4b 100%);
+      color: #0e3814;
+      border-color: #166622;
+      box-shadow: 0 3px 0 #166622, 0 0 22px rgba(92, 224, 114, 0.88);
     }
 
-    body.theme-mahjong .poggle-tile {
-      background: linear-gradient(180deg, #fffef9 0%, #f8f0dc 72%, #ecdfc1 100%);
-      border: 2.5px solid #d5c5a1;
-      border-radius: 15px;
-      box-shadow:
-        0 3px 0 #d9caa8,
-        0 7px 0 #148252,
-        0 9px 14px rgba(0, 0, 0, 0.36),
-        inset 0 2px 0 rgba(255, 255, 255, 0.96),
-        inset 0 -2px 0 rgba(176, 155, 114, 0.42);
-      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
+    /* 🎃 HALLOWEEN (October) — Midnight Violet & Pumpkin Glow */
+    body.theme-halloween {
+      background: linear-gradient(180deg, #321261 0%, #1f0a40 52%, #0e041f 100%);
+      background-attachment: fixed;
+    }
+    body.theme-halloween .pp-pill-btn {
+      background: linear-gradient(180deg, #ff7b1c 0%, #d65100 100%);
+      border-color: #4d1a00;
+      box-shadow: 0 3px 0 #4d1a00, inset 0 1.5px 0 rgba(255, 232, 194, 0.3);
+    }
+    body.theme-halloween .pp-timer-pill {
+      background: #1a0633;
+      border-color: #ff8c1a;
+      box-shadow: 0 0 18px rgba(255, 140, 26, 0.45);
+    }
+    body.theme-halloween .pp-word-count-num {
+      color: #ffae42;
+      text-shadow: -2px -2px 0 #16042b, 2px -2px 0 #16042b, -2px 2px 0 #16042b, 2px 2px 0 #16042b, 0 3px 0 #16042b;
+    }
+    body.theme-halloween .pp-board-tray {
+      background: rgba(58, 22, 102, 0.64);
+      border-top: 2.5px solid rgba(255, 140, 26, 0.65);
+      border-bottom: 2.5px solid rgba(255, 140, 26, 0.65);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+    @media (min-width: 640px) {
+      body.theme-halloween .pp-board-tray { border: 2.5px solid rgba(255, 140, 26, 0.65); }
+    }
+    body.theme-halloween .poggle-tile {
+      background: linear-gradient(180deg, #271042 0%, #19082e 65%, #120424 100%);
+      color: #ffb142;
+      border-color: #ff7b1c;
+      box-shadow: 0 5px 0 #7a3100, 0 7px 14px rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 177, 66, 0.16);
+    }
+    body.theme-halloween .poggle-tile.selected {
+      background: linear-gradient(160deg, #ff9f2e 0%, #ff6a00 60%, #cc4800 100%);
+      color: #18052e;
+      border-color: #4d1a00;
+      box-shadow: 0 3px 0 #4d1a00, 0 0 22px rgba(255, 123, 28, 0.85), inset 0 2px 0 rgba(255, 255, 255, 0.45);
+    }
+    body.theme-halloween .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #a6ff4d 0%, #52e014 100%);
+      color: #16042b;
+      border-color: #216600;
+      box-shadow: 0 3px 0 #216600, 0 0 24px rgba(122, 255, 51, 0.9);
     }
 
-    body.theme-mahjong .poggle-tile[data-suit="crimson"] {
-      color: #c81e2b;
+    /* 🎄 CHRISTMAS (December) — Bright Snowy Winter Wonderland (Sky Blue -> Pure White Snow + Candy Red & Holly Green) */
+    body.theme-christmas {
+      background:
+        radial-gradient(ellipse 130% 34% at 50% 102%, #ffffff 0%, #f0f8ff 58%, transparent 72%),
+        radial-gradient(ellipse 90% 24% at 15% 98%, #ffffff 0%, transparent 70%),
+        radial-gradient(ellipse 90% 24% at 88% 98%, #ffffff 0%, transparent 70%),
+        linear-gradient(180deg, #6ec8ff 0%, #b8e6ff 46%, #edf7ff 76%, #ffffff 100%);
+      background-attachment: fixed;
+    }
+    body.theme-christmas .bp-card {
+      background: linear-gradient(180deg, rgba(22, 128, 69, 0.94) 0%, rgba(16, 99, 53, 0.96) 100%);
+      border: 3px solid #ffffff;
+      box-shadow: 0 6px 0 #0c6132, 0 14px 28px rgba(18, 84, 52, 0.22);
+    }
+    body.theme-christmas .seg-btn {
+      background: rgba(15, 94, 50, 0.88);
+      border-color: #0b522a;
+      box-shadow: 0 3px 0 #0b522a;
+    }
+    body.theme-christmas .seg-btn.active {
+      background: linear-gradient(180deg, #ff4252 0%, #e02434 100%);
+      border-color: #ffffff;
+      box-shadow: 0 3px 0 #9e1420, 0 0 14px rgba(255, 66, 82, 0.45);
+    }
+    body.theme-christmas #appHeader {
+      background: rgba(232, 42, 58, 0.95);
+      border-bottom: 3px solid #ffffff;
+    }
+    body.theme-christmas .pp-pill-btn {
+      background: linear-gradient(180deg, #ff4252 0%, #e02434 100%);
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 3px 0 #9e1420, inset 0 1.5px 0 rgba(255, 255, 255, 0.35);
+    }
+    body.theme-christmas .pp-timer-pill {
+      background: linear-gradient(180deg, #ff4252 0%, #e02434 100%);
+      border: 5px solid #ffffff;
+      box-shadow: 0 6px 18px rgba(22, 99, 58, 0.22), 0 0 16px rgba(255, 255, 255, 0.85);
+    }
+    body.theme-christmas .pp-word-count-num {
+      color: #ffffff;
+      text-shadow: -2px -2px 0 #d92334, 2px -2px 0 #d92334, -2px 2px 0 #d92334, 2px 2px 0 #d92334, 0 3px 0 #148246;
+    }
+    body.theme-christmas .pp-board-tray {
+      background: rgba(255, 255, 255, 0.92);
+      border-top: 6px solid transparent;
+      border-bottom: 4px solid rgba(186, 224, 255, 0.85);
+      border-image: repeating-linear-gradient(
+        -45deg,
+        #ff3b4a 0px, #ff3b4a 11px,
+        #ffffff 11px, #ffffff 22px,
+        #1ea858 22px, #1ea858 33px,
+        #ffffff 33px, #ffffff 44px
+      ) 6;
+      box-shadow: 0 12px 28px rgba(32, 108, 158, 0.18), inset 0 2px 12px rgba(255, 255, 255, 0.98);
+    }
+    /* Bright Glossy Candy-Apple Red & Cheerful Holly Green 3D Tiles on Pure White Snow */
+    body.theme-christmas .poggle-tile {
+      background: linear-gradient(180deg, #24bd65 0%, #199c50 65%, #137d3f 100%);
+      color: #ffffff;
+      border: 2.5px solid #0e6331;
+      box-shadow: 0 5px 0 #0b5228, 0 7px 12px rgba(15, 82, 46, 0.2), inset 0 2px 0 rgba(255, 255, 255, 0.42);
+    }
+    body.theme-christmas .poggle-tile[data-xmas="red"] {
+      background: linear-gradient(180deg, #ff4757 0%, #eb2838 65%, #cc1b2a 100%);
+      border-color: #9e111d;
+      box-shadow: 0 5px 0 #8a0d17, 0 7px 12px rgba(168, 22, 34, 0.2), inset 0 2px 0 rgba(255, 255, 255, 0.42);
+    }
+    body.theme-christmas .poggle-tile.selected {
+      background: linear-gradient(160deg, #fff5a8 0%, #ffdb4d 60%, #f0b800 100%) !important;
+      color: #9e111d !important;
+      border-color: #b58200 !important;
+      box-shadow: 0 3px 0 #996d00, 0 0 22px rgba(255, 219, 77, 0.9), inset 0 2px 0 rgba(255, 255, 255, 0.8) !important;
+    }
+    body.theme-christmas .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #ffffff 0%, #dbf4ff 100%) !important;
+      color: #137d3f !important;
+      border-color: #1ea858 !important;
+      box-shadow: 0 3px 0 #137d3f, 0 0 24px rgba(130, 215, 255, 0.95) !important;
     }
 
-    body.theme-mahjong .poggle-tile[data-suit="jade"] {
-      color: #0f7346;
+    /* =====================================================================
+       WHIMSICAL SEASONAL AMBIENT ANIMATIONS (GPU-friendly, pointer-events: none)
+       ===================================================================== */
+    .seasonal-particle {
+      position: fixed;
+      top: -40px;
+      user-select: none;
+      pointer-events: none;
+      will-change: transform, opacity;
+      animation: seasonalFall var(--dur, 10s) linear infinite;
+      animation-delay: var(--delay, 0s);
+      opacity: var(--op, 0.78);
+      font-size: var(--sz, 20px);
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
+    }
+    .seasonal-particle.rise {
+      top: auto;
+      bottom: -40px;
+      animation-name: seasonalRise;
+    }
+    .seasonal-particle.float {
+      animation-name: seasonalFloat;
+      animation-timing-function: ease-in-out;
     }
 
-    body.theme-mahjong .poggle-tile[data-suit="cobalt"] {
-      color: #19428a;
+    @keyframes seasonalFall {
+      0%   { transform: translate3d(0, -40px, 0) rotate(0deg); opacity: 0; }
+      10%  { opacity: var(--op, 0.78); }
+      50%  { transform: translate3d(var(--sway, 24px), 52vh, 0) rotate(180deg); }
+      90%  { opacity: var(--op, 0.78); }
+      100% { transform: translate3d(calc(var(--sway, 24px) * -0.6), 108vh, 0) rotate(360deg); opacity: 0; }
+    }
+    @keyframes seasonalRise {
+      0%   { transform: translate3d(0, 30px, 0) scale(0.85); opacity: 0; }
+      15%  { opacity: var(--op, 0.72); }
+      50%  { transform: translate3d(var(--sway, 18px), -50vh, 0) scale(1.08); }
+      90%  { opacity: var(--op, 0.65); }
+      100% { transform: translate3d(calc(var(--sway, 18px) * -0.7), -108vh, 0) scale(0.95); opacity: 0; }
+    }
+    @keyframes seasonalFloat {
+      0%   { transform: translate3d(-10vw, 0, 0) rotate(-6deg); opacity: 0; }
+      15%  { opacity: var(--op, 0.8); }
+      50%  { transform: translate3d(52vw, -22px, 0) rotate(6deg); }
+      85%  { opacity: var(--op, 0.8); }
+      100% { transform: translate3d(112vw, 10px, 0) rotate(-6deg); opacity: 0; }
     }
 
-    body.theme-mahjong .poggle-tile:hover {
-      transform: translateY(-1.5px);
-      filter: brightness(1.03);
+    /* Twinkling Christmas Lights Garland */
+    .xmas-garland {
+      display: flex;
+      justify-content: space-around;
+      align-items: flex-start;
+      width: 100%;
+      padding: 0 8px;
+      pointer-events: none;
+    }
+    .xmas-bulb {
+      width: 10px;
+      height: 14px;
+      border-radius: 50% 50% 50% 50% / 35% 35% 65% 65%;
+      position: relative;
+      animation: xmasTwinkle 1.6s ease-in-out infinite alternate;
+      animation-delay: var(--bd, 0s);
+    }
+    .xmas-bulb::before {
+      content: "";
+      position: absolute;
+      top: -3px;
+      left: 2px;
+      width: 6px;
+      height: 4px;
+      background: #1a2e1f;
+      border-radius: 2px;
+    }
+    @keyframes xmasTwinkle {
+      0%   { opacity: 0.45; transform: scale(0.9); filter: brightness(0.85); }
+      100% { opacity: 1; transform: scale(1.12); filter: brightness(1.3); }
     }
 
-    body.theme-mahjong .poggle-tile.selected {
-      background: linear-gradient(165deg, #fff1a8 0%, #ffd54a 65%, #f0b400 100%);
-      color: #7a1019 !important;
-      border-color: #b57e00;
-      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
-      transform: translateY(3px) scale(0.95);
-      box-shadow:
-        0 2px 0 #b88400,
-        0 4px 0 #0f6b43,
-        0 0 20px rgba(255, 218, 74, 0.78),
-        inset 0 2px 0 rgba(255, 255, 255, 0.75);
+    @keyframes seasonalBob {
+      0%, 100% { transform: translateY(0) rotate(-4deg); }
+      50% { transform: translateY(-4px) rotate(4deg); }
+    }
+    .seasonal-bob {
+      display: inline-block;
+      animation: seasonalBob 2.4s ease-in-out infinite;
     }
 
-    body.theme-mahjong .poggle-tile.selected-last {
-      background: linear-gradient(160deg, #6effb3 0%, #24e07a 60%, #10bd61 100%);
-      color: #07331f !important;
-      border-color: #0b6e3a;
-      text-shadow: none;
-      box-shadow:
-        0 2px 0 #0c7e40,
-        0 4px 0 #074726,
-        0 0 24px rgba(50, 245, 140, 0.85),
-        inset 0 2px 0 rgba(255, 255, 255, 0.65);
+    /* 🧧 CHINESE NEW YEAR (February) — Vibrant Lucky Red & Imperial Gold/Yellow */
+    body.theme-cny {
+      background:
+        radial-gradient(circle at 50% 18%, rgba(255, 224, 71, 0.34) 0%, transparent 45%),
+        radial-gradient(circle at 18% 82%, rgba(255, 196, 0, 0.28) 0%, transparent 42%),
+        linear-gradient(180deg, #e81c24 0%, #c9121a 52%, #a80d14 100%);
+      background-attachment: fixed;
+    }
+    body.theme-cny .bp-card {
+      background: linear-gradient(180deg, rgba(186, 15, 23, 0.95) 0%, rgba(143, 10, 16, 0.97) 100%);
+      border: 3px solid #ffe047;
+      box-shadow: 0 6px 0 #7a060b, 0 14px 28px rgba(74, 4, 8, 0.36);
+    }
+    body.theme-cny .seg-btn {
+      background: rgba(145, 12, 18, 0.9);
+      border-color: #7a060b;
+      box-shadow: 0 3px 0 #7a060b;
+      color: #fff6cc;
+    }
+    body.theme-cny .seg-btn.active {
+      background: linear-gradient(180deg, #ffe854 0%, #ffc400 100%);
+      color: #9e0b12;
+      border-color: #8a080e;
+      box-shadow: 0 3px 0 #8a080e, 0 0 16px rgba(255, 224, 71, 0.65);
+    }
+    body.theme-cny #appHeader {
+      background: rgba(181, 14, 22, 0.96);
+      border-bottom: 3px solid #ffe047;
+    }
+    body.theme-cny .pp-pill-btn {
+      background: linear-gradient(180deg, #ffe854 0%, #ffb800 100%);
+      color: #9e0b12;
+      border: 2.5px solid #8a080e;
+      box-shadow: 0 3px 0 #7a060b, inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+    }
+    body.theme-cny .pp-pill-btn svg {
+      color: #9e0b12;
+    }
+    body.theme-cny .pp-timer-pill {
+      background: linear-gradient(180deg, #b80d15 0%, #8f080f 100%);
+      border: 5px solid #ffe047;
+      box-shadow: 0 6px 18px rgba(84, 5, 10, 0.38), 0 0 18px rgba(255, 224, 71, 0.55);
+    }
+    body.theme-cny .pp-word-count-num {
+      color: #ffe854;
+      text-shadow: -2px -2px 0 #8a080e, 2px -2px 0 #8a080e, -2px 2px 0 #8a080e, 2px 2px 0 #8a080e, 0 3px 0 #660408;
+    }
+    body.theme-cny .pp-board-tray {
+      background: linear-gradient(180deg, rgba(255, 224, 71, 0.92) 0%, rgba(255, 196, 26, 0.92) 100%);
+      border-top: 4px solid #fff3a1;
+      border-bottom: 4px solid #b80d15;
+      box-shadow: 0 12px 28px rgba(84, 5, 10, 0.36), inset 0 2px 8px rgba(255, 250, 210, 0.65);
+    }
+    @media (min-width: 640px) {
+      body.theme-cny .pp-board-tray { border: 4px solid #fff3a1; }
+    }
+    body.theme-cny .poggle-tile {
+      background: linear-gradient(180deg, #f2222c 0%, #d4111b 65%, #b30c14 100%);
+      color: #ffea59;
+      border: 2.5px solid #ffe047;
+      box-shadow: 0 5px 0 #82070d, 0 7px 12px rgba(84, 5, 10, 0.3), inset 0 2px 0 rgba(255, 232, 115, 0.32);
+      text-shadow: 0 2px 0 rgba(122, 6, 11, 0.65);
+    }
+    body.theme-cny .poggle-tile.selected {
+      background: linear-gradient(160deg, #fff7b3 0%, #ffe047 60%, #ffb800 100%) !important;
+      color: #a80a12 !important;
+      border-color: #a80a12 !important;
+      text-shadow: none !important;
+      box-shadow: 0 3px 0 #8a080e, 0 0 22px rgba(255, 232, 84, 0.95), inset 0 2px 0 rgba(255, 255, 255, 0.8) !important;
+    }
+    body.theme-cny .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #ffffff 0%, #fff3b0 100%) !important;
+      color: #c9121a !important;
+      border-color: #c9121a !important;
+      text-shadow: none !important;
+      box-shadow: 0 3px 0 #8a080e, 0 0 24px rgba(255, 255, 255, 0.95) !important;
     }
 
-    body.theme-mahjong .poggle-tile.hint-glow {
-      background: linear-gradient(155deg, #ff5e6c 0%, #c81e2b 100%);
-      color: #fffdf6 !important;
-      border-color: #7a0f18;
-      text-shadow: none;
-      box-shadow:
-        0 3px 0 #7a0f18,
-        0 6px 0 #0f6b43,
-        0 0 22px rgba(255, 94, 108, 0.85);
+    /* Glowing Red & Gold Lantern Garland for Chinese New Year */
+    .cny-lantern {
+      width: 14px;
+      height: 16px;
+      border-radius: 45% 45% 48% 48%;
+      background: radial-gradient(circle at 38% 35%, #ff6b4a 0%, #e61923 65%, #a80b12 100%);
+      border: 1.5px solid #ffe047;
+      box-shadow: 0 0 10px rgba(255, 212, 59, 0.85);
+      position: relative;
+      animation: xmasTwinkle 1.8s ease-in-out infinite alternate;
+      animation-delay: var(--bd, 0s);
+    }
+    .cny-lantern::after {
+      content: "";
+      position: absolute;
+      bottom: -5px;
+      left: 5px;
+      width: 2px;
+      height: 5px;
+      background: #ffe047;
+      border-radius: 1px;
     }
 
-    body.theme-mahjong .poggle-tile.tile-new {
-      box-shadow:
-        0 3px 0 #d9caa8,
-        0 7px 0 #148252,
-        0 0 22px rgba(255, 230, 0, 0.9),
-        inset 0 2px 0 rgba(255, 255, 255, 0.96);
+    /* 🦃 THANKSGIVING (November) — Cozy Golden Harvest, Pumpkin Pie & Cranberry */
+    body.theme-thanksgiving {
+      background: linear-gradient(180deg, #ffd885 0%, #f29d4b 50%, #c95f28 100%);
+      background-attachment: fixed;
     }
-  </style>
+    body.theme-thanksgiving .bp-card {
+      background: linear-gradient(180deg, rgba(122, 46, 22, 0.94) 0%, rgba(92, 32, 15, 0.96) 100%);
+      border: 3px solid #ffe4a3;
+      box-shadow: 0 6px 0 #4d190a, 0 14px 28px rgba(77, 25, 10, 0.28);
+    }
+    body.theme-thanksgiving .seg-btn {
+      background: rgba(102, 37, 17, 0.9);
+      border-color: #4d190a;
+      box-shadow: 0 3px 0 #4d190a;
+    }
+    body.theme-thanksgiving .seg-btn.active {
+      background: linear-gradient(180deg, #ff9f38 0%, #e06d14 100%);
+      border-color: #ffe4a3;
+      box-shadow: 0 3px 0 #7a3405, 0 0 14px rgba(255, 178, 71, 0.5);
+    }
+    body.theme-thanksgiving #appHeader {
+      background: rgba(122, 44, 20, 0.95);
+      border-bottom: 3px solid #ffe4a3;
+    }
+    body.theme-thanksgiving .pp-pill-btn {
+      background: linear-gradient(180deg, #9e2a3b 0%, #781c2a 100%);
+      border-color: #ffe4a3;
+      box-shadow: 0 3px 0 #4a0e17, inset 0 1.5px 0 rgba(255, 235, 194, 0.25);
+    }
+    body.theme-thanksgiving .pp-timer-pill {
+      background: #872332;
+      border: 5px solid #fff3d6;
+      box-shadow: 0 6px 18px rgba(77, 25, 10, 0.28);
+    }
+    body.theme-thanksgiving .pp-word-count-num {
+      color: #fff6e0;
+      text-shadow: -2px -2px 0 #6b2210, 2px -2px 0 #6b2210, -2px 2px 0 #6b2210, 2px 2px 0 #6b2210, 0 3px 0 #4d190a;
+    }
+    body.theme-thanksgiving .pp-board-tray {
+      background: rgba(255, 245, 224, 0.82);
+      border-top: 4px solid #f29d4b;
+      border-bottom: 4px solid #9e2a3b;
+      box-shadow: 0 10px 26px rgba(77, 25, 10, 0.22), inset 0 2px 10px rgba(255, 252, 242, 0.85);
+    }
+    @media (min-width: 640px) {
+      body.theme-thanksgiving .pp-board-tray { border: 4px solid #f29d4b; }
+    }
+    body.theme-thanksgiving .poggle-tile {
+      background: linear-gradient(180deg, #d96926 0%, #b84f14 65%, #943b0b 100%);
+      color: #fff8e8;
+      border: 2.5px solid #6b2806;
+      box-shadow: 0 5px 0 #592004, 0 7px 12px rgba(77, 25, 10, 0.24), inset 0 2px 0 rgba(255, 232, 184, 0.32);
+    }
+    body.theme-thanksgiving .poggle-tile[data-xmas="red"] {
+      background: linear-gradient(180deg, #b53143 0%, #912131 65%, #731624 100%);
+      border-color: #4f0d17;
+      box-shadow: 0 5px 0 #400911, 0 7px 12px rgba(77, 13, 23, 0.24), inset 0 2px 0 rgba(255, 224, 228, 0.28);
+    }
+    body.theme-thanksgiving .poggle-tile.selected {
+      background: linear-gradient(160deg, #ffea8a 0%, #ffc436 60%, #e09600 100%) !important;
+      color: #592004 !important;
+      border-color: #8a5600 !important;
+      box-shadow: 0 3px 0 #704500, 0 0 20px rgba(255, 196, 54, 0.85), inset 0 2px 0 rgba(255, 255, 255, 0.7) !important;
+    }
+    body.theme-thanksgiving .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #8ee88a 0%, #48b84e 100%) !important;
+      color: #163d18 !important;
+      border-color: #1f6b24 !important;
+      box-shadow: 0 3px 0 #1f6b24, 0 0 22px rgba(102, 217, 118, 0.85) !important;
+    }
+  </style>  </style>
 </head>
 <body class="antialiased selection:bg-red-600 selection:text-white">
+  <div id="seasonalDecor" class="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true"></div>
+  <div id="seasonalGarland" class="pointer-events-none fixed top-0 left-0 right-0 z-40 overflow-hidden" aria-hidden="true"></div>
   <canvas id="celebrationCanvas" class="pointer-events-none fixed inset-0 z-50 hidden"></canvas>
   <!-- Top Header -->
   <header id="appHeader" class="sticky top-0 z-30 border-b-[3px] border-[#1e0338] bg-[#2d0854]/95 backdrop-blur-md shadow-lg">
@@ -469,16 +888,12 @@
     </div>
   </header>
 
-  <main class="mx-auto max-w-5xl px-2.5 py-2.5 sm:px-5 sm:py-5">
+  <main class="relative z-10 mx-auto max-w-5xl px-2.5 py-2.5 sm:px-5 sm:py-5">
     <!-- ================= SCREEN 1: LOBBY ================= -->
     <section id="screenLobby" class="mx-auto max-w-xl space-y-3">
       <div class="bp-card rounded-3xl p-4 sm:p-5">
-        <div class="flex items-center justify-between gap-2 pb-2.5">
-          <h1 class="font-display text-lg font-bold tracking-wide text-white sm:text-xl leading-none">New Game</h1>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button id="btnToggleBoardTheme" title="Swap Gameboard Tile Theme (Classic / Mahjong)" class="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-extrabold text-emerald-200 hover:bg-emerald-500/25 transition shrink-0">🎨 Classic</button>
-            <button id="btnToggleStudio" title="British Voice Studio" class="rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-extrabold text-cyan-200 hover:bg-cyan-500/25 transition shrink-0">🎙️ Voice</button>
-          </div>
+        <div class="flex items-center justify-center pb-2.5">
+          <h1 class="font-display flex items-center gap-1.5 text-lg font-bold tracking-wide text-white sm:text-xl leading-none"><span id="lobbySeasonEmoji" class="seasonal-bob hidden"></span><span>New Game</span></h1>
         </div>
 
         <div class="space-y-3">
@@ -580,6 +995,19 @@
           <div class="mt-1 text-[11px] font-extrabold text-white">Help</div>
           <div class="text-[10px] font-bold text-slate-300">Rules &amp; Tips</div>
         </button>
+      </div>
+      <!-- DEBUG SEASON SWITCHER (remove later) -->
+      <div id="debugSeasonBar" class="flex flex-wrap items-center justify-center gap-1 rounded-2xl border border-dashed border-white/35 bg-black/25 px-2.5 py-1.5 backdrop-blur-sm">
+        <span class="mr-1 text-[10px] font-black uppercase tracking-wider text-white/80">🛠️ Debug:</span>
+        <button data-dbg-season="auto" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">Auto</button>
+        <button data-dbg-season="classic" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🎨</button>
+        <button data-dbg-season="cny" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🧧</button>
+        <button data-dbg-season="spring" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🌸</button>
+        <button data-dbg-season="summer" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">☀️</button>
+        <button data-dbg-season="fall" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🍂</button>
+        <button data-dbg-season="halloween" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🎃</button>
+        <button data-dbg-season="thanksgiving" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🦃</button>
+        <button data-dbg-season="christmas" class="rounded-lg bg-white/15 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-white/25">🎄</button>
       </div>
     </section>
 
@@ -969,7 +1397,6 @@
           <button id="menuBtnPause" class="seg-btn rounded-xl py-2.5 text-sm font-extrabold">⏸ Pause / Resume</button>
           <button id="menuBtnRotate" class="seg-btn rounded-xl py-2.5 text-sm font-extrabold">↻ Rotate Board 90°</button>
           <button id="menuBtnHint" class="seg-btn rounded-xl py-2.5 text-sm font-extrabold">💡 Show Hint</button>
-          <button id="menuBtnTheme" class="seg-btn rounded-xl py-2.5 text-sm font-extrabold">🀄 Board Theme: Classic</button>
           <div class="grid grid-cols-3 gap-1.5 pt-1">
             <button id="menuBtnSound" class="seg-btn rounded-xl py-2 text-xs font-extrabold">🔊 SFX</button>
             <button id="menuBtnVoice" class="seg-btn rounded-xl py-2 text-xs font-extrabold">🇬🇧 Voice</button>
@@ -980,6 +1407,7 @@
         </div>
       </div>
     </div>
+
   </main>
 
   <script>
@@ -2345,10 +2773,17 @@
       }
       const awkwardPenalty = Math.max(0.78, 1.0 - Math.max(0, awkwardCount - 1) * 0.045);
 
+      // Human word-finding pace drops significantly when 3-letter (or 3 & 4-letter) words are disallowed
+      const minLen = State.config.minLen;
+      const minLenPace = minLen === 3 ? 1.0 : minLen === 4 ? 0.62 : 0.32;
+      const minLenShareMult = minLen === 3 ? 1.0 : minLen === 4 ? 0.84 : 0.65;
+      const effMinCap = minLen === 3 ? tierCfg.minCap : minLen === 4 ? Math.max(2, Math.round(tierCfg.minCap * 0.65)) : Math.max(1, Math.round(tierCfg.minCap * 0.4));
+      const effMaxCap = Math.max(effMinCap + 2, Math.round(tierCfg.maxCap * minLenPace));
+
       const timeScale = Math.pow(State.config.timerSec / 90, 0.85);
       const baseTarget = Math.max(
-        tierCfg.minCap,
-        Math.min(tierCfg.maxCap, Math.round(tierCfg.base90 * timeScale * richnessFactor))
+        effMinCap,
+        Math.min(effMaxCap, Math.round(tierCfg.base90 * minLenPace * timeScale * richnessFactor))
       );
 
       // Subtle hidden specialty pool so bots play with distinct word-finding styles
@@ -2362,18 +2797,19 @@
         const prof = BOT_PROFILES[i];
         const spec = prof.specialty || specialties[i % specialties.length];
 
-        // Specialty-adjusted volume (short sprinter finds more; long hunter finds slightly fewer but heavier words)
-        const volMult = spec === "short_sprinter" ? 1.22
+        // Specialty-adjusted volume (sprinter boost softens on 4+/5+ boards since quick 3-letter bursts don't exist)
+        const sprinterMult = minLen === 3 ? 1.22 : minLen === 4 ? 1.12 : 1.06;
+        const volMult = spec === "short_sprinter" ? sprinterMult
           : spec === "long_hunter" ? 0.80
           : spec === "quirky_letters" ? 0.94
           : 1.04;
 
         // Kai (quirky_letters) handles Qu/K/X/Z boards comfortably; others feel human letter friction
         const boardFriction = spec === "quirky_letters" ? (awkwardCount >= 2 ? 1.06 : 1.0) : awkwardPenalty;
-        const maxHumanOnBoard = Math.max(3, Math.floor(allWords.length * tierCfg.maxBoardShare));
+        const maxHumanOnBoard = Math.max(1, Math.floor(allWords.length * tierCfg.maxBoardShare * minLenShareMult));
         const targetCount = Math.min(
           maxHumanOnBoard,
-          Math.max(3, Math.round(baseTarget * volMult * boardFriction * (0.86 + Math.random() * 0.28)))
+          Math.max(effMinCap, Math.round(baseTarget * volMult * boardFriction * (0.86 + Math.random() * 0.28)))
         );
 
         // Score every word on the board by this bot's hidden specialty + difficulty tier
@@ -2383,20 +2819,20 @@
           const hasQuirky = QUIRKY_RX.test(w);
           const hasQorK = w.includes("q") || w.includes("k") || w.includes("x") || w.includes("z");
 
-          // Base difficulty length profile
-          if (len <= 4) weight *= (1.0 - tierCfg.longBias - tierCfg.medBias) * 2.2;
-          else if (len === 5) weight *= tierCfg.medBias * 2.4;
+          // Base difficulty length profile (relative to minLen so 4+ and 5+ modes stay balanced)
+          if (len <= minLen + 1) weight *= (1.0 - tierCfg.longBias - tierCfg.medBias) * 2.2;
+          else if (len === minLen + 2) weight *= tierCfg.medBias * 2.4;
           else weight *= tierCfg.longBias * 2.6;
 
-          // Hidden specialty multipliers
+          // Hidden specialty multipliers (relative to minLen)
           if (spec === "short_sprinter") {
-            if (len === 3) weight *= 3.4;
-            else if (len === 4) weight *= 2.2;
-            else if (len >= 6) weight *= 0.25;
+            if (len === minLen) weight *= 3.2;
+            else if (len === minLen + 1) weight *= 2.0;
+            else if (len >= minLen + 3) weight *= 0.28;
           } else if (spec === "long_hunter") {
-            if (len >= 6) weight *= 4.2;
-            else if (len === 5) weight *= 2.2;
-            else if (len === 3) weight *= 0.35;
+            if (len >= minLen + 3) weight *= 4.0;
+            else if (len === minLen + 2) weight *= 2.1;
+            else if (len === minLen) weight *= 0.38;
           } else if (spec === "quirky_letters") {
             if (hasQorK) weight *= 5.5;
             else if (hasQuirky) weight *= 2.6;
@@ -2735,7 +3171,7 @@
         const suit = /^[AEIOU]$/.test(display) ? "crimson" : (display.length > 1 || /^[JKQVWXYZ]$/.test(display)) ? "jade" : "cobalt";
         const quClass = display.length > 1 ? (size === 4 ? "text-3xl sm:text-4xl tracking-tighter" : size === 5 ? "text-xl sm:text-2xl tracking-tighter" : "text-base sm:text-lg tracking-tighter") : fontClass;
         return `
-        <div data-idx="${idx}" data-suit="${suit}" class="poggle-tile ${newSet.has(idx) ? "tile-new" : ""} aspect-square flex items-center justify-center font-bold ${quClass}">
+        <div data-idx="${idx}" data-suit="${suit}" data-xmas="${((Math.floor(idx / size) + (idx % size)) % 2 === 0) ? "red" : "green"}" class="poggle-tile ${newSet.has(idx) ? "tile-new" : ""} aspect-square flex items-center justify-center font-bold ${quClass}">
           ${display}
         </div>
       `;
@@ -4302,47 +4738,128 @@
     document.getElementById("menuBtnRotate").addEventListener("click", () => { closeGameMenu(); rotateBoardClockwise(); });
     document.getElementById("menuBtnHint").addEventListener("click", () => { closeGameMenu(); showHint(); });
 
-    // Board Tile Theme Switcher (Classic vs Mahjong)
-    const BOARD_THEME_KEY = "poggle_board_theme_v1";
-    let currentBoardTheme = "classic";
-    function applyBoardTheme(theme) {
-      currentBoardTheme = theme === "mahjong" ? "mahjong" : "classic";
-      const isMahjong = currentBoardTheme === "mahjong";
-      document.body.classList.toggle("theme-mahjong", isMahjong);
+    // Always-Auto Seasonal Theme Engine (Feb CNY, Mar Spring, Jun Summer, Sep Fall, Oct Halloween, Nov Thanksgiving, Dec Christmas)
+    const SEASON_META = {
+      cny:          { icon: "🧧", label: "Chinese New Year", meta: "#e81c24", emojis: ["🧧", "🏮", "🐉", "🎆", "🪙", "✨"], mode: "rise",  count: 18, garland: "cny" },
+      spring:       { icon: "🌸", label: "Spring",           meta: "#7ad8b9", emojis: ["🌸", "🌷", "🦋", "🌼", "✨"],       mode: "fall",  count: 14, garland: "" },
+      summer:       { icon: "☀️", label: "Summer",           meta: "#24b6f0", emojis: ["☀️", "🫧", "🌴", "🏖️", "🍦"],       mode: "rise",  count: 14, garland: "" },
+      fall:         { icon: "🍂", label: "Fall",             meta: "#ff7324", emojis: ["🍂", "🍁", "🌰", "🌾", "✨"],       mode: "fall",  count: 15, garland: "" },
+      halloween:    { icon: "🎃", label: "Halloween",        meta: "#1f0a40", emojis: ["👻", "🦇", "🎃", "🌙", "✨"],       mode: "float", count: 13, garland: "" },
+      thanksgiving: { icon: "🦃", label: "Thanksgiving",     meta: "#f29d4b", emojis: ["🦃", "🥧", "🌽", "🍁", "🍂", "✨"], mode: "fall",  count: 16, garland: "" },
+      christmas:    { icon: "🎄", label: "Christmas",        meta: "#6ec8ff", emojis: ["❄️", "❅", "❆", "❄️", "⛄", "❄️", "✨", "🎄", "🎁"], mode: "fall", count: 28, garland: "xmas" },
+      classic:      { icon: "🎨", label: "Classic",          meta: "#62d0ff", emojis: [],                                   mode: "fall",  count: 0,  garland: "" }
+    };
+    const THEME_CLASSES = ["theme-cny", "theme-spring", "theme-summer", "theme-fall", "theme-halloween", "theme-thanksgiving", "theme-christmas"];
+
+    let debugSeasonOverride = "auto";
+    function getSeasonalThemeForToday() {
+      if (debugSeasonOverride && debugSeasonOverride !== "auto") return debugSeasonOverride;
+      const m = new Date().getMonth(); // 1=Feb, 2=Mar, 5=Jun, 8=Sep, 9=Oct, 10=Nov, 11=Dec
+      if (m === 1) return "cny";
+      if (m === 2) return "spring";
+      if (m === 5) return "summer";
+      if (m === 8) return "fall";
+      if (m === 9) return "halloween";
+      if (m === 10) return "thanksgiving";
+      if (m === 11) return "christmas";
+      return "classic";
+    }
+
+    function renderSeasonalWhimsy(activeId) {
+      const decor = document.getElementById("seasonalDecor");
+      const garland = document.getElementById("seasonalGarland");
+      const lobbyBadge = document.getElementById("lobbySeasonEmoji");
+      const cfg = SEASON_META[activeId] || SEASON_META.classic;
+
+      if (lobbyBadge) {
+        if (activeId !== "classic") {
+          lobbyBadge.textContent = cfg.icon;
+          lobbyBadge.classList.remove("hidden");
+        } else {
+          lobbyBadge.textContent = "";
+          lobbyBadge.classList.add("hidden");
+        }
+      }
+
+      if (decor) {
+        if (!cfg.emojis || !cfg.emojis.length) {
+          decor.innerHTML = "";
+        } else {
+          const items = [];
+          for (let i = 0; i < cfg.count; i++) {
+            const em = cfg.emojis[i % cfg.emojis.length];
+            const leftPct = ((i * 19 + 5) % 94) + 2;
+            const dur = (7.5 + (i % 6) * 1.6).toFixed(1);
+            const delay = (-1 * ((i * 1.37) % 10)).toFixed(2);
+            const sway = ((i % 2 === 0 ? 1 : -1) * (14 + (i % 4) * 8)) + "px";
+            const sz = (15 + (i % 4) * 5) + "px";
+            const op = (0.48 + (i % 3) * 0.16).toFixed(2);
+            const topPct = cfg.mode === "float" ? `top:${10 + ((i * 17) % 78)}vh;` : "";
+            const cls = cfg.mode === "rise" ? "seasonal-particle rise" : cfg.mode === "float" ? "seasonal-particle float" : "seasonal-particle";
+            const posStyle = cfg.mode === "float" ? topPct : `left:${leftPct}%;`;
+            items.push(`<span class="${cls}" style="${posStyle}--dur:${dur}s;--delay:${delay}s;--sway:${sway};--sz:${sz};--op:${op}">${em}</span>`);
+          }
+          decor.innerHTML = items.join("");
+        }
+      }
+
+      if (garland) {
+        if (cfg.garland === "xmas") {
+          const bulbColors = [
+            { bg: "#ff2a3c", glow: "0 0 10px #ff2a3c" },
+            { bg: "#ffd700", glow: "0 0 10px #ffd700" },
+            { bg: "#29e368", glow: "0 0 10px #29e368" },
+            { bg: "#4dd2ff", glow: "0 0 10px #4dd2ff" }
+          ];
+          const bulbs = [];
+          for (let i = 0; i < 14; i++) {
+            const c = bulbColors[i % bulbColors.length];
+            const bd = ((i % 4) * 0.38).toFixed(2);
+            bulbs.push(`<span class="xmas-bulb" style="background:${c.bg};box-shadow:${c.glow};--bd:${bd}s"></span>`);
+          }
+          garland.innerHTML = `<div class="xmas-garland">${bulbs.join("")}</div>`;
+        } else if (cfg.garland === "cny") {
+          const lanterns = [];
+          for (let i = 0; i < 10; i++) {
+            const bd = ((i % 3) * 0.45).toFixed(2);
+            lanterns.push(`<span class="cny-lantern" style="--bd:${bd}s"></span>`);
+          }
+          garland.innerHTML = `<div class="xmas-garland">${lanterns.join("")}</div>`;
+        } else {
+          garland.innerHTML = "";
+        }
+      }
+    }
+
+    function applySeasonalTheme(playFx = false) {
+      const activeId = getSeasonalThemeForToday();
+      THEME_CLASSES.forEach(c => document.body.classList.remove(c));
+      if (activeId !== "classic") {
+        document.body.classList.add("theme-" + activeId);
+      }
+      const cfg = SEASON_META[activeId] || SEASON_META.classic;
       const themeMeta = document.querySelector('meta[name="theme-color"]');
-      if (themeMeta) themeMeta.setAttribute("content", isMahjong ? "#106342" : "#62d0ff");
-      const lobbyBtn = document.getElementById("btnToggleBoardTheme");
-      if (lobbyBtn) {
-        lobbyBtn.textContent = isMahjong ? "🀄 Mahjong" : "🎨 Classic";
-        lobbyBtn.classList.toggle("bg-amber-400/25", isMahjong);
-        lobbyBtn.classList.toggle("border-amber-300/60", isMahjong);
-        lobbyBtn.classList.toggle("text-amber-200", isMahjong);
-        lobbyBtn.classList.toggle("bg-emerald-500/15", !isMahjong);
-        lobbyBtn.classList.toggle("border-emerald-400/40", !isMahjong);
-        lobbyBtn.classList.toggle("text-emerald-200", !isMahjong);
+      if (themeMeta) themeMeta.setAttribute("content", cfg.meta);
+      renderSeasonalWhimsy(activeId);
+      if (playFx) {
+        if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
+        if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
       }
-      const menuBtn = document.getElementById("menuBtnTheme");
-      if (menuBtn) {
-        menuBtn.textContent = isMahjong ? "🀄 Board Theme: Mahjong" : "🎨 Board Theme: Classic";
-      }
-      try { localStorage.setItem(BOARD_THEME_KEY, currentBoardTheme); } catch (_) {}
     }
-    function toggleBoardTheme() {
-      applyBoardTheme(currentBoardTheme === "mahjong" ? "classic" : "mahjong");
-      if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
-      if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
-    }
-    try {
-      const savedTheme = localStorage.getItem(BOARD_THEME_KEY);
-      if (savedTheme === "mahjong") applyBoardTheme("mahjong");
-      else applyBoardTheme("classic");
-    } catch (_) {
-      applyBoardTheme("classic");
-    }
-    const btnLobbyTheme = document.getElementById("btnToggleBoardTheme");
-    if (btnLobbyTheme) btnLobbyTheme.addEventListener("click", toggleBoardTheme);
-    const btnMenuTheme = document.getElementById("menuBtnTheme");
-    if (btnMenuTheme) btnMenuTheme.addEventListener("click", toggleBoardTheme);
+
+    applySeasonalTheme(false);
+
+    // DEBUG season bar wiring (remove later)
+    document.querySelectorAll("[data-dbg-season]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        debugSeasonOverride = btn.dataset.dbgSeason;
+        document.querySelectorAll("[data-dbg-season]").forEach(b => {
+          b.classList.toggle("ring-2", b === btn);
+          b.classList.toggle("ring-[#ffe600]", b === btn);
+        });
+        applySeasonalTheme(true);
+      });
+    });
 
     document.getElementById("menuBtnSound").addEventListener("click", () => document.getElementById("btnToggleSound").click());
     document.getElementById("menuBtnVoice").addEventListener("click", () => document.getElementById("btnToggleVoice").click());
@@ -4381,7 +4898,8 @@
     document.getElementById("btnToggleVoice").addEventListener("click", toggleVoiceover);
     document.getElementById("btnLobbyVoice").addEventListener("click", toggleVoiceover);
 
-    document.getElementById("btnToggleStudio").addEventListener("click", () => {
+    const btnToggleStudioEl = document.getElementById("btnToggleStudio");
+    if (btnToggleStudioEl) btnToggleStudioEl.addEventListener("click", () => {
       const drawer = document.getElementById("voiceStudioDrawer");
       drawer.classList.toggle("hidden");
       VoiceoverEngine.renderCueStudioList();
