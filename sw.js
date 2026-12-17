@@ -1,28 +1,32 @@
-// Poggle Party Offline Service Worker (Firefox + GitHub Pages + Airplane/Captive-Portal Proof)
-const CACHE_NAME = "poggle-party-pwa-v17";
+// Poggle Party Offline Service Worker (Modular PWA + GitHub Pages + Airplane/Captive-Portal Proof)
+const CACHE_NAME = "poggle-party-pwa-v39";
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./manifest.json"
+  "./manifest.json",
+  "./styles.css",
+  "./js/data.js",
+  "./js/audio.js",
+  "./js/avatars.js",
+  "./js/engine.js",
+  "./js/app.js"
 ];
 const CDN_PRECACHE = [
   "https://cdn.tailwindcss.com/3.4.17"
 ];
 
-// Verify a same-origin HTML response is genuinely Poggle Party and NOT an airplane captive portal
 async function isValidAppHtml(resp) {
   if (!resp || !resp.ok || resp.redirected || resp.type !== "basic") return false;
   const ct = (resp.headers.get("content-type") || "").toLowerCase();
   if (!ct.includes("text/html")) return false;
   try {
     const text = await resp.clone().text();
-    return text.includes("POGGLE") && text.includes("poggle_party");
+    return text.includes("POGGLE") && text.includes("Poggle Party");
   } catch (_) {
     return false;
   }
 }
 
-// Verify a non-HTML asset wasn't hijacked by a captive portal returning an HTML login page
 function isSafeAssetResponse(resp) {
   if (!resp || resp.redirected) return false;
   if (resp.type === "opaque") return true;
@@ -44,7 +48,6 @@ function fetchWithTimeout(input, init, timeoutMs) {
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    // Cache core assets individually so a single redirect never aborts SW install in Firefox
     await Promise.all(
       CORE_ASSETS.map(async (assetUrl) => {
         try {
@@ -59,9 +62,7 @@ self.addEventListener("install", (event) => {
       CDN_PRECACHE.map(async (url) => {
         try {
           const resp = await fetch(url, { mode: "cors" });
-          if (isSafeAssetResponse(resp)) {
-            await cache.put(url, resp);
-          }
+          if (isSafeAssetResponse(resp)) await cache.put(url, resp);
         } catch (_) {
           try {
             const resp = await fetch(new Request(url, { mode: "no-cors" }));
@@ -88,7 +89,6 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
 
-  // 1. Page navigations: Network-First (2.5s timeout + captive-portal check) -> Offline Cache Fallback
   if (event.request.mode === "navigate") {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
@@ -115,7 +115,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 2. Static & CDN assets (cache-first, captive-portal protected)
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(event.request, { ignoreSearch: false });
@@ -123,9 +122,7 @@ self.addEventListener("fetch", (event) => {
       event.waitUntil(
         fetch(event.request)
           .then(async (resp) => {
-            if (isSafeAssetResponse(resp)) {
-              await cache.put(event.request, resp.clone());
-            }
+            if (isSafeAssetResponse(resp)) await cache.put(event.request, resp.clone());
           })
           .catch(() => {})
       );
@@ -134,9 +131,7 @@ self.addEventListener("fetch", (event) => {
 
     try {
       const resp = await fetch(event.request);
-      if (isSafeAssetResponse(resp)) {
-        await cache.put(event.request, resp.clone());
-      }
+      if (isSafeAssetResponse(resp)) await cache.put(event.request, resp.clone());
       return resp;
     } catch (_) {
       return new Response("", { status: 504 });

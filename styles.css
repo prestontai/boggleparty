@@ -1,0 +1,840 @@
+:root {
+      --pp-sky-top: #62d0ff;
+      --pp-sky-mid: #39a3ff;
+      --pp-sky-bot: #7288ff;
+      --pp-ink: #1e0338;
+      --pp-plum-dark: #2d0854;
+      --pp-plum-card: #340a5e;
+      --pp-plum-soft: #431270;
+      --pp-pink: #ff2e93;
+      --pp-yellow: #ffe600;
+      --pp-mint: #32f58c;
+      --pp-mint-edge: #0c7e40;
+      --pp-tile-top: #4b0d82;
+      --pp-tile-bot: #34065e;
+      --pp-tile-edge: #21033d;
+    }
+
+    .hidden { display: none !important; }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Nunito', 'Inter', system-ui, -apple-system, sans-serif;
+      background: linear-gradient(180deg, #62d0ff 0%, #39a3ff 50%, #7288ff 100%);
+      background-attachment: fixed;
+      color: #ffffff;
+      min-height: 100vh;
+      margin: 0;
+      overflow-x: hidden;
+    }
+
+    h1, h2, .font-display, .poggle-tile {
+      font-family: 'Fredoka', 'Nunito', sans-serif;
+    }
+
+    /* Deep Plum Poggle Party Card & Button Style */
+    .bp-card {
+      background: linear-gradient(180deg, rgba(52, 10, 94, 0.94) 0%, rgba(36, 5, 68, 0.96) 100%);
+      border: 3px solid var(--pp-ink);
+      box-shadow: 0 6px 0 var(--pp-ink), 0 14px 28px rgba(24, 5, 52, 0.28);
+    }
+
+    .bp-subcard {
+      background: rgba(31, 4, 58, 0.65);
+      border: 2px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .bp-cta {
+      background: linear-gradient(180deg, #ffea2b 0%, #ffc800 100%);
+      color: var(--pp-ink);
+      border: 3px solid var(--pp-ink);
+      box-shadow: 0 5px 0 var(--pp-ink), 0 10px 20px rgba(24, 5, 52, 0.22);
+      transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.12s ease;
+    }
+
+    .bp-cta:hover {
+      filter: brightness(1.05);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 0 var(--pp-ink), 0 12px 24px rgba(24, 5, 52, 0.28);
+    }
+
+    .bp-cta:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 var(--pp-ink);
+    }
+
+    /* Top Gameplay Mini-Cluster Pills */
+    .pp-pill-btn {
+      background: linear-gradient(180deg, #4b1566 0%, #380b52 100%);
+      border: 2.5px solid #2b0642;
+      box-shadow: 0 3px 0 #240438, inset 0 1.5px 0 rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+      transition: transform 0.1s ease, filter 0.12s ease;
+    }
+
+    .pp-pill-btn:hover {
+      filter: brightness(1.1);
+    }
+
+    .pp-pill-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 #240438;
+    }
+
+    /* White-Bordered Plum Hourglass Timer Pill */
+    .pp-timer-pill {
+      background: #340658;
+      border: 5px solid #ffffff;
+      box-shadow: 0 6px 18px rgba(32, 8, 72, 0.24), inset 0 2px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .pp-timer-pill.timer-urgent {
+      border-color: #ffea2b;
+      animation: urgentPulse 0.65s infinite alternate;
+    }
+
+    /* Floating Word Count Badge (White outlined text over mint tiles) */
+    .pp-word-count-num {
+      color: #ffffff;
+      text-shadow:
+        -2px -2px 0 #2b0552,
+         2px -2px 0 #2b0552,
+        -2px  2px 0 #2b0552,
+         2px  2px 0 #2b0552,
+         0px  3px 0 #2b0552;
+    }
+
+    /* Soft Light-Periwinkle Board Tray */
+    .pp-board-tray {
+      background: rgba(168, 198, 255, 0.62);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 10px 26px rgba(28, 16, 86, 0.18);
+    }
+
+    /* Deep Plum/Eggplant 3D Poggle Tiles -> Bright Mint Green when Selected */
+    .poggle-tile {
+      background: linear-gradient(180deg, #4b0d82 0%, #370763 65%, #2e0554 100%);
+      color: #ffffff;
+      border: 3px solid #260347;
+      border-radius: 18px;
+      box-shadow:
+        0 5px 0 var(--pp-tile-edge),
+        0 7px 12px rgba(24, 4, 52, 0.25),
+        inset 0 2px 0 rgba(255, 255, 255, 0.16),
+        inset 0 -2px 0 rgba(0, 0, 0, 0.22);
+      text-shadow: 0 2px 0 rgba(24, 3, 46, 0.45);
+      transition: transform 0.1s cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 0.1s ease,
+                  background 0.1s ease;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      cursor: pointer;
+      position: relative;
+      z-index: 2;
+      line-height: 1;
+    }
+
+    .poggle-tile:hover {
+      transform: translateY(-1.5px);
+      filter: brightness(1.08);
+    }
+
+    .poggle-tile.selected {
+      background: linear-gradient(160deg, #5dffaa 0%, #24e07a 58%, #10bd61 100%);
+      color: #1e0338;
+      border-color: var(--pp-ink);
+      text-shadow: none;
+      transform: translateY(3px) scale(0.95);
+      box-shadow:
+        0 3px 0 var(--pp-mint-edge),
+        0 0 20px rgba(50, 245, 140, 0.72),
+        inset 0 3px 0 rgba(255, 255, 255, 0.55);
+    }
+
+    .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #fff154 0%, #ffd000 100%);
+      color: #1e0338;
+      border-color: var(--pp-ink);
+      text-shadow: none;
+      box-shadow:
+        0 3px 0 #a37d00,
+        0 0 24px rgba(255, 230, 0, 0.85),
+        inset 0 3px 0 rgba(255, 255, 255, 0.65);
+    }
+
+    .poggle-tile.hint-glow {
+      background: linear-gradient(155deg, #ff5eb4 0%, #e11d74 100%);
+      color: #ffffff;
+      border-color: var(--pp-ink);
+      box-shadow:
+        0 4px 0 #7a093c,
+        0 0 22px rgba(255, 46, 147, 0.85),
+        inset 0 3px 0 rgba(255, 255, 255, 0.45);
+      transform: scale(1.05);
+    }
+
+    .poggle-tile.valid-flash {
+      animation: validPop 0.36s ease;
+    }
+
+    .poggle-slot-locked {
+      border-radius: 16px;
+      border: 2px dashed rgba(38, 3, 71, 0.16);
+      background: rgba(255, 255, 255, 0.16);
+      box-shadow: inset 0 1px 3px rgba(24, 4, 52, 0.08);
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .poggle-tile.tile-new {
+      animation: tileFlipIn 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow:
+        0 5px 0 var(--pp-tile-edge),
+        0 0 22px rgba(255, 230, 0, 0.9),
+        inset 0 3px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    @keyframes tileFlipIn {
+      0% { transform: scale(0.4) rotateY(90deg); opacity: 0.2; }
+      65% { transform: scale(1.08) rotateY(-8deg); opacity: 1; }
+      100% { transform: scale(1) rotateY(0deg); opacity: 1; }
+    }
+
+    @keyframes validPop {
+      0% { transform: scale(0.94); }
+      45% { transform: scale(1.09); box-shadow: 0 0 26px rgba(50, 245, 140, 0.95); }
+      100% { transform: scale(1); }
+    }
+
+    .board-shake {
+      animation: shakeX 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+    }
+
+    @keyframes shakeX {
+      15%, 85% { transform: translateX(-4px); }
+      30%, 70% { transform: translateX(5px); }
+      45%, 55% { transform: translateX(-6px); }
+    }
+
+    .board-rattle {
+      animation: diceRattle 0.42s ease;
+    }
+
+    @keyframes diceRattle {
+      0% { transform: rotate(0deg) scale(0.95); opacity: 0.75; }
+      25% { transform: rotate(-2.5deg) scale(1.02); }
+      50% { transform: rotate(2.5deg) scale(0.98); }
+      75% { transform: rotate(-1.5deg) scale(1.01); }
+      100% { transform: rotate(0deg) scale(1); opacity: 1; }
+    }
+
+    .haptic-pulse {
+      animation: hapticRing 0.28s ease-out;
+    }
+
+    @keyframes hapticRing {
+      0% { box-shadow: 0 0 0 0 rgba(50, 245, 140, 0.9); }
+      100% { box-shadow: 0 0 0 10px rgba(50, 245, 140, 0); }
+    }
+
+    @keyframes urgentPulse {
+      from { box-shadow: 0 0 8px rgba(255, 46, 147, 0.55); }
+      to { box-shadow: 0 0 22px rgba(255, 46, 147, 1); }
+    }
+
+    .seg-btn {
+      background: rgba(65, 18, 112, 0.88);
+      border: 2.5px solid var(--pp-ink);
+      box-shadow: 0 3px 0 var(--pp-ink);
+      color: #f3ecff;
+      transition: all 0.12s ease;
+    }
+
+    .seg-btn:hover {
+      background: rgba(86, 26, 145, 0.95);
+      transform: translateY(-1px);
+    }
+
+    .seg-btn.active {
+      background: linear-gradient(180deg, #ff47a3 0%, #e1167c 100%);
+      color: #ffffff;
+      border-color: var(--pp-ink);
+      box-shadow: 0 3px 0 var(--pp-ink), 0 0 16px rgba(255, 46, 147, 0.55);
+    }
+
+    #boardGrid {
+      touch-action: none;
+    }
+
+    /* Podium rising bars */
+    .podium-card {
+      border: 3px solid var(--pp-ink);
+      box-shadow: 0 5px 0 var(--pp-ink);
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(30, 3, 56, 0.35);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.36);
+      border-radius: 999px;
+    }
+
+    @keyframes trophyBounce {
+      0%, 100% { transform: translateY(0) scale(1); }
+      35% { transform: translateY(-7px) scale(1.06); }
+      65% { transform: translateY(-2px) scale(1.02); }
+    }
+
+    .hard-win-badge {
+      animation: trophyBounce 1.1s ease-in-out infinite;
+      box-shadow: 0 4px 0 #1e0338, 0 0 24px rgba(255, 230, 0, 0.7);
+    }
+
+    /* =====================================================================
+       SEASONAL THEMES: Spring (Mar), Summer (Jun), Fall (Sep), Halloween (Oct), Christmas (Dec)
+       ===================================================================== */
+
+    /* 🌸 SPRING (March) — Cherry Blossom & Fresh Meadow */
+    body.theme-spring {
+      background: linear-gradient(180deg, #9ce8cf 0%, #7ad8b9 48%, #ffc6d9 100%);
+      background-attachment: fixed;
+    }
+    body.theme-spring .pp-pill-btn {
+      background: linear-gradient(180deg, #2d7a5e 0%, #1e5944 100%);
+      border-color: #133b2c;
+      box-shadow: 0 3px 0 #133b2c, inset 0 1.5px 0 rgba(255, 255, 255, 0.22);
+    }
+    body.theme-spring .pp-timer-pill {
+      background: #225e48;
+      border-color: #fff5f8;
+    }
+    body.theme-spring .pp-word-count-num {
+      text-shadow: -2px -2px 0 #1d523e, 2px -2px 0 #1d523e, -2px 2px 0 #1d523e, 2px 2px 0 #1d523e, 0 3px 0 #1d523e;
+    }
+    body.theme-spring .pp-board-tray {
+      background: rgba(255, 240, 246, 0.66);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 10px 26px rgba(34, 94, 72, 0.16);
+    }
+    body.theme-spring .poggle-tile {
+      background: linear-gradient(180deg, #328a6b 0%, #226b51 65%, #19543f 100%);
+      border-color: #123d2e;
+      box-shadow: 0 5px 0 #103628, 0 7px 12px rgba(18, 61, 46, 0.24), inset 0 2px 0 rgba(255, 255, 255, 0.22);
+    }
+    body.theme-spring .poggle-tile.selected {
+      background: linear-gradient(160deg, #ffbdd4 0%, #ff7aa8 60%, #e84c85 100%);
+      color: #ffffff;
+      border-color: #7d1940;
+      box-shadow: 0 3px 0 #7d1940, 0 0 20px rgba(255, 122, 168, 0.72), inset 0 2px 0 rgba(255, 255, 255, 0.45);
+    }
+    body.theme-spring .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #fff176 0%, #ffd54f 100%);
+      color: #19543f;
+      border-color: #9e7800;
+      box-shadow: 0 3px 0 #9e7800, 0 0 24px rgba(255, 213, 79, 0.85);
+    }
+
+    /* ☀️ SUMMER (June) — Tropical Poolside & Coral Sunset */
+    body.theme-summer {
+      background: linear-gradient(180deg, #2be0ff 0%, #24b6f0 50%, #ff935c 100%);
+      background-attachment: fixed;
+    }
+    body.theme-summer .pp-pill-btn {
+      background: linear-gradient(180deg, #0c6980 0%, #074b5c 100%);
+      border-color: #04323d;
+      box-shadow: 0 3px 0 #04323d, inset 0 1.5px 0 rgba(255, 255, 255, 0.2);
+    }
+    body.theme-summer .pp-timer-pill {
+      background: #085063;
+      border-color: #fff6d6;
+    }
+    body.theme-summer .pp-word-count-num {
+      text-shadow: -2px -2px 0 #074859, 2px -2px 0 #074859, -2px 2px 0 #074859, 2px 2px 0 #074859, 0 3px 0 #074859;
+    }
+    body.theme-summer .pp-board-tray {
+      background: rgba(255, 243, 214, 0.62);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 10px 26px rgba(7, 75, 92, 0.2);
+    }
+    body.theme-summer .poggle-tile {
+      background: linear-gradient(180deg, #0d8299 0%, #086378 65%, #054d5e 100%);
+      border-color: #033642;
+      box-shadow: 0 5px 0 #022d38, 0 7px 12px rgba(4, 50, 61, 0.26), inset 0 2px 0 rgba(255, 255, 255, 0.22);
+    }
+    body.theme-summer .poggle-tile.selected {
+      background: linear-gradient(160deg, #ff9d6c 0%, #ff6b4a 60%, #e04628 100%);
+      color: #ffffff;
+      border-color: #7d1f0d;
+      box-shadow: 0 3px 0 #7d1f0d, 0 0 20px rgba(255, 107, 74, 0.78), inset 0 2px 0 rgba(255, 255, 255, 0.45);
+    }
+    body.theme-summer .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #fff25c 0%, #ffc800 100%);
+      color: #04323d;
+      border-color: #9e7800;
+      box-shadow: 0 3px 0 #9e7800, 0 0 24px rgba(255, 215, 0, 0.88);
+    }
+
+    /* 🍂 FALL (September) — Vibrant Sunlit Maple, Crisp Tangerine & Golden Amber */
+    body.theme-fall {
+      background:
+        radial-gradient(circle at 20% 14%, rgba(255, 232, 115, 0.35) 0%, transparent 42%),
+        linear-gradient(180deg, #ffbe42 0%, #ff7324 50%, #c93322 100%);
+      background-attachment: fixed;
+    }
+    body.theme-fall .bp-card {
+      background: linear-gradient(180deg, rgba(168, 46, 22, 0.94) 0%, rgba(128, 30, 15, 0.96) 100%);
+      border: 3px solid #ffe08a;
+      box-shadow: 0 6px 0 #661308, 0 14px 28px rgba(102, 19, 8, 0.28);
+    }
+    body.theme-fall .seg-btn {
+      background: rgba(138, 35, 16, 0.9);
+      border-color: #661308;
+      box-shadow: 0 3px 0 #661308;
+    }
+    body.theme-fall .seg-btn.active {
+      background: linear-gradient(180deg, #ff991f 0%, #eb5e00 100%);
+      border-color: #ffe699;
+      box-shadow: 0 3px 0 #7a2c00, 0 0 16px rgba(255, 166, 43, 0.55);
+    }
+    body.theme-fall #appHeader {
+      background: rgba(173, 45, 20, 0.95);
+      border-bottom: 3px solid #ffe08a;
+    }
+    body.theme-fall .pp-pill-btn {
+      background: linear-gradient(180deg, #bf3319 0%, #8f1f0c 100%);
+      border-color: #ffe08a;
+      box-shadow: 0 3px 0 #591004, inset 0 1.5px 0 rgba(255, 236, 179, 0.3);
+    }
+    body.theme-fall .pp-timer-pill {
+      background: linear-gradient(180deg, #b82e16 0%, #8a1d0b 100%);
+      border: 5px solid #fff0c2;
+      box-shadow: 0 6px 18px rgba(102, 19, 8, 0.28);
+    }
+    body.theme-fall .pp-word-count-num {
+      color: #fff8e6;
+      text-shadow: -2px -2px 0 #8a1d0b, 2px -2px 0 #8a1d0b, -2px 2px 0 #8a1d0b, 2px 2px 0 #8a1d0b, 0 3px 0 #591004;
+    }
+    body.theme-fall .pp-board-tray {
+      background: rgba(255, 240, 204, 0.78);
+      border-top: 4px solid #ff9429;
+      border-bottom: 4px solid #c93322;
+      box-shadow: inset 0 2px 8px rgba(255, 250, 235, 0.75), 0 10px 26px rgba(102, 19, 8, 0.24);
+    }
+    @media (min-width: 640px) {
+      body.theme-fall .pp-board-tray { border: 4px solid #ff9429; }
+    }
+    body.theme-fall .poggle-tile {
+      background: linear-gradient(180deg, #d9461a 0%, #b52d0d 65%, #911f06 100%);
+      color: #fff9eb;
+      border: 2.5px solid #6b1403;
+      box-shadow: 0 5px 0 #570f02, 0 7px 12px rgba(87, 15, 2, 0.28), inset 0 2px 0 rgba(255, 224, 153, 0.35);
+    }
+    body.theme-fall .poggle-tile.selected {
+      background: linear-gradient(160deg, #ffe666 0%, #ffb319 60%, #e08200 100%);
+      color: #570f02;
+      border-color: #854900;
+      box-shadow: 0 3px 0 #703d00, 0 0 22px rgba(255, 187, 38, 0.88), inset 0 2px 0 rgba(255, 255, 255, 0.65);
+    }
+    body.theme-fall .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #7be874 0%, #34bd4b 100%);
+      color: #0e3814;
+      border-color: #166622;
+      box-shadow: 0 3px 0 #166622, 0 0 22px rgba(92, 224, 114, 0.88);
+    }
+
+    /* 🎃 HALLOWEEN (October) — Midnight Violet & Pumpkin Glow */
+    body.theme-halloween {
+      background: linear-gradient(180deg, #321261 0%, #1f0a40 52%, #0e041f 100%);
+      background-attachment: fixed;
+    }
+    body.theme-halloween .pp-pill-btn {
+      background: linear-gradient(180deg, #ff7b1c 0%, #d65100 100%);
+      border-color: #4d1a00;
+      box-shadow: 0 3px 0 #4d1a00, inset 0 1.5px 0 rgba(255, 232, 194, 0.3);
+    }
+    body.theme-halloween .pp-timer-pill {
+      background: #1a0633;
+      border-color: #ff8c1a;
+      box-shadow: 0 0 18px rgba(255, 140, 26, 0.45);
+    }
+    body.theme-halloween .pp-word-count-num {
+      color: #ffae42;
+      text-shadow: -2px -2px 0 #16042b, 2px -2px 0 #16042b, -2px 2px 0 #16042b, 2px 2px 0 #16042b, 0 3px 0 #16042b;
+    }
+    body.theme-halloween .pp-board-tray {
+      background: rgba(58, 22, 102, 0.64);
+      border-top: 2.5px solid rgba(255, 140, 26, 0.65);
+      border-bottom: 2.5px solid rgba(255, 140, 26, 0.65);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+    @media (min-width: 640px) {
+      body.theme-halloween .pp-board-tray { border: 2.5px solid rgba(255, 140, 26, 0.65); }
+    }
+    body.theme-halloween .poggle-tile {
+      background: linear-gradient(180deg, #271042 0%, #19082e 65%, #120424 100%);
+      color: #ffb142;
+      border-color: #ff7b1c;
+      box-shadow: 0 5px 0 #7a3100, 0 7px 14px rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 177, 66, 0.16);
+    }
+    body.theme-halloween .poggle-tile.selected {
+      background: linear-gradient(160deg, #ff9f2e 0%, #ff6a00 60%, #cc4800 100%);
+      color: #18052e;
+      border-color: #4d1a00;
+      box-shadow: 0 3px 0 #4d1a00, 0 0 22px rgba(255, 123, 28, 0.85), inset 0 2px 0 rgba(255, 255, 255, 0.45);
+    }
+    body.theme-halloween .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #a6ff4d 0%, #52e014 100%);
+      color: #16042b;
+      border-color: #216600;
+      box-shadow: 0 3px 0 #216600, 0 0 24px rgba(122, 255, 51, 0.9);
+    }
+
+    /* 🎄 CHRISTMAS (December) — Bright Snowy Winter Wonderland (Sky Blue -> Pure White Snow + Candy Red & Holly Green) */
+    body.theme-christmas {
+      background:
+        radial-gradient(ellipse 130% 34% at 50% 102%, #ffffff 0%, #f0f8ff 58%, transparent 72%),
+        radial-gradient(ellipse 90% 24% at 15% 98%, #ffffff 0%, transparent 70%),
+        radial-gradient(ellipse 90% 24% at 88% 98%, #ffffff 0%, transparent 70%),
+        linear-gradient(180deg, #6ec8ff 0%, #b8e6ff 46%, #edf7ff 76%, #ffffff 100%);
+      background-attachment: fixed;
+    }
+    body.theme-christmas .bp-card {
+      background: linear-gradient(180deg, rgba(22, 128, 69, 0.94) 0%, rgba(16, 99, 53, 0.96) 100%);
+      border: 3px solid #ffffff;
+      box-shadow: 0 6px 0 #0c6132, 0 14px 28px rgba(18, 84, 52, 0.22);
+    }
+    body.theme-christmas .seg-btn {
+      background: rgba(15, 94, 50, 0.88);
+      border-color: #0b522a;
+      box-shadow: 0 3px 0 #0b522a;
+    }
+    body.theme-christmas .seg-btn.active {
+      background: linear-gradient(180deg, #ff4252 0%, #e02434 100%);
+      border-color: #ffffff;
+      box-shadow: 0 3px 0 #9e1420, 0 0 14px rgba(255, 66, 82, 0.45);
+    }
+    body.theme-christmas #appHeader {
+      background: rgba(232, 42, 58, 0.95);
+      border-bottom: 3px solid #ffffff;
+    }
+    body.theme-christmas .pp-pill-btn {
+      background: linear-gradient(180deg, #ff4252 0%, #e02434 100%);
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 3px 0 #9e1420, inset 0 1.5px 0 rgba(255, 255, 255, 0.35);
+    }
+    body.theme-christmas .pp-timer-pill {
+      background: linear-gradient(180deg, #ff4252 0%, #e02434 100%);
+      border: 5px solid #ffffff;
+      box-shadow: 0 6px 18px rgba(22, 99, 58, 0.22), 0 0 16px rgba(255, 255, 255, 0.85);
+    }
+    body.theme-christmas .pp-word-count-num {
+      color: #ffffff;
+      text-shadow: -2px -2px 0 #d92334, 2px -2px 0 #d92334, -2px 2px 0 #d92334, 2px 2px 0 #d92334, 0 3px 0 #148246;
+    }
+    body.theme-christmas .pp-board-tray {
+      background: rgba(255, 255, 255, 0.92);
+      border-top: 6px solid transparent;
+      border-bottom: 4px solid rgba(186, 224, 255, 0.85);
+      border-image: repeating-linear-gradient(
+        -45deg,
+        #ff3b4a 0px, #ff3b4a 11px,
+        #ffffff 11px, #ffffff 22px,
+        #1ea858 22px, #1ea858 33px,
+        #ffffff 33px, #ffffff 44px
+      ) 6;
+      box-shadow: 0 12px 28px rgba(32, 108, 158, 0.18), inset 0 2px 12px rgba(255, 255, 255, 0.98);
+    }
+    /* Bright Glossy Candy-Apple Red & Cheerful Holly Green 3D Tiles on Pure White Snow */
+    body.theme-christmas .poggle-tile {
+      background: linear-gradient(180deg, #24bd65 0%, #199c50 65%, #137d3f 100%);
+      color: #ffffff;
+      border: 2.5px solid #0e6331;
+      box-shadow: 0 5px 0 #0b5228, 0 7px 12px rgba(15, 82, 46, 0.2), inset 0 2px 0 rgba(255, 255, 255, 0.42);
+    }
+    body.theme-christmas .poggle-tile[data-xmas="red"] {
+      background: linear-gradient(180deg, #ff4757 0%, #eb2838 65%, #cc1b2a 100%);
+      border-color: #9e111d;
+      box-shadow: 0 5px 0 #8a0d17, 0 7px 12px rgba(168, 22, 34, 0.2), inset 0 2px 0 rgba(255, 255, 255, 0.42);
+    }
+    body.theme-christmas .poggle-tile.selected {
+      background: linear-gradient(160deg, #fff5a8 0%, #ffdb4d 60%, #f0b800 100%) !important;
+      color: #9e111d !important;
+      border-color: #b58200 !important;
+      box-shadow: 0 3px 0 #996d00, 0 0 22px rgba(255, 219, 77, 0.9), inset 0 2px 0 rgba(255, 255, 255, 0.8) !important;
+    }
+    body.theme-christmas .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #ffffff 0%, #dbf4ff 100%) !important;
+      color: #137d3f !important;
+      border-color: #1ea858 !important;
+      box-shadow: 0 3px 0 #137d3f, 0 0 24px rgba(130, 215, 255, 0.95) !important;
+    }
+
+    /* =====================================================================
+       WHIMSICAL SEASONAL AMBIENT ANIMATIONS (GPU-friendly, pointer-events: none)
+       ===================================================================== */
+    .seasonal-particle {
+      position: fixed;
+      top: -40px;
+      user-select: none;
+      pointer-events: none;
+      will-change: transform, opacity;
+      animation: seasonalFall var(--dur, 10s) linear infinite;
+      animation-delay: var(--delay, 0s);
+      opacity: var(--op, 0.78);
+      font-size: var(--sz, 20px);
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
+    }
+    .seasonal-particle.rise {
+      top: auto;
+      bottom: -40px;
+      animation-name: seasonalRise;
+    }
+    .seasonal-particle.float {
+      animation-name: seasonalFloat;
+      animation-timing-function: ease-in-out;
+    }
+
+    @keyframes seasonalFall {
+      0%   { transform: translate3d(0, -40px, 0) rotate(0deg); opacity: 0; }
+      10%  { opacity: var(--op, 0.78); }
+      50%  { transform: translate3d(var(--sway, 24px), 52vh, 0) rotate(180deg); }
+      90%  { opacity: var(--op, 0.78); }
+      100% { transform: translate3d(calc(var(--sway, 24px) * -0.6), 108vh, 0) rotate(360deg); opacity: 0; }
+    }
+    @keyframes seasonalRise {
+      0%   { transform: translate3d(0, 30px, 0) scale(0.85); opacity: 0; }
+      15%  { opacity: var(--op, 0.72); }
+      50%  { transform: translate3d(var(--sway, 18px), -50vh, 0) scale(1.08); }
+      90%  { opacity: var(--op, 0.65); }
+      100% { transform: translate3d(calc(var(--sway, 18px) * -0.7), -108vh, 0) scale(0.95); opacity: 0; }
+    }
+    @keyframes seasonalFloat {
+      0%   { transform: translate3d(-10vw, 0, 0) rotate(-6deg); opacity: 0; }
+      15%  { opacity: var(--op, 0.8); }
+      50%  { transform: translate3d(52vw, -22px, 0) rotate(6deg); }
+      85%  { opacity: var(--op, 0.8); }
+      100% { transform: translate3d(112vw, 10px, 0) rotate(-6deg); opacity: 0; }
+    }
+
+    /* Twinkling Christmas Lights Garland */
+    .xmas-garland {
+      display: flex;
+      justify-content: space-around;
+      align-items: flex-start;
+      width: 100%;
+      padding: 0 8px;
+      pointer-events: none;
+    }
+    .xmas-bulb {
+      width: 10px;
+      height: 14px;
+      border-radius: 50% 50% 50% 50% / 35% 35% 65% 65%;
+      position: relative;
+      animation: xmasTwinkle 1.6s ease-in-out infinite alternate;
+      animation-delay: var(--bd, 0s);
+    }
+    .xmas-bulb::before {
+      content: "";
+      position: absolute;
+      top: -3px;
+      left: 2px;
+      width: 6px;
+      height: 4px;
+      background: #1a2e1f;
+      border-radius: 2px;
+    }
+    @keyframes xmasTwinkle {
+      0%   { opacity: 0.45; transform: scale(0.9); filter: brightness(0.85); }
+      100% { opacity: 1; transform: scale(1.12); filter: brightness(1.3); }
+    }
+
+    @keyframes seasonalBob {
+      0%, 100% { transform: translateY(0) rotate(-4deg); }
+      50% { transform: translateY(-4px) rotate(4deg); }
+    }
+    .seasonal-bob {
+      display: inline-block;
+      animation: seasonalBob 2.4s ease-in-out infinite;
+    }
+
+    /* 🧧 CHINESE NEW YEAR (February) — Vibrant Lucky Red & Imperial Gold/Yellow */
+    body.theme-cny {
+      background:
+        radial-gradient(circle at 50% 18%, rgba(255, 224, 71, 0.34) 0%, transparent 45%),
+        radial-gradient(circle at 18% 82%, rgba(255, 196, 0, 0.28) 0%, transparent 42%),
+        linear-gradient(180deg, #e81c24 0%, #c9121a 52%, #a80d14 100%);
+      background-attachment: fixed;
+    }
+    body.theme-cny .bp-card {
+      background: linear-gradient(180deg, rgba(186, 15, 23, 0.95) 0%, rgba(143, 10, 16, 0.97) 100%);
+      border: 3px solid #ffe047;
+      box-shadow: 0 6px 0 #7a060b, 0 14px 28px rgba(74, 4, 8, 0.36);
+    }
+    body.theme-cny .seg-btn {
+      background: rgba(145, 12, 18, 0.9);
+      border-color: #7a060b;
+      box-shadow: 0 3px 0 #7a060b;
+      color: #fff6cc;
+    }
+    body.theme-cny .seg-btn.active {
+      background: linear-gradient(180deg, #ffe854 0%, #ffc400 100%);
+      color: #9e0b12;
+      border-color: #8a080e;
+      box-shadow: 0 3px 0 #8a080e, 0 0 16px rgba(255, 224, 71, 0.65);
+    }
+    body.theme-cny #appHeader {
+      background: rgba(181, 14, 22, 0.96);
+      border-bottom: 3px solid #ffe047;
+    }
+    body.theme-cny .pp-pill-btn {
+      background: linear-gradient(180deg, #ffe854 0%, #ffb800 100%);
+      color: #9e0b12;
+      border: 2.5px solid #8a080e;
+      box-shadow: 0 3px 0 #7a060b, inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+    }
+    body.theme-cny .pp-pill-btn svg {
+      color: #9e0b12;
+    }
+    body.theme-cny .pp-timer-pill {
+      background: linear-gradient(180deg, #b80d15 0%, #8f080f 100%);
+      border: 5px solid #ffe047;
+      box-shadow: 0 6px 18px rgba(84, 5, 10, 0.38), 0 0 18px rgba(255, 224, 71, 0.55);
+    }
+    body.theme-cny .pp-word-count-num {
+      color: #ffe854;
+      text-shadow: -2px -2px 0 #8a080e, 2px -2px 0 #8a080e, -2px 2px 0 #8a080e, 2px 2px 0 #8a080e, 0 3px 0 #660408;
+    }
+    body.theme-cny .pp-board-tray {
+      background: linear-gradient(180deg, rgba(255, 224, 71, 0.92) 0%, rgba(255, 196, 26, 0.92) 100%);
+      border-top: 4px solid #fff3a1;
+      border-bottom: 4px solid #b80d15;
+      box-shadow: 0 12px 28px rgba(84, 5, 10, 0.36), inset 0 2px 8px rgba(255, 250, 210, 0.65);
+    }
+    @media (min-width: 640px) {
+      body.theme-cny .pp-board-tray { border: 4px solid #fff3a1; }
+    }
+    body.theme-cny .poggle-tile {
+      background: linear-gradient(180deg, #f2222c 0%, #d4111b 65%, #b30c14 100%);
+      color: #ffea59;
+      border: 2.5px solid #ffe047;
+      box-shadow: 0 5px 0 #82070d, 0 7px 12px rgba(84, 5, 10, 0.3), inset 0 2px 0 rgba(255, 232, 115, 0.32);
+      text-shadow: 0 2px 0 rgba(122, 6, 11, 0.65);
+    }
+    body.theme-cny .poggle-tile.selected {
+      background: linear-gradient(160deg, #fff7b3 0%, #ffe047 60%, #ffb800 100%) !important;
+      color: #a80a12 !important;
+      border-color: #a80a12 !important;
+      text-shadow: none !important;
+      box-shadow: 0 3px 0 #8a080e, 0 0 22px rgba(255, 232, 84, 0.95), inset 0 2px 0 rgba(255, 255, 255, 0.8) !important;
+    }
+    body.theme-cny .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #ffffff 0%, #fff3b0 100%) !important;
+      color: #c9121a !important;
+      border-color: #c9121a !important;
+      text-shadow: none !important;
+      box-shadow: 0 3px 0 #8a080e, 0 0 24px rgba(255, 255, 255, 0.95) !important;
+    }
+
+    /* Glowing Red & Gold Lantern Garland for Chinese New Year */
+    .cny-lantern {
+      width: 14px;
+      height: 16px;
+      border-radius: 45% 45% 48% 48%;
+      background: radial-gradient(circle at 38% 35%, #ff6b4a 0%, #e61923 65%, #a80b12 100%);
+      border: 1.5px solid #ffe047;
+      box-shadow: 0 0 10px rgba(255, 212, 59, 0.85);
+      position: relative;
+      animation: xmasTwinkle 1.8s ease-in-out infinite alternate;
+      animation-delay: var(--bd, 0s);
+    }
+    .cny-lantern::after {
+      content: "";
+      position: absolute;
+      bottom: -5px;
+      left: 5px;
+      width: 2px;
+      height: 5px;
+      background: #ffe047;
+      border-radius: 1px;
+    }
+
+    /* 🦃 THANKSGIVING (November) — Cozy Golden Harvest, Pumpkin Pie & Cranberry */
+    body.theme-thanksgiving {
+      background: linear-gradient(180deg, #ffd885 0%, #f29d4b 50%, #c95f28 100%);
+      background-attachment: fixed;
+    }
+    body.theme-thanksgiving .bp-card {
+      background: linear-gradient(180deg, rgba(122, 46, 22, 0.94) 0%, rgba(92, 32, 15, 0.96) 100%);
+      border: 3px solid #ffe4a3;
+      box-shadow: 0 6px 0 #4d190a, 0 14px 28px rgba(77, 25, 10, 0.28);
+    }
+    body.theme-thanksgiving .seg-btn {
+      background: rgba(102, 37, 17, 0.9);
+      border-color: #4d190a;
+      box-shadow: 0 3px 0 #4d190a;
+    }
+    body.theme-thanksgiving .seg-btn.active {
+      background: linear-gradient(180deg, #ff9f38 0%, #e06d14 100%);
+      border-color: #ffe4a3;
+      box-shadow: 0 3px 0 #7a3405, 0 0 14px rgba(255, 178, 71, 0.5);
+    }
+    body.theme-thanksgiving #appHeader {
+      background: rgba(122, 44, 20, 0.95);
+      border-bottom: 3px solid #ffe4a3;
+    }
+    body.theme-thanksgiving .pp-pill-btn {
+      background: linear-gradient(180deg, #9e2a3b 0%, #781c2a 100%);
+      border-color: #ffe4a3;
+      box-shadow: 0 3px 0 #4a0e17, inset 0 1.5px 0 rgba(255, 235, 194, 0.25);
+    }
+    body.theme-thanksgiving .pp-timer-pill {
+      background: #872332;
+      border: 5px solid #fff3d6;
+      box-shadow: 0 6px 18px rgba(77, 25, 10, 0.28);
+    }
+    body.theme-thanksgiving .pp-word-count-num {
+      color: #fff6e0;
+      text-shadow: -2px -2px 0 #6b2210, 2px -2px 0 #6b2210, -2px 2px 0 #6b2210, 2px 2px 0 #6b2210, 0 3px 0 #4d190a;
+    }
+    body.theme-thanksgiving .pp-board-tray {
+      background: rgba(255, 245, 224, 0.82);
+      border-top: 4px solid #f29d4b;
+      border-bottom: 4px solid #9e2a3b;
+      box-shadow: 0 10px 26px rgba(77, 25, 10, 0.22), inset 0 2px 10px rgba(255, 252, 242, 0.85);
+    }
+    @media (min-width: 640px) {
+      body.theme-thanksgiving .pp-board-tray { border: 4px solid #f29d4b; }
+    }
+    body.theme-thanksgiving .poggle-tile {
+      background: linear-gradient(180deg, #d96926 0%, #b84f14 65%, #943b0b 100%);
+      color: #fff8e8;
+      border: 2.5px solid #6b2806;
+      box-shadow: 0 5px 0 #592004, 0 7px 12px rgba(77, 25, 10, 0.24), inset 0 2px 0 rgba(255, 232, 184, 0.32);
+    }
+    body.theme-thanksgiving .poggle-tile[data-xmas="red"] {
+      background: linear-gradient(180deg, #b53143 0%, #912131 65%, #731624 100%);
+      border-color: #4f0d17;
+      box-shadow: 0 5px 0 #400911, 0 7px 12px rgba(77, 13, 23, 0.24), inset 0 2px 0 rgba(255, 224, 228, 0.28);
+    }
+    body.theme-thanksgiving .poggle-tile.selected {
+      background: linear-gradient(160deg, #ffea8a 0%, #ffc436 60%, #e09600 100%) !important;
+      color: #592004 !important;
+      border-color: #8a5600 !important;
+      box-shadow: 0 3px 0 #704500, 0 0 20px rgba(255, 196, 54, 0.85), inset 0 2px 0 rgba(255, 255, 255, 0.7) !important;
+    }
+    body.theme-thanksgiving .poggle-tile.selected-last {
+      background: linear-gradient(160deg, #8ee88a 0%, #48b84e 100%) !important;
+      color: #163d18 !important;
+      border-color: #1f6b24 !important;
+      box-shadow: 0 3px 0 #1f6b24, 0 0 22px rgba(102, 217, 118, 0.85) !important;
+    }
