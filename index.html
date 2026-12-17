@@ -195,6 +195,16 @@
       animation: validPop 0.36s ease;
     }
 
+    .poggle-slot-locked {
+      border-radius: 16px;
+      border: 2px dashed rgba(38, 3, 71, 0.16);
+      background: rgba(255, 255, 255, 0.16);
+      box-shadow: inset 0 1px 3px rgba(24, 4, 52, 0.08);
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
     .poggle-tile.tile-new {
       animation: tileFlipIn 0.45s cubic-bezier(0.22, 1, 0.36, 1);
       box-shadow:
@@ -868,12 +878,6 @@
           <span id="labelVoice" class="hidden sm:inline">Voice: On</span>
         </button>
 
-        <!-- Haptics Toggle -->
-        <button id="btnToggleHaptics" title="Toggle Haptic Feedback" class="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2 py-1.5 text-xs font-semibold sm:px-2.5 text-white hover:bg-white/15 transition">
-          <span id="hapticDot" class="inline-block h-2 w-2 rounded-full bg-cyan-400"></span>
-          <span class="hidden sm:inline">Haptics</span>
-        </button>
-
         <!-- Stats & History Button -->
         <button id="btnHeaderStats" title="Score History & Stats" class="flex items-center gap-1.5 rounded-lg border border-yellow-300/35 bg-yellow-400/15 px-2 py-1.5 text-xs font-bold text-yellow-200 sm:px-2.5 hover:bg-yellow-400/25 transition">
           <span>🏆</span>
@@ -916,8 +920,29 @@
             </div>
           </div>
 
+          <!-- Daily Puzzle Fixed Info + Past 7 Days Scores (shown only in Daily Mode) -->
+          <div id="dailySummaryPanel" class="hidden space-y-3 rounded-2xl border-2 border-white/15 bg-black/20 p-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div id="dailyPanelDate" class="text-xs font-extrabold text-[#ffe600]">Today's Daily Board</div>
+                <div class="mt-0.5 text-[11px] font-bold text-white/80">Fixed Rules · 4×4 · 90s · 3+ letters</div>
+              </div>
+              <span id="dailyPanelStreak" class="rounded-xl border border-[#ffe600]/40 bg-[#ffe600]/15 px-2.5 py-1 text-xs font-black text-[#ffe600]">🔥 0</span>
+            </div>
+            <div id="dailyPanelTodayStatus" class="rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white">
+              Ready to play today's official round!
+            </div>
+            <div>
+              <div class="mb-1.5 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-white/75">
+                <span>Past 7 Days</span>
+                <span id="dailyWeekAvg" class="text-[#32f58c]"></span>
+              </div>
+              <div id="dailyWeekHistory" class="grid grid-cols-7 gap-1"></div>
+            </div>
+          </div>
+
           <!-- Grid Size & Min Letters -->
-          <div class="grid grid-cols-2 gap-3.5">
+          <div id="gridMinLenSection" class="grid grid-cols-2 gap-3.5">
             <div>
               <label class="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-200">Grid</label>
               <div class="grid grid-cols-3 gap-1.5" id="gridGroup">
@@ -1075,7 +1100,7 @@
               <div class="flex items-center gap-2 min-w-0">
                 <span id="liveWordText" class="truncate font-display text-base font-bold tracking-widest text-white uppercase"></span>
                 <span id="liveWordPts" class="hidden rounded-full bg-[#32f58c] px-2 py-0.5 text-[11px] font-black text-[#1e0338]"></span>
-                <span id="feedbackToast" class="truncate text-xs font-bold text-white/90">Swipe, tap, or type a word…</span>
+                <span id="feedbackToast" class="truncate text-xs font-bold text-white/90">Swipe letters to make a word…</span>
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <div id="tapActions" class="hidden flex items-center gap-1">
@@ -1384,10 +1409,9 @@
           <button id="menuBtnPause" class="seg-btn rounded-xl py-2.5 text-sm font-extrabold">⏸ Pause / Resume</button>
           <button id="menuBtnRotate" class="seg-btn rounded-xl py-2.5 text-sm font-extrabold">↻ Rotate Board 90°</button>
           <button id="menuBtnHint" class="seg-btn rounded-xl py-2.5 text-sm font-extrabold">💡 Show Hint</button>
-          <div class="grid grid-cols-3 gap-1.5 pt-1">
+          <div class="grid grid-cols-2 gap-1.5 pt-1">
             <button id="menuBtnSound" class="seg-btn rounded-xl py-2 text-xs font-extrabold">🔊 SFX</button>
             <button id="menuBtnVoice" class="seg-btn rounded-xl py-2 text-xs font-extrabold">🇬🇧 Voice</button>
-            <button id="menuBtnHaptics" class="seg-btn rounded-xl py-2 text-xs font-extrabold">📳 Vibe</button>
           </div>
           <button id="menuBtnEnd" class="mt-1 rounded-xl border-2 border-[#1e0338] bg-rose-600/90 py-2.5 text-sm font-extrabold text-white hover:bg-rose-500">🏁 End Round</button>
           <button id="menuBtnLobby" class="rounded-xl border border-white/15 bg-white/10 py-2 text-xs font-extrabold text-purple-100 hover:bg-white/20">🏠 Quit to Lobby</button>
@@ -1683,36 +1707,29 @@
     // 3. HAPTICS ENGINE (WEB VIBRATION API + VISUAL PULSE FALLBACK)
     // =========================================================================
     const HapticsEngine = (() => {
-      let enabled = true;
       const PATTERNS = {
-        select: 10,
-        backtrack: 8,
-        valid: [18, 28, 28],
-        longWord: [20, 22, 20, 22, 42],
-        duplicate: [14, 22, 14],
-        invalid: [32, 24, 32],
-        tick: 12,
+        select: 8,
+        backtrack: 6,
+        realWordPreview: [22],
+        valid: [28, 36, 40],
+        midWord: [30, 32, 52],
+        longWord: [32, 28, 32, 28, 70],
+        duplicate: [12, 20, 12],
+        invalid: [24, 18, 24],
+        tick: 10,
         roundEnd: [40, 40, 80]
       };
 
       function trigger(kind) {
-        if (!enabled) return;
         const pattern = PATTERNS[kind] || 12;
         try {
           if (navigator.vibrate) navigator.vibrate(pattern);
         } catch (_) {}
-        const dot = document.getElementById("hapticDot");
-        if (dot) {
-          dot.classList.remove("haptic-pulse");
-          void dot.offsetWidth;
-          dot.classList.add("haptic-pulse");
-        }
       }
 
       return {
         trigger,
-        setEnabled: (v) => { enabled = !!v; },
-        isEnabled: () => enabled
+        isEnabled: () => true
       };
     })();
 
@@ -2399,7 +2416,7 @@
       return true;
     }
 
-    function getDeadTileIndices(solved, totalTiles) {
+    function getDeadTileIndices(solved, totalTiles, grid = null) {
       const used = new Uint8Array(totalTiles);
       for (const path of solved.values()) {
         for (let i = 0; i < path.length; i++) {
@@ -2408,19 +2425,21 @@
       }
       const dead = [];
       for (let i = 0; i < totalTiles; i++) {
+        if (grid && !grid[i]) continue;
         if (!used[i]) dead.push(i);
       }
       return dead;
     }
 
-    function repairDeadTiles(grid, size, minLen) {
+    function repairDeadTiles(grid, size, minLen, editableSet = null) {
       const REPAIR_LETTERS = ["E", "A", "S", "R", "T", "I", "O", "N", "L", "D"];
       let solved = solveBoard(grid, size, minLen);
-      let dead = getDeadTileIndices(solved, size * size);
+      let dead = getDeadTileIndices(solved, size * size, grid);
       let guard = 0;
       while (dead.length > 0 && guard < 18) {
         guard++;
-        const idx = dead[0];
+        const idx = (editableSet ? dead.find(d => editableSet.has(d)) : undefined) ?? dead[0];
+        if (!grid[idx]) break;
         let bestLetter = grid[idx];
         let bestDeadCount = dead.length;
         let bestWordCount = solved.size;
@@ -2431,7 +2450,7 @@
           const prev = grid[idx];
           grid[idx] = cand;
           const testSolved = solveBoard(grid, size, minLen);
-          const testDead = getDeadTileIndices(testSolved, size * size);
+          const testDead = getDeadTileIndices(testSolved, size * size, grid);
           if (testDead.length < bestDeadCount || (testDead.length === bestDeadCount && testSolved.size > bestWordCount)) {
             bestDeadCount = testDead.length;
             bestWordCount = testSolved.size;
@@ -2442,7 +2461,7 @@
         }
         grid[idx] = bestLetter;
         solved = solveBoard(grid, size, minLen);
-        dead = getDeadTileIndices(solved, size * size);
+        dead = getDeadTileIndices(solved, size * size, grid);
       }
       return { board: grid, solved, deadCount: dead.length };
     }
@@ -2488,39 +2507,63 @@
 
     function pickWeightedSurvivalLetter(existingGrid) {
       let vowels = 0;
+      let activeCount = 0;
       for (let i = 0; i < existingGrid.length; i++) {
+        if (!existingGrid[i]) continue;
+        activeCount++;
         if (VOWEL_SET.has(existingGrid[i])) vowels++;
       }
-      const needVowel = (vowels / Math.max(1, existingGrid.length)) < 0.36;
+      const needVowel = (vowels / Math.max(1, activeCount)) < 0.36;
       const V_POOL = "EEEEAAAAIIIOOOU";
       const C_POOL = "RRRRTTTTSSSSNNNNLLLLDDDDCCCCMMPPBGHWYFKV";
       const src = needVowel ? V_POOL : (Math.random() < 0.36 ? V_POOL : C_POOL);
       return src[Math.floor(Math.random() * src.length)];
     }
 
-    function expandBoardInPlace(oldBoard, oldSize, minLen) {
-      const newSize = oldSize + 1;
-      const next = new Array(newSize * newSize);
+    function createCenteredSurvivalBoard(minLen) {
+      const core = generateBalancedBoard(4, minLen);
+      const board36 = new Array(36).fill("");
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 4; c++) {
+          board36[(r + 1) * 6 + (c + 1)] = core.board[r * 4 + c];
+        }
+      }
+      const solved = solveBoard(board36, 6, minLen);
+      return { board: board36, solved };
+    }
+
+    function expandSurvivalCenterOut(board36, currentStage, minLen) {
+      const next = board36.slice();
       const newIndices = [];
-      for (let r = 0; r < newSize; r++) {
-        for (let c = 0; c < newSize; c++) {
-          const nIdx = r * newSize + c;
-          if (r < oldSize && c < oldSize) {
-            next[nIdx] = oldBoard[r * oldSize + c];
-          } else {
-            next[nIdx] = pickWeightedSurvivalLetter(oldBoard);
-            newIndices.push(nIdx);
+      const nextStage = currentStage === 4 ? 5 : 6;
+      if (currentStage === 4) {
+        // Stage 1 (4x4 centered at rows 1..4, cols 1..4) -> Stage 2 (5x5: rows 0..4, cols 0..4)
+        for (let r = 0; r <= 4; r++) {
+          for (let c = 0; c <= 4; c++) {
+            const idx = r * 6 + c;
+            if (!next[idx]) {
+              next[idx] = pickWeightedSurvivalLetter(next);
+              newIndices.push(idx);
+            }
+          }
+        }
+      } else {
+        // Stage 2 (5x5) -> Stage 3 (full 6x6)
+        for (let idx = 0; idx < 36; idx++) {
+          if (!next[idx]) {
+            next[idx] = pickWeightedSurvivalLetter(next);
+            newIndices.push(idx);
           }
         }
       }
-      const repaired = repairDeadTiles(next, newSize, minLen);
-      return { board: repaired.board, solved: repaired.solved, newSize, newIndices };
+      const repaired = repairDeadTiles(next, 6, minLen, new Set(newIndices));
+      return { board: repaired.board, solved: repaired.solved, nextStage, newIndices };
     }
 
     function swapRandomTilesInPlace(board, size, minLen, protectedSet, swapCount = 3) {
       const candidates = [];
       for (let i = 0; i < board.length; i++) {
-        if (!protectedSet.has(i)) candidates.push(i);
+        if (board[i] && !protectedSet.has(i)) candidates.push(i);
       }
       for (let i = candidates.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -2543,6 +2586,7 @@
       const visited = new Uint8Array(size * size);
 
       function dfs(idx, node, str, path) {
+        if (!grid[idx]) return;
         const raw = grid[idx].toLowerCase();
         let cur = node;
         for (let k = 0; k < raw.length; k++) {
@@ -2628,6 +2672,8 @@
       isSwiping: false,
       pointerMovedTiles: false,
       activeGridSize: 4,
+      survivalStage: 4,
+      activeMinLen: 3,
       timeLeft: 90,
       maxTime: 90,
       isPaused: false,
@@ -2894,7 +2940,7 @@
         return;
       }
       els.survivalStrip.classList.remove("hidden");
-      const sz = State.activeGridSize;
+      const sz = State.survivalStage;
       if (sz === 4) {
         const rem = Math.max(0, 25 - State.elapsedSec);
         els.survivalStageText.textContent = `Stage 1 · 4×4 · Survived ${formatTime(State.elapsedSec)}`;
@@ -2911,12 +2957,12 @@
     }
 
     function triggerSurvivalExpansion() {
-      const res = expandBoardInPlace(State.board, State.activeGridSize, State.config.minLen);
+      const res = expandSurvivalCenterOut(State.board, State.survivalStage, State.activeMinLen);
       State.board = res.board;
-      State.activeGridSize = res.newSize;
+      State.survivalStage = res.nextStage;
       State.solvedWords = res.solved;
       State.survivalExpandCount++;
-      if (State.activeGridSize === 6) {
+      if (State.survivalStage === 6) {
         State.nextSwapAt = State.elapsedSec + 12;
       }
       clearSelection();
@@ -2925,7 +2971,7 @@
       AudioEngine.boardExpand();
       VoiceoverEngine.speak("Board expanded!", true);
       HapticsEngine.trigger("longWord");
-      setFeedback(`Board expanded to ${State.activeGridSize}×${State.activeGridSize}!`, "good");
+      setFeedback(`Board expanded to ${State.survivalStage}×${State.survivalStage}!`, "good");
       updateSurvivalStrip();
     }
 
@@ -2981,6 +3027,23 @@
         renderLobbyBadge();
         return { isFirstToday, streak: data.streak, firstScore: data.days[dateKey].firstScore };
       }
+      function formatDayShort(dateKey) {
+        const [y, m, d] = dateKey.split("-").map(Number);
+        const dt = new Date(y, m - 1, d);
+        const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dt.getDay()];
+        return { wd, md: `${m}/${d}` };
+      }
+
+      function getPast7DateKeys() {
+        const keys = [];
+        const now = new Date();
+        for (let offset = 6; offset >= 0; offset--) {
+          const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+          keys.push(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`);
+        }
+        return keys;
+      }
+
       function renderLobbyBadge() {
         const data = load();
         const today = getTodayDateKey();
@@ -2988,7 +3051,7 @@
         const sub = document.getElementById("dailyStatusSub");
         if (badge) {
           if (data.streak > 0) {
-            badge.textContent = `🔥 ${data.streak}`;
+            badge.textContent = `🔥${data.streak}`;
             badge.classList.remove("hidden");
           } else {
             badge.classList.add("hidden");
@@ -2996,8 +3059,67 @@
         }
         if (sub) {
           sub.textContent = data.days[today]
-            ? `Done today (${data.days[today].firstScore} pts) · Replay`
+            ? `Done today (${data.days[today].firstScore} pts)`
             : `${today} · 4×4 · 90s`;
+        }
+
+        // Render Daily Panel + Past 7 Days Scores
+        const panelDate = document.getElementById("dailyPanelDate");
+        const panelStreak = document.getElementById("dailyPanelStreak");
+        const panelToday = document.getElementById("dailyPanelTodayStatus");
+        const weekGrid = document.getElementById("dailyWeekHistory");
+        const weekAvg = document.getElementById("dailyWeekAvg");
+        const startBtn = document.getElementById("btnStartGame");
+
+        if (panelDate) {
+          const info = formatDayShort(today);
+          panelDate.textContent = `Daily Puzzle · ${info.wd} ${info.md}`;
+        }
+        if (panelStreak) {
+          panelStreak.textContent = `🔥 ${data.streak || 0}-Day Streak`;
+        }
+        const todayRec = data.days[today];
+        if (panelToday) {
+          panelToday.innerHTML = todayRec
+            ? `<span class="text-[#32f58c]">✓ Completed today:</span> <b>${todayRec.firstScore} pts</b> (${todayRec.words} words)${todayRec.bestScore > todayRec.firstScore ? ` · Best replay: ${todayRec.bestScore}` : ""}`
+            : `Ready to play today's official 90s board!`;
+        }
+        if (startBtn && State.config.mode === "daily") {
+          startBtn.textContent = todayRec ? "REPLAY DAILY" : "PLAY DAILY PUZZLE";
+        }
+
+        if (weekGrid) {
+          const keys = getPast7DateKeys();
+          let playedCount = 0;
+          let scoreSum = 0;
+          weekGrid.innerHTML = keys.map(k => {
+            const rec = data.days[k];
+            const isToday = k === today;
+            const { wd, md } = formatDayShort(k);
+            if (rec) {
+              playedCount++;
+              scoreSum += Number(rec.firstScore || 0);
+            }
+            return `
+              <div class="flex flex-col items-center justify-center rounded-xl border py-1.5 px-0.5 text-center ${
+                isToday
+                  ? "border-[#ffe600] bg-[#ffe600]/15"
+                  : rec
+                    ? "border-[#32f58c]/45 bg-[#32f58c]/15"
+                    : "border-white/10 bg-white/5 opacity-65"
+              }">
+                <span class="text-[9px] font-extrabold uppercase ${isToday ? "text-[#ffe600]" : "text-white/75"}">${isToday ? "Today" : wd}</span>
+                <span class="mt-0.5 text-xs font-black leading-none ${rec ? "text-[#32f58c]" : "text-white/40"}">${rec ? rec.firstScore : "—"}</span>
+                <span class="mt-0.5 text-[8px] font-semibold text-white/60">${rec ? `${rec.words}w` : md}</span>
+              </div>
+            `;
+          }).join("");
+
+          if (weekAvg) {
+            weekAvg.textContent = playedCount > 0
+              ? `${playedCount}/7 played · Avg ${Math.round(scoreSum / playedCount)} pts`
+              : "No daily rounds yet";
+          }
         }
       }
       return { load, recordCompletion, renderLobbyBadge };
@@ -3025,9 +3147,12 @@
       if (pBtn) pBtn.textContent = "⏸ Pause";
 
       const isDaily = State.config.mode === "daily";
+      const isSurvival = State.config.mode === "survival";
       State.dailyDateKey = isDaily ? getTodayDateKey() : "";
-      State.activeGridSize = isDaily ? 4 : (State.config.mode === "survival" ? 4 : State.config.gridSize);
+      State.activeGridSize = isDaily ? 4 : (isSurvival ? 6 : State.config.gridSize);
+      State.survivalStage = isSurvival ? 4 : State.activeGridSize;
       const effectiveMinLen = isDaily ? 3 : State.config.minLen;
+      State.activeMinLen = effectiveMinLen;
       State.elapsedSec = 0;
       State.survivalExpandCount = 0;
       State.nextSwapAt = 0;
@@ -3035,6 +3160,10 @@
       if (isDaily) {
         const rng = createSeededRng("poggle_daily_" + State.dailyDateKey);
         const generated = generateBalancedBoard(4, 3, rng);
+        State.board = generated.board;
+        State.solvedWords = generated.solved;
+      } else if (isSurvival) {
+        const generated = createCenteredSurvivalBoard(effectiveMinLen);
         State.board = generated.board;
         State.solvedWords = generated.solved;
       } else if (!reuseBoard || !State.board.length || State.board.length !== State.activeGridSize * State.activeGridSize) {
@@ -3069,7 +3198,7 @@
       updateHUD();
       updateSurvivalStrip();
       updateSurvivalStrip();
-      setFeedback("Swipe, tap, or type a word…", "neutral");
+      setFeedback("Swipe letters to make a word…", "neutral");
       els.boardPossibleHint.textContent = `${State.solvedWords.size} possible on board`;
 
       els.boardWrap.classList.remove("board-rattle");
@@ -3091,13 +3220,13 @@
         State.elapsedSec++;
         State.timeLeft--;
 
-        // Survival mode: expand 4x4 -> 5x5 -> 6x6, then periodically swap random letters every 12s
+        // Survival mode: expand 4x4 -> 5x5 -> 6x6 from center out, then swap random letters every 12s
         if (State.config.mode === "survival" && State.timeLeft > 0) {
-          if (State.activeGridSize === 4 && (State.elapsedSec >= 25 || State.foundWords.length >= 8)) {
+          if (State.survivalStage === 4 && (State.elapsedSec >= 25 || State.foundWords.length >= 8)) {
             triggerSurvivalExpansion();
-          } else if (State.activeGridSize === 5 && (State.elapsedSec >= 55 || State.foundWords.length >= 18)) {
+          } else if (State.survivalStage === 5 && (State.elapsedSec >= 55 || State.foundWords.length >= 18)) {
             triggerSurvivalExpansion();
-          } else if (State.activeGridSize === 6 && State.elapsedSec >= State.nextSwapAt) {
+          } else if (State.survivalStage === 6 && State.elapsedSec >= State.nextSwapAt) {
             triggerSurvivalTileSwap();
           }
           updateSurvivalStrip();
@@ -3154,6 +3283,9 @@
       const fontClass = size === 4 ? "text-4xl sm:text-5xl" : size === 5 ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl";
 
       els.boardGrid.innerHTML = State.board.map((letter, idx) => {
+        if (!letter) {
+          return `<div class="poggle-slot-locked aspect-square" aria-hidden="true"></div>`;
+        }
         const display = String(letter).toUpperCase();
         const suit = /^[AEIOU]$/.test(display) ? "crimson" : (display.length > 1 || /^[JKQVWXYZ]$/.test(display)) ? "jade" : "cobalt";
         const quClass = display.length > 1 ? (size === 4 ? "text-3xl sm:text-4xl tracking-tighter" : size === 5 ? "text-xl sm:text-2xl tracking-tighter" : "text-base sm:text-lg tracking-tighter") : fontClass;
@@ -3255,10 +3387,10 @@
       const usedPath = State.selectedPath.slice();
       clearSelection();
 
-      if (word.length < State.config.minLen) {
+      if (word.length < State.activeMinLen) {
         AudioEngine.wordInvalid();
         HapticsEngine.trigger("invalid");
-        setFeedback(`Too short (min ${State.config.minLen} letters)`, "bad");
+        setFeedback(`Too short (min ${State.activeMinLen} letters)`, "bad");
         return;
       }
 
@@ -3320,7 +3452,7 @@
 
       AudioEngine.wordValid(word.length);
       VoiceoverEngine.onWordFound(word, State.audioStreak);
-      HapticsEngine.trigger(word.length >= 5 ? "longWord" : "valid");
+      HapticsEngine.trigger(word.length >= 6 ? "longWord" : word.length === 5 ? "midWord" : "valid");
       const streakTag = State.audioStreak >= 3 ? ` · 🔥 ${State.audioStreak}×` : "";
       setFeedback(`+${pts} pt${pts > 1 ? "s" : ""} · ${word.toUpperCase()}${boostText}${streakTag}`, "good");
 
@@ -3342,7 +3474,17 @@
         const dist = Math.hypot(clientX - cx, clientY - cy);
         if (dist > rect.width * 0.43) return -1;
       }
-      return Number(tile.dataset.idx);
+      const idx = Number(tile.dataset.idx);
+      return State.board[idx] ? idx : -1;
+    }
+
+    function triggerSwipeStepHaptic(path, fallbackKind) {
+      const w = path.map(i => State.board[i]).join("").toLowerCase();
+      if (w.length >= State.activeMinLen && Dictionary.has(w) && !State.foundSet.has(w)) {
+        HapticsEngine.trigger("realWordPreview");
+      } else {
+        HapticsEngine.trigger(fallbackKind);
+      }
     }
 
     els.boardGrid.addEventListener("pointerdown", (e) => {
@@ -3351,36 +3493,10 @@
       if (idx === -1) return;
       e.preventDefault();
 
+      // Always start a fresh swipe — never hold or stick tiles from a prior tap
       State.isSwiping = true;
       State.pointerMovedTiles = false;
-
-      // If user already had a tap-chain active
-      const path = State.selectedPath;
-      if (path.length > 0) {
-        const last = path[path.length - 1];
-        if (idx === last) {
-          // Tapped last tile again -> submit!
-          State.isSwiping = false;
-          submitCurrentWord();
-          return;
-        }
-        if (path.length >= 2 && idx === path[path.length - 2]) {
-          path.pop();
-          AudioEngine.tileBacktrack();
-          HapticsEngine.trigger("backtrack");
-          updateSelectionVisuals();
-          return;
-        }
-        if (isAdjacent(last, idx, State.activeGridSize) && !path.includes(idx)) {
-          path.push(idx);
-          AudioEngine.tileSelect(path.length - 1);
-          HapticsEngine.trigger("select");
-          updateSelectionVisuals();
-          return;
-        }
-      }
-
-      // Otherwise start fresh chain
+      State.typedBuffer = "";
       State.selectedPath = [idx];
       AudioEngine.tileSelect(0);
       HapticsEngine.trigger("select");
@@ -3400,7 +3516,7 @@
         path.pop();
         State.pointerMovedTiles = true;
         AudioEngine.tileBacktrack();
-        HapticsEngine.trigger("backtrack");
+        triggerSwipeStepHaptic(path, "backtrack");
         updateSelectionVisuals();
         return;
       }
@@ -3409,20 +3525,24 @@
         path.push(idx);
         State.pointerMovedTiles = true;
         AudioEngine.tileSelect(path.length - 1);
-        HapticsEngine.trigger("select");
+        triggerSwipeStepHaptic(path, "select");
         updateSelectionVisuals();
       }
     });
 
-    window.addEventListener("pointerup", () => {
+    function finishSwipeGesture() {
       if (!State.isSwiping) return;
       State.isSwiping = false;
       if (State.pointerMovedTiles && State.selectedPath.length >= 2) {
         submitCurrentWord();
       } else {
-        updateSelectionVisuals();
+        // Release immediately on single tap — never leave a tile stuck/held
+        clearSelection();
       }
-    });
+    }
+
+    window.addEventListener("pointerup", finishSwipeGesture);
+    window.addEventListener("pointercancel", finishSwipeGesture);
 
     // Keyboard Support (type to find path on board)
     function findPathForPrefix(prefix) {
@@ -3432,6 +3552,7 @@
       const visited = new Uint8Array(size * size);
 
       function dfs(idx, pos, path) {
+        if (!State.board[idx]) return null;
         const tileText = State.board[idx].toLowerCase();
         if (!target.startsWith(tileText, pos)) return null;
         const nextPos = pos + tileText.length;
@@ -4429,7 +4550,7 @@
       els.winnerSubline.textContent = State.config.mode === "daily"
         ? `${State.dailyDateKey} · 4×4 Daily Board · 🔥 ${dailyMeta ? dailyMeta.streak : 1}-Day Streak${dailyMeta && !dailyMeta.isFirstToday ? ` (Official 1st try: ${dailyMeta.firstScore} pts)` : ""}`
         : State.config.mode === "survival"
-          ? `Survival Mode · Survived ${formatTime(State.elapsedSec)} · Ended on ${State.activeGridSize}×${State.activeGridSize} Grid · Min ${State.config.minLen} Letters`
+          ? `Survival Mode · Survived ${formatTime(State.elapsedSec)} · Ended on ${State.survivalStage}×${State.survivalStage} Grid · Min ${State.config.minLen} Letters`
           : `${State.activeGridSize}×${State.activeGridSize} Grid · ${State.config.timerSec}s Party Round · Min ${State.config.minLen} Letters`;
 
       // Podium Cards: Highlight YOU distinctly with glowing mint border + YOU pill so your placement is unmistakable!
@@ -4468,9 +4589,10 @@
 
       const youObj = players.find(p => p.isYou);
       let isNewBest = false;
+      const logicalGridSize = State.config.mode === "survival" ? State.survivalStage : State.activeGridSize;
       try {
-        const pbKey = `poggle_pb_${State.config.mode}_${State.activeGridSize}`;
-        const legacyPbKey = `boggle_pb_${State.config.mode}_${State.activeGridSize}`;
+        const pbKey = `poggle_pb_${State.config.mode}_${logicalGridSize}`;
+        const legacyPbKey = `boggle_pb_${State.config.mode}_${logicalGridSize}`;
         const prevPb = Number(localStorage.getItem(pbKey) || localStorage.getItem(legacyPbKey) || "0");
         if (youObj.total > 0 && youObj.total > prevPb) {
           localStorage.setItem(pbKey, String(youObj.total));
@@ -4484,7 +4606,7 @@
       HistoryStore.record({
         ts: Date.now(),
         mode: State.config.mode,
-        gridSize: State.activeGridSize,
+        gridSize: logicalGridSize,
         durationSec: State.config.mode === "survival" ? State.elapsedSec : State.config.timerSec,
         score: youObj.total,
         wordCount: youObj.words.length,
@@ -4513,7 +4635,7 @@
 
       const newlyUnlocked = AchievementsStore.evaluateRound({
         mode: State.config.mode,
-        gridSize: State.activeGridSize,
+        gridSize: logicalGridSize,
         durationSec: State.config.mode === "survival" ? State.elapsedSec : State.config.timerSec,
         minLen: State.config.minLen,
         botSkill: State.config.botSkill,
@@ -4605,6 +4727,9 @@
       const size = State.activeGridSize;
       els.miniBoardGrid.style.gridTemplateColumns = `repeat(${size}, minmax(0, 1fr))`;
       els.miniBoardGrid.innerHTML = State.board.map((letter, idx) => {
+        if (!letter) {
+          return `<div class="aspect-square rounded-lg border border-dashed border-white/15 bg-white/5"></div>`;
+        }
         const order = highlightPath.indexOf(idx);
         const active = order !== -1;
         return `
@@ -4636,8 +4761,16 @@
     bindSegmentGroup("modeGroup", "mode", (val) => {
       State.config.mode = val;
       const isParty = val === "party";
+      const isDaily = val === "daily";
       els.timerSection.classList.toggle("hidden", !isParty);
       els.partyPlayersSection.classList.toggle("hidden", !isParty);
+      const gridMinEl = document.getElementById("gridMinLenSection");
+      if (gridMinEl) gridMinEl.classList.toggle("hidden", isDaily);
+      const dailyPanel = document.getElementById("dailySummaryPanel");
+      if (dailyPanel) dailyPanel.classList.toggle("hidden", !isDaily);
+      const startBtn = document.getElementById("btnStartGame");
+      if (startBtn && !isDaily) startBtn.textContent = "START ROUND";
+      if (isDaily) DailyStore.renderLobbyBadge();
     });
 
     bindSegmentGroup("gridGroup", "grid", (val) => {
@@ -4836,7 +4969,6 @@
 
     document.getElementById("menuBtnSound").addEventListener("click", () => document.getElementById("btnToggleSound").click());
     document.getElementById("menuBtnVoice").addEventListener("click", () => document.getElementById("btnToggleVoice").click());
-    document.getElementById("menuBtnHaptics").addEventListener("click", () => document.getElementById("btnToggleHaptics").click());
     document.getElementById("menuBtnEnd").addEventListener("click", () => { closeGameMenu(); endRound(); });
     document.getElementById("menuBtnLobby").addEventListener("click", () => { closeGameMenu(); clearTimers(); showScreen("lobby"); });
 
@@ -4972,13 +5104,6 @@
       if (next) AudioEngine.tileSelect(3);
     });
 
-    document.getElementById("btnToggleHaptics").addEventListener("click", () => {
-      const next = !HapticsEngine.isEnabled();
-      HapticsEngine.setEnabled(next);
-      const dot = document.getElementById("hapticDot");
-      dot.className = `inline-block h-2 w-2 rounded-full ${next ? "bg-cyan-400" : "bg-slate-600"}`;
-      if (next) HapticsEngine.trigger("valid");
-    });
 
     document.getElementById("tabPartyWords").addEventListener("click", () => {
       document.getElementById("tabPartyWords").classList.add("active");
