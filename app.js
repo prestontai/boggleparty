@@ -2059,22 +2059,57 @@
       }
       els.scoreboardStatsLine.textContent = `You found ${youObj.words.length} of ${State.solvedWords.size} possible words${isNewBest ? " · 🏆 New Personal Best!" : ""}`;
 
-      // Tab 2: Missed Words
+      // Missed Words + "Almost Had It" (5+ letter extensions of words you found)
+      const foundList = Array.from(State.foundSet).filter(w => w.length >= 3).sort((a, b) => b.length - a.length);
       const missed = [];
       for (const [w, path] of State.solvedWords.entries()) {
         if (!State.foundSet.has(w)) {
-          missed.push({ word: w, pts: basePoints(w), path });
+          let nearMissFrom = null;
+          if (w.length >= 5 && foundList.length) {
+            for (const f of foundList) {
+              if (f.length < w.length && (w.startsWith(f) || w.endsWith(f))) {
+                nearMissFrom = f;
+                break;
+              }
+            }
+          }
+          missed.push({ word: w, pts: basePoints(w), path, nearMissFrom });
         }
       }
       missed.sort((a, b) => b.word.length - a.word.length || a.word.localeCompare(b.word));
       const topMissed = missed.slice(0, 120);
+      const almostHad = topMissed.map((m, idx) => ({ m, idx })).filter(x => x.m.nearMissFrom).slice(0, 14);
 
-      els.missedWordsList.innerHTML = topMissed.length ? topMissed.map((m, i) => `
-        <button data-miss-idx="${i}" class="missed-word-btn rounded-lg border border-white/10 bg-[#1e2436] px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/15 transition">
-          <span class="uppercase">${m.word}</span>
-          <span class="ml-1 text-[10px] text-amber-300">+${m.pts}</span>
-        </button>
-      `).join("") : `<p class="text-xs text-emerald-300">Incredible — zero missed words!</p>`;
+      if (!topMissed.length) {
+        els.missedWordsList.innerHTML = `<p class="text-xs text-emerald-300">Incredible — zero missed words!</p>`;
+      } else {
+        const almostHtml = almostHad.length ? `
+          <div class="w-full mb-2 rounded-xl border border-amber-300/35 bg-amber-400/10 p-2.5">
+            <div class="mb-1.5 flex items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-200">🎯 Almost Had It (${almostHad.length})</span>
+              <span class="text-[10px] font-semibold text-amber-100/75">Extensions of words you found</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${almostHad.map(({ m, idx }) => `
+                <button data-miss-idx="${idx}" class="missed-word-btn rounded-lg border border-amber-300/45 bg-[#2a1948] px-2.5 py-1 text-xs font-bold text-amber-100 hover:border-amber-200 hover:bg-amber-400/20 transition">
+                  <span class="uppercase">${m.word}</span>
+                  <span class="ml-1 text-[10px] text-amber-300/80">← ${m.nearMissFrom.toUpperCase()}</span>
+                  <span class="ml-1 text-[10px] font-black text-emerald-300">+${m.pts}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        ` : "";
+
+        const allMissedHtml = topMissed.map((m, i) => `
+          <button data-miss-idx="${i}" class="missed-word-btn rounded-lg border ${m.nearMissFrom ? "border-amber-300/40 bg-[#261b42]" : "border-white/10 bg-[#1e2436]"} px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/15 transition">
+            ${m.nearMissFrom ? `<span class="mr-0.5 text-[10px]">🎯</span>` : ""}<span class="uppercase">${m.word}</span>
+            <span class="ml-1 text-[10px] text-amber-300">+${m.pts}</span>
+          </button>
+        `).join("");
+
+        els.missedWordsList.innerHTML = almostHtml + allMissedHtml;
+      }
 
       // 10% chance silly fake ad on results screen
       if (typeof FakeAds !== "undefined" && FakeAds.maybeRender) {
@@ -2087,7 +2122,8 @@
         btn.addEventListener("click", () => {
           const item = topMissed[Number(btn.dataset.missIdx)];
           if (!item) return;
-          els.miniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts)`;
+          const fromNote = item.nearMissFrom ? ` · from ${item.nearMissFrom.toUpperCase()}` : "";
+          els.miniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts${fromNote})`;
           renderMiniBoard(item.path);
           AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
         });
@@ -2588,11 +2624,11 @@
 
     const MODULAR_ASSETS = [
       "./styles.css",
-      "./js/data.js",
-      "./js/audio.js",
-      "./js/avatars.js",
-      "./js/engine.js",
-      "./js/app.js",
+      "./data.js",
+      "./audio.js",
+      "./avatars.js",
+      "./engine.js",
+      "./app.js",
       "./manifest.json"
     ];
 
@@ -2639,7 +2675,7 @@
         if ("caches" in window) {
           const keys = await caches.keys();
           const poggleKeys = keys.filter(k => k.startsWith("poggle-party-pwa"));
-          const targetKeys = poggleKeys.length ? poggleKeys : ["poggle-party-pwa-v39"];
+          const targetKeys = poggleKeys.length ? poggleKeys : ["poggle-party-pwa-v41"];
           const cleanResp = new Response(htmlText, {
             status: 200,
             statusText: "OK",

@@ -1,15 +1,15 @@
 // Poggle Party Offline Service Worker (Modular PWA + GitHub Pages + Airplane/Captive-Portal Proof)
-const CACHE_NAME = "poggle-party-pwa-v39";
+const CACHE_NAME = "poggle-party-pwa-v41";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./styles.css",
-  "./js/data.js",
-  "./js/audio.js",
-  "./js/avatars.js",
-  "./js/engine.js",
-  "./js/app.js"
+  "./data.js",
+  "./audio.js",
+  "./avatars.js",
+  "./engine.js",
+  "./app.js"
 ];
 const CDN_PRECACHE = [
   "https://cdn.tailwindcss.com/3.4.17"
