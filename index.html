@@ -50,7 +50,7 @@
           <h1 class="font-display flex items-center gap-2 text-lg font-bold tracking-wide text-white sm:text-2xl leading-none min-w-0 truncate"><span id="lobbySeasonEmoji" class="seasonal-bob hidden shrink-0"></span><span class="truncate">New Game</span></h1>
           <button id="btnOpenAvatarPicker" title="Choose Cartoon Avatar" aria-label="Choose Cartoon Avatar" class="shrink-0 group flex items-center gap-1.5 rounded-full border-2 border-[#ffe600]/80 bg-[#2d0854] p-0.5 pr-2.5 shadow-md hover:scale-105 active:scale-95 transition">
             <span id="lobbyAvatarPreview" class="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center overflow-hidden rounded-full bg-[#1e3545]"></span>
-            <span class="text-[11px] font-extrabold text-[#ffe600]">Avatar</span>
+            <span id="lobbyAvatarLabel" class="max-w-[76px] truncate text-[11px] font-extrabold text-[#ffe600]">You</span>
           </button>
         </div>
 
@@ -58,15 +58,15 @@
           <!-- Mode -->
           <div>
             <div class="grid grid-cols-3 gap-2" id="modeGroup">
-              <button data-mode="party" class="seg-btn active rounded-2xl px-2 py-2.5 text-center">
-                <div class="text-xs sm:text-sm font-extrabold">🎉 Party</div>
+              <button data-mode="party" class="seg-btn active rounded-2xl px-2 py-3.5 text-center">
+                <div class="text-sm sm:text-base font-extrabold">🎉 Party</div>
               </button>
-              <button data-mode="survival" class="seg-btn rounded-2xl px-2 py-2.5 text-center">
-                <div class="text-xs sm:text-sm font-extrabold">⏱️ Survival</div>
+              <button data-mode="survival" class="seg-btn rounded-2xl px-2 py-3.5 text-center">
+                <div class="text-sm sm:text-base font-extrabold">⏱️ Survival</div>
               </button>
-              <button data-mode="daily" class="seg-btn rounded-2xl px-2 py-2.5 text-center">
+              <button data-mode="daily" class="seg-btn rounded-2xl px-2 py-3.5 text-center">
                 <div class="flex items-center justify-center gap-1">
-                  <span class="text-xs sm:text-sm font-extrabold">📅 Daily</span>
+                  <span class="text-sm sm:text-base font-extrabold">📅 Daily</span>
                   <span id="dailyStreakBadge" class="hidden rounded bg-[#ffe600] px-1 py-0.5 text-[10px] font-black text-[#1e0338]">🔥0</span>
                 </div>
                 <div id="dailyStatusSub" class="hidden"></div>
@@ -100,17 +100,17 @@
             <div>
               <label class="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-200">Grid</label>
               <div class="grid grid-cols-3 gap-1.5" id="gridGroup">
-                <button data-grid="4" class="seg-btn active rounded-xl py-2 text-xs sm:text-sm font-extrabold">4×4</button>
-                <button data-grid="5" class="seg-btn rounded-xl py-2 text-xs sm:text-sm font-extrabold">5×5</button>
-                <button data-grid="6" class="seg-btn rounded-xl py-2 text-xs sm:text-sm font-extrabold">6×6</button>
+                <button data-grid="4" class="seg-btn active rounded-xl py-3 text-sm font-extrabold">4×4</button>
+                <button data-grid="5" class="seg-btn rounded-xl py-3 text-sm font-extrabold">5×5</button>
+                <button data-grid="6" class="seg-btn rounded-xl py-3 text-sm font-extrabold">6×6</button>
               </div>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-200">Min Letters</label>
               <div class="grid grid-cols-3 gap-1.5" id="minLenGroup">
-                <button data-minlen="3" class="seg-btn active rounded-xl py-2 text-xs sm:text-sm font-extrabold">3+</button>
-                <button data-minlen="4" class="seg-btn rounded-xl py-2 text-xs sm:text-sm font-extrabold">4+</button>
-                <button data-minlen="5" class="seg-btn rounded-xl py-2 text-xs sm:text-sm font-extrabold">5+</button>
+                <button data-minlen="3" class="seg-btn active rounded-xl py-3 text-sm font-extrabold">3+</button>
+                <button data-minlen="4" class="seg-btn rounded-xl py-3 text-sm font-extrabold">4+</button>
+                <button data-minlen="5" class="seg-btn rounded-xl py-3 text-sm font-extrabold">5+</button>
               </div>
             </div>
           </div>
@@ -119,11 +119,11 @@
           <div id="timerSection">
             <label class="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-200">Timer</label>
             <div class="grid grid-cols-5 gap-1.5" id="timerGroup">
-              <button data-time="30" class="seg-btn rounded-xl py-2 text-xs sm:text-sm font-extrabold">30s</button>
-              <button data-time="60" class="seg-btn rounded-xl py-2 text-xs sm:text-sm font-extrabold">60s</button>
-              <button data-time="90" class="seg-btn active rounded-xl py-2 text-xs sm:text-sm font-extrabold">90s</button>
-              <button data-time="120" class="seg-btn rounded-xl py-2 text-xs sm:text-sm font-extrabold">120s</button>
-              <button data-time="180" class="seg-btn rounded-xl py-2 text-xs sm:text-sm font-extrabold">180s</button>
+              <button data-time="30" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">30s</button>
+              <button data-time="60" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">60s</button>
+              <button data-time="90" class="seg-btn active rounded-xl py-3 text-xs sm:text-sm font-extrabold">90s</button>
+              <button data-time="120" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">120s</button>
+              <button data-time="180" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">180s</button>
             </div>
           </div>
 
@@ -132,25 +132,25 @@
             <div>
               <label class="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-200">Players</label>
               <div class="grid grid-cols-4 gap-1" id="playerCountGroup">
-                <button data-players="1" class="seg-btn rounded-xl py-2 text-xs font-extrabold">1P</button>
-                <button data-players="2" class="seg-btn rounded-xl py-2 text-xs font-extrabold">2P</button>
-                <button data-players="3" class="seg-btn active rounded-xl py-2 text-xs font-extrabold">3P</button>
-                <button data-players="4" class="seg-btn rounded-xl py-2 text-xs font-extrabold">4P</button>
+                <button data-players="1" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">1P</button>
+                <button data-players="2" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">2P</button>
+                <button data-players="3" class="seg-btn active rounded-xl py-3 text-xs sm:text-sm font-extrabold">3P</button>
+                <button data-players="4" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">4P</button>
               </div>
             </div>
             <div id="botSkillWrap">
               <label class="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-200">Bots</label>
               <div class="grid grid-cols-3 gap-1" id="botSkillGroup">
-                <button data-skill="casual" class="seg-btn rounded-xl py-2 text-xs font-extrabold">Easy</button>
-                <button data-skill="sharp" class="seg-btn active rounded-xl py-2 text-xs font-extrabold">Med</button>
-                <button data-skill="pro" class="seg-btn rounded-xl py-2 text-xs font-extrabold">Hard</button>
+                <button data-skill="casual" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">Easy</button>
+                <button data-skill="sharp" class="seg-btn active rounded-xl py-3 text-xs sm:text-sm font-extrabold">Med</button>
+                <button data-skill="pro" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">Hard</button>
               </div>
             </div>
           </div>
 
           <!-- Primary CTA -->
           <div class="pt-1">
-            <button id="btnStartGame" class="bp-cta font-display w-full rounded-2xl px-6 py-3 sm:py-3.5 text-lg sm:text-xl font-bold tracking-wide">
+            <button id="btnStartGame" class="bp-cta font-display w-full rounded-2xl px-6 py-4 text-xl sm:text-2xl font-bold tracking-wide">
               START ROUND
             </button>
           </div>
@@ -158,18 +158,18 @@
       </div>
 
       <!-- Clean 3-Button Bottom Dock: High Scores · Achievements · Help -->
-      <div class="grid shrink-0 grid-cols-3 gap-2">
-        <button id="btnLobbyOpenStats" class="bp-card rounded-2xl px-2 py-2.5 sm:py-3 text-center hover:brightness-110 active:scale-[0.98] transition">
+      <div class="grid shrink-0 grid-cols-3 gap-2 pb-1">
+        <button id="btnLobbyOpenStats" class="bp-card lobby-dock-btn rounded-2xl px-2 py-3.5 text-center hover:brightness-110 active:scale-[0.98] transition">
           <div class="text-lg leading-none">🏆</div>
           <div class="mt-1 text-[11px] sm:text-xs font-extrabold text-white">High Scores</div>
           <div id="dockBestScore" class="mt-0.5 text-[10px] sm:text-[11px] font-bold text-[#ffe600]">Best: —</div>
         </button>
-        <button id="btnLobbyOpenAch" class="bp-card rounded-2xl px-2 py-2.5 sm:py-3 text-center hover:brightness-110 active:scale-[0.98] transition">
+        <button id="btnLobbyOpenAch" class="bp-card lobby-dock-btn rounded-2xl px-2 py-3.5 text-center hover:brightness-110 active:scale-[0.98] transition">
           <div class="text-lg leading-none">🏅</div>
           <div class="mt-1 text-[11px] sm:text-xs font-extrabold text-white">Achievements</div>
           <div id="dockAchCount" class="mt-0.5 text-[10px] sm:text-[11px] font-bold text-[#32f58c]">0 / 80</div>
         </button>
-        <button id="btnOpenHelp" class="bp-card rounded-2xl px-2 py-2.5 sm:py-3 text-center hover:brightness-110 active:scale-[0.98] transition">
+        <button id="btnOpenHelp" class="bp-card lobby-dock-btn rounded-2xl px-2 py-3.5 text-center hover:brightness-110 active:scale-[0.98] transition">
           <div class="text-lg leading-none">❓</div>
           <div class="mt-1 text-[11px] sm:text-xs font-extrabold text-white">Help</div>
           <div class="mt-0.5 text-[10px] sm:text-[11px] font-bold text-slate-200">Rules &amp; Tips</div>
@@ -265,7 +265,7 @@
         </div>
 
         <!-- Bottom Quick-Action Pills -->
-        <div class="flex w-full shrink-0 flex-col gap-1.5 px-1.5">
+        <div class="flex w-full shrink-0 flex-col gap-1.5 px-1.5 pb-1">
           <div class="grid w-full grid-cols-4 gap-2">
             <button id="btnPause" title="Pause / Resume Round" class="pp-pill-btn flex items-center justify-center gap-1 rounded-full py-2.5 text-sm font-extrabold active:scale-95">⏸ Pause</button>
             <button id="btnRotate" title="Rotate Board 90° (Space)" class="pp-pill-btn flex items-center justify-center gap-1 rounded-full py-2.5 text-sm font-extrabold active:scale-95">↻ 90°</button>
@@ -278,24 +278,25 @@
 
     <!-- ================= SCREEN 3: SCOREBOARD (ZERO-SCROLL SWIPEABLE 2-PAGE RESULTS) ================= -->
     <section id="screenScoreboard" class="hidden mx-auto flex h-full w-full max-w-3xl flex-1 min-h-0 flex-col justify-between gap-2 overflow-hidden">
-      <!-- Top Segmented Switcher (Tap or Swipe Left/Right) -->
+      <!-- Top Segmented Switcher (Tap or Swipe Left/Right across 3 Pages) -->
       <div class="flex shrink-0 items-center justify-between gap-2">
-        <div class="grid flex-1 grid-cols-2 gap-1.5 rounded-2xl border-2 border-[#170838] bg-[#240544]/90 p-1 shadow">
-          <button id="resultsTabSummary" type="button" class="seg-btn active rounded-xl py-1.5 text-xs font-extrabold transition">🏆 Results</button>
-          <button id="resultsTabMissed" type="button" class="seg-btn rounded-xl py-1.5 text-xs font-extrabold transition">🔍 Missed <span id="resultsMissedCountBadge" class="ml-0.5 opacity-80"></span></button>
+        <div class="grid flex-1 grid-cols-3 gap-1 rounded-2xl border-2 border-[#170838] bg-[#240544]/90 p-1 shadow">
+          <button id="resultsTabSummary" type="button" class="seg-btn active rounded-xl py-1.5 text-[11px] sm:text-xs font-extrabold transition">🏆 Results</button>
+          <button id="resultsTabAlmost" type="button" class="seg-btn rounded-xl py-1.5 text-[11px] sm:text-xs font-extrabold transition">🎯 Almost <span id="resultsAlmostCountBadge" class="ml-0.5 opacity-80"></span></button>
+          <button id="resultsTabMissed" type="button" class="seg-btn rounded-xl py-1.5 text-[11px] sm:text-xs font-extrabold transition">🔍 Missed <span id="resultsMissedCountBadge" class="ml-0.5 opacity-80"></span></button>
         </div>
       </div>
 
-      <!-- Swipeable Pager Viewport -->
+      <!-- Swipeable 3-Page Pager Viewport -->
       <div id="resultsPagerViewport" class="relative flex-1 min-h-0 w-full overflow-hidden rounded-3xl">
-        <div id="resultsPagerTrack" class="flex h-full w-[200%] transition-transform duration-300 ease-out will-change-transform">
+        <div id="resultsPagerTrack" class="flex h-full w-[300%] transition-transform duration-300 ease-out will-change-transform">
           <!-- PAGE 1: RESULTS SUMMARY -->
-          <div id="resultsSlideSummary" class="flex h-full w-1/2 shrink-0 flex-col gap-2 overflow-hidden pr-0.5">
+          <div id="resultsSlideSummary" class="flex h-full w-1/3 shrink-0 flex-col gap-2 overflow-hidden px-0.5">
             <div class="bp-card flex flex-1 min-h-0 flex-col rounded-3xl bg-gradient-to-br from-[#3b158a] via-[#2b106d] to-[#1b0c4b] p-3.5 sm:p-5 overflow-hidden">
               <div class="shrink-0">
                 <div class="flex items-center justify-between gap-2">
                   <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Round Complete</div>
-                  <span class="text-[10px] font-bold text-purple-200/75">Swipe ← for Missed Words</span>
+                  <span class="text-[10px] font-bold text-purple-200/75">Swipe ← for Almost &amp; Missed</span>
                 </div>
                 <div id="hardWinBadge" class="hidden mt-1 inline-flex items-center gap-1.5 rounded-xl border-2 border-[#170838] bg-[#ffe600] px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider text-[#170838] hard-win-badge">🏆 Hard Bots Defeated!</div>
                 <h2 id="winnerHeadline" class="mt-0.5 text-lg font-black text-white sm:text-2xl leading-tight">Round Summary</h2>
@@ -306,15 +307,38 @@
               <div id="newAchBanner" class="hidden mt-2 shrink-0 rounded-xl border-2 border-[#170838] bg-[#ffe600] px-3 py-1.5 text-[11px] font-black text-[#170838] shadow-[0_2px_0_#170838]"></div>
 
               <!-- Podium Cards (compact 2-col grid on mobile, internal scroll only if a player expands words) -->
-              <div id="podiumGrid" class="mt-2.5 grid flex-1 min-h-0 grid-cols-2 gap-2 content-start overflow-y-auto pr-0.5 sm:grid-cols-2 lg:grid-cols-4"></div>
+              <div id="podiumGrid" class="mt-2.5 flex flex-1 min-h-0 flex-col gap-2 overflow-y-auto pr-0.5 pb-1 md:grid md:grid-cols-2 md:content-start"></div>
 
-              <!-- 10% Chance Silly Promo Easter Egg -->
+            </div>
+          </div>
+
+          <!-- PAGE 2 (MIDDLE): ALMOST WORDS (EXTENSIONS) + MINI BOARD PATH -->
+          <div id="resultsSlideAlmost" class="flex h-full w-1/3 shrink-0 flex-col overflow-hidden px-0.5">
+            <div class="bp-card flex flex-1 min-h-0 flex-col rounded-3xl p-3.5 sm:p-5 overflow-hidden">
+              <div class="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-white/10 pb-2">
+                <h3 class="font-display text-sm sm:text-base font-bold text-amber-200 tracking-wide">🎯 Almost Had It</h3>
+                <div id="almostStatsLine" class="text-[11px] text-amber-100/80 font-semibold">Extensions of words you found</div>
+              </div>
+
+              <div id="panelAlmostWords" class="mt-2.5 flex flex-1 min-h-0 flex-col gap-2.5 overflow-hidden md:grid md:grid-cols-12 md:gap-4">
+                <!-- Mini Board Preview -->
+                <div class="flex shrink-0 flex-col items-center md:order-2 md:col-span-5 md:justify-center">
+                  <div id="almostMiniBoardTitle" class="mb-1 text-[10px] font-bold uppercase tracking-wider text-amber-300">Tap a word to trace path</div>
+                  <div id="almostMiniBoardGrid" class="grid w-full max-w-[178px] sm:max-w-[210px] md:max-w-[240px] gap-1 rounded-xl border border-white/10 bg-[#0d101a] p-2"></div>
+                </div>
+                <!-- Scrollable Almost Words Chip Box -->
+                <div class="flex flex-1 min-h-0 flex-col md:order-1 md:col-span-7">
+                  <div id="almostWordsList" class="flex flex-1 min-h-0 flex-wrap content-start gap-1.5 overflow-y-auto pr-1"></div>
+                </div>
+              </div>
+
+              <!-- Always-On Silly Promo Card (50/50 Jon's Mahjong / Bloopers Cat Therapy) -->
               <div id="resultsPromoCard" class="hidden mt-2 shrink-0"></div>
             </div>
           </div>
 
-          <!-- PAGE 2: MISSED WORDS + MINI BOARD PATH -->
-          <div id="resultsSlideMissed" class="flex h-full w-1/2 shrink-0 flex-col overflow-hidden pl-0.5">
+          <!-- PAGE 3 (LAST): MISSED WORDS + MINI BOARD PATH -->
+          <div id="resultsSlideMissed" class="flex h-full w-1/3 shrink-0 flex-col overflow-hidden px-0.5">
             <div class="bp-card flex flex-1 min-h-0 flex-col rounded-3xl p-3.5 sm:p-5 overflow-hidden">
               <div class="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-white/10 pb-2">
                 <h3 class="font-display text-sm sm:text-base font-bold text-white tracking-wide">Missed Words</h3>
@@ -338,7 +362,7 @@
       </div>
 
       <!-- Pinned Bottom Actions (Always Visible on Both Results Pages) -->
-      <div class="grid shrink-0 grid-cols-3 gap-2">
+      <div class="grid shrink-0 grid-cols-3 gap-2 pb-1">
         <button id="btnPlayAgain" class="bp-cta font-display rounded-2xl px-3 py-2.5 text-sm font-bold">
           New Board
         </button>
@@ -566,10 +590,20 @@
       <div class="bp-card w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-4 space-y-3">
         <div class="flex items-center justify-between border-b border-white/10 pb-2">
           <div>
-            <h2 class="font-display text-lg font-black text-[#ffe600]">Choose Your Avatar</h2>
+            <h2 class="font-display text-lg font-black text-[#ffe600]">Profile &amp; Avatar</h2>
             <p class="text-[11px] font-semibold text-purple-200/80">Shows in Lobby, Gameplay &amp; Scoreboard</p>
           </div>
           <button id="btnCloseAvatarPicker" class="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-extrabold text-white hover:bg-white/20">✕</button>
+        </div>
+        <div class="rounded-2xl border border-white/15 bg-black/25 p-2.5">
+          <div class="mb-1 flex items-center justify-between">
+            <label for="nicknameInput" class="text-[10px] font-extrabold uppercase tracking-wider text-purple-200">Nickname (1–10 chars)</label>
+            <span id="nicknameCharCount" class="text-[10px] font-bold text-slate-300 tabular-nums">3/10</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="nicknameInput" type="text" minlength="1" maxlength="10" autocomplete="off" spellcheck="false" placeholder="You" class="min-w-0 flex-1 rounded-xl border-2 border-white/20 bg-[#1c0638] px-3 py-1.5 text-sm font-extrabold text-white placeholder-white/40 focus:border-[#32f58c] focus:outline-none" />
+            <button id="btnSaveNickname" type="button" class="shrink-0 rounded-xl bg-[#32f58c] px-3 py-1.5 text-xs font-black text-[#170838] shadow active:scale-95 transition">Save</button>
+          </div>
         </div>
         <div id="avatarPickerGrid" class="grid grid-cols-4 gap-2"></div>
       </div>

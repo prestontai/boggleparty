@@ -88,28 +88,35 @@
       panelMissedWords: document.getElementById("panelMissedWords"),
       missedWordsList: document.getElementById("missedWordsList"),
       miniBoardGrid: document.getElementById("miniBoardGrid"),
-      miniBoardTitle: document.getElementById("miniBoardTitle")
+      miniBoardTitle: document.getElementById("miniBoardTitle"),
+      almostWordsList: document.getElementById("almostWordsList"),
+      almostMiniBoardGrid: document.getElementById("almostMiniBoardGrid"),
+      almostMiniBoardTitle: document.getElementById("almostMiniBoardTitle")
     };
 
 
-    // 2-Page Swipeable Results Pager (Page 0: Summary, Page 1: Missed Words)
+    // 3-Page Swipeable Results Pager (0: Results, 1: Almost Words, 2: Missed Words)
     let resultsPageIdx = 0;
     function setResultsPage(idx, playTick = true) {
-      resultsPageIdx = idx === 1 ? 1 : 0;
+      resultsPageIdx = Math.max(0, Math.min(2, Number(idx) || 0));
       const track = document.getElementById("resultsPagerTrack");
       const tabSum = document.getElementById("resultsTabSummary");
+      const tabAlm = document.getElementById("resultsTabAlmost");
       const tabMis = document.getElementById("resultsTabMissed");
-      if (track) track.style.transform = resultsPageIdx === 1 ? "translateX(-50%)" : "translateX(0%)";
+      if (track) track.style.transform = `translateX(-${(resultsPageIdx * 100 / 3).toFixed(4)}%)`;
       if (tabSum) tabSum.classList.toggle("active", resultsPageIdx === 0);
-      if (tabMis) tabMis.classList.toggle("active", resultsPageIdx === 1);
+      if (tabAlm) tabAlm.classList.toggle("active", resultsPageIdx === 1);
+      if (tabMis) tabMis.classList.toggle("active", resultsPageIdx === 2);
       if (playTick && typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
     }
     (function initResultsPager() {
       const tabSum = document.getElementById("resultsTabSummary");
+      const tabAlm = document.getElementById("resultsTabAlmost");
       const tabMis = document.getElementById("resultsTabMissed");
       const vp = document.getElementById("resultsPagerViewport");
       if (tabSum) tabSum.addEventListener("click", () => setResultsPage(0, true));
-      if (tabMis) tabMis.addEventListener("click", () => setResultsPage(1, true));
+      if (tabAlm) tabAlm.addEventListener("click", () => setResultsPage(1, true));
+      if (tabMis) tabMis.addEventListener("click", () => setResultsPage(2, true));
       if (!vp) return;
       let startX = 0, startY = 0, tracking = false;
       vp.addEventListener("touchstart", (e) => {
@@ -124,8 +131,8 @@
         const dx = e.changedTouches[0].clientX - startX;
         const dy = e.changedTouches[0].clientY - startY;
         if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
-          if (dx < 0 && resultsPageIdx === 0) setResultsPage(1, true);
-          else if (dx > 0 && resultsPageIdx === 1) setResultsPage(0, true);
+          if (dx < 0 && resultsPageIdx < 2) setResultsPage(resultsPageIdx + 1, true);
+          else if (dx > 0 && resultsPageIdx > 0) setResultsPage(resultsPageIdx - 1, true);
         }
       }, { passive: true });
     })();
@@ -750,6 +757,40 @@
       HapticsEngine.trigger("select");
     }
 
+    function renderSwipeSvgTrail() {
+      const path = State.selectedPath;
+      const showRubberBand = State.isSwiping && swipeGeometry && swipePointerRel && path.length >= 1;
+      if (path.length < 2 && !showRubberBand) {
+        els.chainSvg.innerHTML = "";
+        return;
+      }
+      let pts;
+      if (swipeGeometry) {
+        pts = path.map(idx => {
+          const g = swipeGeometry.tiles[idx];
+          return g ? `${g.relX},${g.relY}` : null;
+        }).filter(Boolean);
+      } else {
+        const wrapRect = els.boardWrap.getBoundingClientRect();
+        pts = path.map(idx => {
+          const el = State.tileEls[idx];
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return `${(r.left - wrapRect.left + r.width / 2).toFixed(1)},${(r.top - wrapRect.top + r.height / 2).toFixed(1)}`;
+        }).filter(Boolean);
+      }
+      const trailPts = showRubberBand ? [...pts, swipePointerRel] : pts;
+      if (trailPts.length < 2) {
+        els.chainSvg.innerHTML = "";
+        return;
+      }
+      const joined = trailPts.join(" ");
+      els.chainSvg.innerHTML = `
+        <polyline points="${joined}" fill="none" stroke="rgba(56,189,248,0.88)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+        <polyline points="${joined}" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+      `;
+    }
+
     function updateSelectionVisuals() {
       const path = State.selectedPath;
       const pathSet = path.length ? new Set(path) : null;
@@ -762,23 +803,7 @@
         tile.classList.toggle("selected-last", idx === lastIdx);
       }
 
-      // Draw SVG connector polyline
-      if (path.length >= 2) {
-        const wrapRect = els.boardWrap.getBoundingClientRect();
-        const pts = path.map(idx => {
-          const el = State.tileEls[idx];
-          if (!el) return null;
-          const r = el.getBoundingClientRect();
-          return `${(r.left - wrapRect.left + r.width / 2).toFixed(1)},${(r.top - wrapRect.top + r.height / 2).toFixed(1)}`;
-        }).filter(Boolean);
-
-        els.chainSvg.innerHTML = `
-          <polyline points="${pts.join(" ")}" fill="none" stroke="rgba(56,189,248,0.92)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
-          <polyline points="${pts.join(" ")}" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
-        `;
-      } else {
-        els.chainSvg.innerHTML = "";
-      }
+      renderSwipeSvgTrail();
 
       // Update live word preview
       const word = path.map(i => State.board[i]).join("");
@@ -854,10 +879,10 @@
 
       if (!Dictionary.has(word)) {
         State.invalidsThisRound++;
-        State.invalidLockUntil = Date.now() + 200;
+        State.invalidLockUntil = Date.now() + 150;
         AudioEngine.wordInvalid();
         HapticsEngine.trigger("invalid");
-        flashTiles(usedPath, "invalid", 50, 230);
+        flashTiles(usedPath, "invalid", 40, 190);
         els.boardWrap.classList.remove("board-shake");
         void els.boardWrap.offsetWidth;
         els.boardWrap.classList.add("board-shake");
@@ -905,18 +930,70 @@
     }
 
     // Pointer Swipe & Tap Handling
-    function tileFromPoint(clientX, clientY, requireInnerHit = false) {
+    let swipeGeometry = null;
+    let swipePointerRel = null;
+    function captureSwipeGeometry() {
+      const wrapRect = els.boardWrap.getBoundingClientRect();
+      const tiles = State.tileEls.map((el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return {
+          left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+          width: r.width, height: r.height,
+          cx: r.left + r.width / 2, cy: r.top + r.height / 2,
+          relX: (r.left - wrapRect.left + r.width / 2).toFixed(1),
+          relY: (r.top - wrapRect.top + r.height / 2).toFixed(1)
+        };
+      });
+      swipeGeometry = { wrapRect, tiles };
+    }
+
+    function tileFromPoint(clientX, clientY, requireInnerHit = false, prevIdx = -1) {
+      // Best-practice Boggle/Strands Uniform Inscribed-Circle Hit-Testing:
+      // Every neighbor tile uses a symmetric circular core (R = 0.41w) so orthogonal moves snap cleanly
+      // while leaving wide diagonal corridors between corners so diagonal swipes never hijack onto orthogonal tiles.
+      if (swipeGeometry) {
+        const tiles = swipeGeometry.tiles;
+        if (!requireInnerHit || prevIdx === -1) {
+          for (let idx = 0; idx < tiles.length; idx++) {
+            const r = tiles[idx];
+            if (!r || !State.board[idx]) continue;
+            if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+              return idx;
+            }
+          }
+          return -1;
+        }
+
+        const size = State.activeGridSize;
+        const pr = Math.floor(prevIdx / size), pc = prevIdx % size;
+        const backIdx = State.selectedPath.length >= 2 ? State.selectedPath[State.selectedPath.length - 2] : -1;
+        let bestIdx = -1;
+        let bestDist = Infinity;
+
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const nr = pr + dr, nc = pc + dc;
+            if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+            const idx = nr * size + nc;
+            const r = tiles[idx];
+            if (!r || !State.board[idx]) continue;
+            const radius = r.width * (idx === backIdx ? 0.37 : 0.41);
+            const dist = Math.hypot(clientX - r.cx, clientY - r.cy);
+            if (dist <= radius && dist < bestDist) {
+              bestDist = dist;
+              bestIdx = idx;
+            }
+          }
+        }
+        return bestIdx;
+      }
+
       const el = document.elementFromPoint(clientX, clientY);
       if (!el) return -1;
       const tile = el.closest(".poggle-tile");
       if (!tile || !els.boardGrid.contains(tile)) return -1;
-      if (requireInnerHit) {
-        const rect = tile.getBoundingClientRect();
-        const cx = rect.left + rect.width / 2;
-        const cy = rect.top + rect.height / 2;
-        const dist = Math.hypot(clientX - cx, clientY - cy);
-        if (dist > rect.width * 0.43) return -1;
-      }
       const idx = Number(tile.dataset.idx);
       return State.board[idx] ? idx : -1;
     }
@@ -933,29 +1010,15 @@
       }
     }
 
-    els.boardGrid.addEventListener("pointerdown", (e) => {
-      if (State.screen !== "game" || State.isPaused || Date.now() < State.invalidLockUntil) return;
-      const idx = tileFromPoint(e.clientX, e.clientY, false);
-      if (idx === -1) return;
-      e.preventDefault();
-
-      // Always start a fresh swipe — never hold or stick tiles from a prior tap
-      State.isSwiping = true;
-      State.pointerMovedTiles = false;
-      State.typedBuffer = "";
-      State.selectedPath = [idx];
-      AudioEngine.tileSelect(0);
-      HapticsEngine.trigger("select");
-      updateSelectionVisuals();
-    });
-
-    window.addEventListener("pointermove", (e) => {
-      if (!State.isSwiping || State.screen !== "game") return;
-      const idx = tileFromPoint(e.clientX, e.clientY, true);
-      if (idx === -1) return;
+    function handleSwipeSample(clientX, clientY) {
       const path = State.selectedPath;
       const last = path[path.length - 1];
-      if (idx === last) return;
+      if (swipeGeometry) {
+        const w = swipeGeometry.wrapRect;
+        swipePointerRel = `${(clientX - w.left).toFixed(1)},${(clientY - w.top).toFixed(1)}`;
+      }
+      const idx = tileFromPoint(clientX, clientY, true, last);
+      if (idx === -1 || idx === last) return false;
 
       // Backtrack
       if (path.length >= 2 && idx === path[path.length - 2]) {
@@ -964,7 +1027,7 @@
         AudioEngine.tileBacktrack();
         triggerSwipeStepHaptic(path, "backtrack");
         updateSelectionVisuals();
-        return;
+        return true;
       }
 
       if (!path.includes(idx) && isAdjacent(last, idx, State.activeGridSize)) {
@@ -973,12 +1036,55 @@
         AudioEngine.tileSelect(path.length - 1);
         triggerSwipeStepHaptic(path, "select");
         updateSelectionVisuals();
+        return true;
+      }
+      return false;
+    }
+
+    els.boardGrid.addEventListener("pointerdown", (e) => {
+      if (State.screen !== "game" || State.isPaused || Date.now() < State.invalidLockUntil) return;
+      captureSwipeGeometry();
+      const idx = tileFromPoint(e.clientX, e.clientY, false, -1);
+      if (idx === -1) {
+        swipeGeometry = null;
+        swipePointerRel = null;
+        return;
+      }
+      e.preventDefault();
+
+      // Always start a fresh swipe — never hold or stick tiles from a prior tap
+      State.isSwiping = true;
+      State.pointerMovedTiles = false;
+      State.typedBuffer = "";
+      State.selectedPath = [idx];
+      swipePointerRel = `${(e.clientX - swipeGeometry.wrapRect.left).toFixed(1)},${(e.clientY - swipeGeometry.wrapRect.top).toFixed(1)}`;
+      AudioEngine.tileSelect(0);
+      HapticsEngine.trigger("select");
+      updateSelectionVisuals();
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!State.isSwiping || State.screen !== "game") return;
+      const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : null;
+      let changed = false;
+      if (events && events.length > 0) {
+        for (let i = 0; i < events.length; i++) {
+          if (handleSwipeSample(events[i].clientX, events[i].clientY)) changed = true;
+        }
+      } else {
+        changed = handleSwipeSample(e.clientX, e.clientY);
+      }
+      // Update live fingertip rubber-band line even while gliding across the gap between tiles
+      if (!changed && swipeGeometry && swipePointerRel && State.selectedPath.length >= 1) {
+        renderSwipeSvgTrail();
       }
     });
 
     function finishSwipeGesture() {
       if (!State.isSwiping) return;
       State.isSwiping = false;
+      swipeGeometry = null;
+      swipePointerRel = null;
       if (State.pointerMovedTiles && State.selectedPath.length >= 2) {
         submitCurrentWord();
       } else {
@@ -1178,7 +1284,7 @@
 
       const youPts = State.foundWords.reduce((s, item) => s + item.pts, 0);
       const entries = [
-        { name: "You", avatar: "🎮", pts: youPts, isYou: true },
+        { name: AvatarStore.getNickname(), avatar: "🎮", pts: youPts, isYou: true },
         ...State.bots.map(bot => {
           let pts = 0;
           bot.words.forEach(w => { pts += basePoints(w); });
@@ -1950,7 +2056,7 @@
     // =========================================================================
     function renderScoreboard() {
       const players = [
-        { id: "you", name: "You", avatar: AvatarStore.getInlineBadgeHtml("h-7 w-7"), isYou: true, words: Array.from(State.foundSet) },
+        { id: "you", name: AvatarStore.getNickname(), avatar: AvatarStore.getInlineBadgeHtml("h-7 w-7"), isYou: true, words: Array.from(State.foundSet) },
         ...State.bots.map(b => ({ id: b.id, name: b.name, avatar: b.avatar, isYou: false, words: Array.from(b.words) }))
       ];
 
@@ -2021,7 +2127,7 @@
       els.winnerHeadline.textContent = State.config.mode === "daily"
         ? `📅 Daily Puzzle — ${youPlayer.total} pts`
         : isMultiplayer
-          ? (top.isYou ? `🏆 You Win with ${top.total} pts!` : `You Placed #${yourPlace} (${youPlayer.total} pts) · ${top.name} Wins`)
+          ? (top.isYou ? (top.name === "You" ? `🏆 You Win with ${top.total} pts!` : `🏆 ${top.name} Wins with ${top.total} pts!`) : `${youPlayer.name} Placed #${yourPlace} (${youPlayer.total} pts) · ${top.name} Wins`)
           : `🎉 Round Finished — ${top.total} pts`;
 
       const botDiffLabel = State.config.botSkill === "casual" ? "Easy" : State.config.botSkill === "sharp" ? "Med" : "Hard";
@@ -2039,7 +2145,7 @@
               : "bg-gradient-to-b from-[#1f4d7a] to-[#1a2b6b] ring-[3px] ring-[#32f58c] shadow-[0_0_22px_rgba(50,245,140,0.4)]")
           : "bg-gradient-to-b from-[#3b1b8c] to-[#23105c] opacity-95";
         return `
-        <div class="podium-card rounded-2xl ${cardStyle} overflow-hidden self-start">
+        <div class="podium-card shrink-0 rounded-2xl ${cardStyle} overflow-hidden">
           <button type="button" data-podium-toggle="${idx}" aria-expanded="false" class="w-full p-2.5 sm:p-3 text-left hover:brightness-105 active:brightness-95 transition">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
@@ -2085,6 +2191,16 @@
           const chev = els.podiumGrid.querySelector(`[data-podium-chev="${i}"]`);
           if (!body) return;
           const isOpen = !body.classList.contains("hidden");
+          // Collapse any other expanded player so cards stay tidy and never crowd each other
+          els.podiumGrid.querySelectorAll("[data-podium-words]").forEach(el => {
+            if (el !== body) el.classList.add("hidden");
+          });
+          els.podiumGrid.querySelectorAll("[data-podium-toggle]").forEach(b => {
+            if (b !== btn) b.setAttribute("aria-expanded", "false");
+          });
+          els.podiumGrid.querySelectorAll("[data-podium-chev]").forEach(c => {
+            if (c !== chev) c.style.transform = "";
+          });
           body.classList.toggle("hidden", isOpen);
           btn.setAttribute("aria-expanded", String(!isOpen));
           if (chev) chev.style.transform = isOpen ? "" : "rotate(180deg)";
@@ -2199,38 +2315,36 @@
       missed.sort((a, b) => b.word.length - a.word.length || a.word.localeCompare(b.word));
       const mBadge = document.getElementById("resultsMissedCountBadge");
       if (mBadge) mBadge.textContent = `(${missed.length})`;
+      const almostWords = missed.filter(m => m.nearMissFrom).slice(0, 60);
+      const aBadge = document.getElementById("resultsAlmostCountBadge");
+      if (aBadge) aBadge.textContent = `(${almostWords.length})`;
       const topMissed = missed.slice(0, 120);
-      const almostHad = topMissed.map((m, idx) => ({ m, idx })).filter(x => x.m.nearMissFrom).slice(0, 14);
 
+      // Middle Page: Dedicated Almost Words (extensions of words you found)
+      if (els.almostWordsList) {
+        if (!almostWords.length) {
+          els.almostWordsList.innerHTML = `<p class="text-xs text-slate-300/85">No near-miss word extensions this round — swipe → to see all Missed Words.</p>`;
+        } else {
+          els.almostWordsList.innerHTML = almostWords.map((m, i) => `
+            <button data-almost-idx="${i}" class="almost-word-btn rounded-lg border border-amber-300/45 bg-[#2a1948] px-2.5 py-1 text-xs font-bold text-amber-100 hover:border-amber-200 hover:bg-amber-400/20 transition">
+              <span class="uppercase">${m.word}</span>
+              <span class="ml-1 text-[10px] text-amber-300/80">← ${m.nearMissFrom.toUpperCase()}</span>
+              <span class="ml-1 text-[10px] font-black text-emerald-300">+${m.pts}</span>
+            </button>
+          `).join("");
+        }
+      }
+
+      // Last Page: All Missed Words
       if (!topMissed.length) {
         els.missedWordsList.innerHTML = `<p class="text-xs text-emerald-300">Incredible — zero missed words!</p>`;
       } else {
-        const almostHtml = almostHad.length ? `
-          <div class="w-full mb-2 rounded-xl border border-amber-300/35 bg-amber-400/10 p-2.5">
-            <div class="mb-1.5 flex items-center justify-between gap-2">
-              <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-200">🎯 Almost Had It (${almostHad.length})</span>
-              <span class="text-[10px] font-semibold text-amber-100/75">Extensions of words you found</span>
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              ${almostHad.map(({ m, idx }) => `
-                <button data-miss-idx="${idx}" class="missed-word-btn rounded-lg border border-amber-300/45 bg-[#2a1948] px-2.5 py-1 text-xs font-bold text-amber-100 hover:border-amber-200 hover:bg-amber-400/20 transition">
-                  <span class="uppercase">${m.word}</span>
-                  <span class="ml-1 text-[10px] text-amber-300/80">← ${m.nearMissFrom.toUpperCase()}</span>
-                  <span class="ml-1 text-[10px] font-black text-emerald-300">+${m.pts}</span>
-                </button>
-              `).join("")}
-            </div>
-          </div>
-        ` : "";
-
-        const allMissedHtml = topMissed.map((m, i) => `
+        els.missedWordsList.innerHTML = topMissed.map((m, i) => `
           <button data-miss-idx="${i}" class="missed-word-btn rounded-lg border ${m.nearMissFrom ? "border-amber-300/40 bg-[#261b42]" : "border-white/10 bg-[#1e2436]"} px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/15 transition">
             ${m.nearMissFrom ? `<span class="mr-0.5 text-[10px]">🎯</span>` : ""}<span class="uppercase">${m.word}</span>
             <span class="ml-1 text-[10px] text-amber-300">+${m.pts}</span>
           </button>
         `).join("");
-
-        els.missedWordsList.innerHTML = almostHtml + allMissedHtml;
       }
 
       // 10% chance silly fake ad on results screen
@@ -2238,24 +2352,42 @@
         FakeAds.maybeRender();
       }
 
-      // Render Mini Board
-      renderMiniBoard([]);
+      // Render Mini Boards (Almost page + Missed page)
+      if (els.almostMiniBoardTitle) els.almostMiniBoardTitle.textContent = "Tap a word to trace path";
+      if (els.almostMiniBoardGrid) renderMiniBoard([], els.almostMiniBoardGrid);
+      if (els.almostWordsList) {
+        els.almostWordsList.querySelectorAll(".almost-word-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const item = almostWords[Number(btn.dataset.almostIdx)];
+            if (!item) return;
+            if (els.almostMiniBoardTitle) {
+              els.almostMiniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts · from ${item.nearMissFrom.toUpperCase()})`;
+            }
+            renderMiniBoard(item.path, els.almostMiniBoardGrid);
+            AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
+          });
+        });
+      }
+
+      if (els.miniBoardTitle) els.miniBoardTitle.textContent = "Tap a word to trace path";
+      renderMiniBoard([], els.miniBoardGrid);
       els.missedWordsList.querySelectorAll(".missed-word-btn").forEach(btn => {
         btn.addEventListener("click", () => {
           const item = topMissed[Number(btn.dataset.missIdx)];
           if (!item) return;
           const fromNote = item.nearMissFrom ? ` · from ${item.nearMissFrom.toUpperCase()}` : "";
           els.miniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts${fromNote})`;
-          renderMiniBoard(item.path);
+          renderMiniBoard(item.path, els.miniBoardGrid);
           AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
         });
       });
     }
 
-    function renderMiniBoard(highlightPath) {
+    function renderMiniBoard(highlightPath, targetGrid = els.miniBoardGrid) {
+      if (!targetGrid) return;
       const size = State.activeGridSize;
-      els.miniBoardGrid.style.gridTemplateColumns = `repeat(${size}, minmax(0, 1fr))`;
-      els.miniBoardGrid.innerHTML = State.board.map((letter, idx) => {
+      targetGrid.style.gridTemplateColumns = `repeat(${size}, minmax(0, 1fr))`;
+      targetGrid.innerHTML = State.board.map((letter, idx) => {
         if (!letter) {
           return `<div class="aspect-square rounded-lg border border-dashed border-white/15 bg-white/5"></div>`;
         }
@@ -2821,11 +2953,40 @@
 
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v58";
+    const APP_VERSION = "v62";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
+    const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
       {
-        version: "v58",
+        version: "v62",
+        date: "Dec 17, 2026",
+        title: "Precision 8-Way Swiping & Custom Nickname",
+        items: [
+          "Upgraded to uniform inscribed-circle hitboxes (wide diagonal corridors) + live fingertip rubber-band trail for reliable 8-way swiping",
+          "Added custom Nickname (1–10 chars) inside the Avatar modal — shown in Lobby, Gameplay roster, and Results podium"
+        ]
+      },
+      {
+        version: "v61",
+        date: "Dec 17, 2026",
+        title: "Snappier Swiping & Always-On Almost Page Ads",
+        items: [
+          "Instant zero-reflow tile swiping: removed 100ms color lag, sticky touch hover, and orthogonal border dead-zone",
+          "Moved silly promo ads (50/50 Jon's Mahjong / Bloopers Cat Therapy) to the Almost Words page — always shown"
+        ]
+      },
+      {
+        version: "v60",
+        date: "Dec 17, 2026",
+        title: "3-Page Results, Snappier Swipes & Mobile Polish",
+        items: [
+          "Dedicated Almost Words middle swipe page (Results ↔ Almost ↔ Missed) with interactive board path tracing",
+          "Lowered invalid-word lockout delay to 150ms for faster recovery",
+          "Fixed Results player expansion overlap, enlarged Lobby buttons, and raised bottom bars on every screen"
+        ]
+      },
+      {
+        version: "v59",
         date: "Dec 17, 2026",
         title: "Mobile UI Overhaul & Swipeable Results",
         items: [
@@ -2884,7 +3045,7 @@
     function renderPatchNotes() {
       const panel = document.getElementById("patchNotesPanel");
       if (!panel) return;
-      panel.innerHTML = PATCH_NOTES.map((entry, idx) => `
+      panel.innerHTML = PATCH_NOTES.slice(0, MAX_PATCH_NOTES).map((entry, idx) => `
         <div class="${idx > 0 ? "pt-2 border-t border-white/10" : ""}">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-black text-white">${entry.title}</span>

@@ -3,6 +3,7 @@
     // =========================================================================
     const AvatarStore = (() => {
       const STORAGE_KEY = "poggle_avatar_v1";
+      const NICKNAME_KEY = "poggle_nickname_v1";
       const AVATARS = [
         {
           id: "shiba_pup",
@@ -177,15 +178,72 @@
         return AVATARS.find(a => a.id === currentId) || AVATARS[0];
       }
 
+      function sanitizeNickname(raw) {
+        const cleaned = String(raw || "").replace(/[<>&"']/g, "").trim().slice(0, 10);
+        return cleaned.length >= 1 ? cleaned : "You";
+      }
+
+      let currentNickname = "You";
+      try {
+        const savedNick = localStorage.getItem(NICKNAME_KEY);
+        if (savedNick) currentNickname = sanitizeNickname(savedNick);
+      } catch (_) {}
+
+      function getNickname() {
+        return currentNickname;
+      }
+
+      function setNickname(raw) {
+        currentNickname = sanitizeNickname(raw);
+        try { localStorage.setItem(NICKNAME_KEY, currentNickname); } catch (_) {}
+        renderEverywhere();
+        return currentNickname;
+      }
+
       function renderEverywhere() {
         const av = getCurrent();
         const lobbyEl = document.getElementById("lobbyAvatarPreview");
+        const lobbyLabel = document.getElementById("lobbyAvatarLabel");
         const gameEl = document.getElementById("gameAvatarBadge");
         if (lobbyEl) lobbyEl.innerHTML = av.svg;
+        if (lobbyLabel) lobbyLabel.textContent = currentNickname;
         if (gameEl) gameEl.innerHTML = av.svg;
       }
 
+      let nickWired = false;
+      function syncNicknameInput() {
+        const input = document.getElementById("nicknameInput");
+        const countEl = document.getElementById("nicknameCharCount");
+        const saveBtn = document.getElementById("btnSaveNickname");
+        if (!input) return;
+        input.value = currentNickname;
+        if (countEl) countEl.textContent = `${input.value.length}/10`;
+        if (!nickWired) {
+          nickWired = true;
+          input.addEventListener("input", () => {
+            if (input.value.length > 10) input.value = input.value.slice(0, 10);
+            if (countEl) countEl.textContent = `${input.value.length}/10`;
+          });
+          const commitNick = () => {
+            setNickname(input.value);
+            input.value = currentNickname;
+            if (countEl) countEl.textContent = `${input.value.length}/10`;
+            if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(4);
+            if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
+            closeModal();
+          };
+          if (saveBtn) saveBtn.addEventListener("click", commitNick);
+          input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitNick();
+            }
+          });
+        }
+      }
+
       function renderModal() {
+        syncNicknameInput();
         const grid = document.getElementById("avatarPickerGrid");
         if (!grid) return;
         grid.innerHTML = AVATARS.map(a => {
@@ -204,6 +262,8 @@
 
         grid.querySelectorAll("[data-avatar-id]").forEach(btn => {
           btn.addEventListener("click", () => {
+            const input = document.getElementById("nicknameInput");
+            if (input) setNickname(input.value);
             currentId = btn.dataset.avatarId;
             try { localStorage.setItem(STORAGE_KEY, currentId); } catch (_) {}
             renderEverywhere();
@@ -231,7 +291,7 @@
         return `<span class="inline-flex ${sizeClass} shrink-0 overflow-hidden rounded-full border-2 border-[#1e0338] align-middle">${av.svg}</span>`;
       }
 
-      return { getCurrent, renderEverywhere, openModal, closeModal, getInlineBadgeHtml };
+      return { getCurrent, getNickname, setNickname, renderEverywhere, openModal, closeModal, getInlineBadgeHtml };
     })();
 
 
@@ -298,32 +358,21 @@
         }
       ];
 
-      const MISS_KEY = "poggle_promo_miss_v1";
-
       function maybeRender() {
         const slot = document.getElementById("resultsPromoCard");
         if (!slot) return;
-        let misses = 0;
-        try { misses = Number(localStorage.getItem(MISS_KEY) || "0"); } catch (_) {}
-        const show = Math.random() < 0.10 || misses >= 9;
-        if (!show) {
-          try { localStorage.setItem(MISS_KEY, String(misses + 1)); } catch (_) {}
-          slot.classList.add("hidden");
-          slot.innerHTML = "";
-          return;
-        }
-        try { localStorage.setItem(MISS_KEY, "0"); } catch (_) {}
-        const ad = ADS[Math.floor(Math.random() * ADS.length)];
+        // Always show on Almost Words page: 50/50 Bloopers Cat Therapy vs. Jon's Mahjong Tutoring
+        const ad = ADS[Math.random() < 0.5 ? 0 : 1];
         slot.classList.remove("hidden");
         slot.innerHTML = `
-          <div class="bp-card rounded-3xl bg-gradient-to-r ${ad.gradient} p-3.5 sm:p-4">
-            <div class="flex items-center gap-3.5">
-              ${ad.svg}
+          <div class="bp-card rounded-2xl bg-gradient-to-r ${ad.gradient} p-2.5 sm:p-3">
+            <div class="flex items-center gap-2.5 sm:gap-3">
+              <div class="shrink-0 [&>svg]:h-12 [&>svg]:w-12 sm:[&>svg]:h-14 sm:[&>svg]:w-14">${ad.svg}</div>
               <div class="min-w-0 flex-1">
                 <div class="text-[9px] font-black uppercase tracking-widest opacity-70 text-white">${ad.badge}</div>
-                <div class="font-display text-base font-black ${ad.accent} leading-tight">${ad.title}</div>
-                <p class="mt-0.5 text-xs text-white/85 leading-snug">${ad.tagline}</p>
-                <button type="button" data-promo-cta class="mt-2 inline-flex items-center rounded-xl ${ad.btnBg} px-3 py-1 text-[11px] font-black shadow active:scale-95 transition">
+                <div class="font-display text-sm sm:text-base font-black ${ad.accent} leading-tight truncate">${ad.title}</div>
+                <p class="mt-0.5 text-[11px] text-white/85 leading-snug line-clamp-2">${ad.tagline}</p>
+                <button type="button" data-promo-cta class="mt-1.5 inline-flex items-center rounded-xl ${ad.btnBg} px-2.5 py-1 text-[10px] sm:text-[11px] font-black shadow active:scale-95 transition">
                   ${ad.cta}
                 </button>
               </div>
