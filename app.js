@@ -24,6 +24,7 @@
       foundSet: new Set(),
       bots: [], // [{ id, name, avatar, words: Set, planned: [{t, word}], lastEvent }]
       selectedPath: [],
+      tileEls: [],
       isSwiping: false,
       pointerMovedTiles: false,
       activeGridSize: 4,
@@ -47,7 +48,8 @@
       pausesThisRound: 0,
       usedKeyboardThisRound: false,
       lastValidWordAt: 0,
-      typedBuffer: ""
+      typedBuffer: "",
+      invalidLockUntil: 0
     };
 
     // =========================================================================
@@ -60,7 +62,6 @@
       screenStats: document.getElementById("screenStats"),
       screenAchievements: document.getElementById("screenAchievements"),
       btnHeaderLobby: document.getElementById("btnHeaderLobby"),
-      dictStatusBadge: document.getElementById("dictStatusBadge"),
       timerSection: document.getElementById("timerSection"),
       partyPlayersSection: document.getElementById("partyPlayersSection"),
       botSkillWrap: document.getElementById("botSkillWrap"),
@@ -74,30 +75,77 @@
       survivalNextEvent: document.getElementById("survivalNextEvent"),
       timerBox: document.getElementById("timerBox"),
       timerBar: document.getElementById("timerBar"),
-      hudScore: document.getElementById("hudScore"),
-      hudWordCount: document.getElementById("hudWordCount"),
       liveWordText: document.getElementById("liveWordText"),
       liveWordPts: document.getElementById("liveWordPts"),
       feedbackToast: document.getElementById("feedbackToast"),
       tapActions: document.getElementById("tapActions"),
-      foundWordsList: document.getElementById("foundWordsList"),
-      boardPossibleHint: document.getElementById("boardPossibleHint"),
       partyFeedCard: document.getElementById("partyFeedCard"),
       partyRoster: document.getElementById("partyRoster"),
       winnerHeadline: document.getElementById("winnerHeadline"),
       winnerSubline: document.getElementById("winnerSubline"),
       podiumGrid: document.getElementById("podiumGrid"),
       scoreboardStatsLine: document.getElementById("scoreboardStatsLine"),
-      panelPartyWords: document.getElementById("panelPartyWords"),
       panelMissedWords: document.getElementById("panelMissedWords"),
       missedWordsList: document.getElementById("missedWordsList"),
       miniBoardGrid: document.getElementById("miniBoardGrid"),
       miniBoardTitle: document.getElementById("miniBoardTitle")
     };
 
+
+    // 2-Page Swipeable Results Pager (Page 0: Summary, Page 1: Missed Words)
+    let resultsPageIdx = 0;
+    function setResultsPage(idx, playTick = true) {
+      resultsPageIdx = idx === 1 ? 1 : 0;
+      const track = document.getElementById("resultsPagerTrack");
+      const tabSum = document.getElementById("resultsTabSummary");
+      const tabMis = document.getElementById("resultsTabMissed");
+      if (track) track.style.transform = resultsPageIdx === 1 ? "translateX(-50%)" : "translateX(0%)";
+      if (tabSum) tabSum.classList.toggle("active", resultsPageIdx === 0);
+      if (tabMis) tabMis.classList.toggle("active", resultsPageIdx === 1);
+      if (playTick && typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
+    }
+    (function initResultsPager() {
+      const tabSum = document.getElementById("resultsTabSummary");
+      const tabMis = document.getElementById("resultsTabMissed");
+      const vp = document.getElementById("resultsPagerViewport");
+      if (tabSum) tabSum.addEventListener("click", () => setResultsPage(0, true));
+      if (tabMis) tabMis.addEventListener("click", () => setResultsPage(1, true));
+      if (!vp) return;
+      let startX = 0, startY = 0, tracking = false;
+      vp.addEventListener("touchstart", (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        tracking = true;
+      }, { passive: true });
+      vp.addEventListener("touchend", (e) => {
+        if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+        tracking = false;
+        const dx = e.changedTouches[0].clientX - startX;
+        const dy = e.changedTouches[0].clientY - startY;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+          if (dx < 0 && resultsPageIdx === 0) setResultsPage(1, true);
+          else if (dx > 0 && resultsPageIdx === 1) setResultsPage(0, true);
+        }
+      }, { passive: true });
+    })();
+
     function showScreen(name) {
       if (name !== "scoreboard") stopCelebration();
+      if (name !== "game" && typeof WakeLockManager !== "undefined") WakeLockManager.release();
       State.screen = name;
+      const inGame = name === "game";
+      const locked = name === "lobby" || name === "game" || name === "scoreboard";
+      document.documentElement.classList.toggle("in-game", inGame);
+      document.body.classList.toggle("in-game", inGame);
+      document.documentElement.classList.toggle("viewport-locked", locked);
+      document.body.classList.toggle("viewport-locked", locked);
+      if (locked) {
+        try { window.scrollTo(0, 0); } catch (_) {}
+      }
+      if (name === "scoreboard" && typeof setResultsPage === "function") {
+        setResultsPage(0, false);
+      }
       els.screenLobby.classList.toggle("hidden", name !== "lobby");
       els.screenGame.classList.toggle("hidden", name !== "game");
       els.screenScoreboard.classList.toggle("hidden", name !== "scoreboard");
@@ -322,7 +370,6 @@
       }
       clearSelection();
       renderBoard(res.newIndices);
-      els.boardPossibleHint.textContent = `${State.solvedWords.size} possible on board`;
       AudioEngine.boardExpand();
       VoiceoverEngine.speak("Board expanded!", true);
       HapticsEngine.trigger("valid");
@@ -337,7 +384,6 @@
       State.solvedWords = res.solved;
       State.nextSwapAt = State.elapsedSec + 12;
       renderBoard(res.swapped);
-      els.boardPossibleHint.textContent = `${State.solvedWords.size} possible on board`;
       AudioEngine.tileSwap();
       HapticsEngine.trigger("select");
       setFeedback(`3 letters swapped on the 6×6 grid!`, "warn");
@@ -480,22 +526,50 @@
       return { load, recordCompletion, renderLobbyBadge };
     })();
 
+    // Screen Wake Lock Manager (keeps phone screen awake during active rounds; auto-releases on pause/end/lobby)
+    const WakeLockManager = (() => {
+      let sentinel = null;
+      async function acquire() {
+        if (!("wakeLock" in navigator) || document.hidden) return;
+        if (sentinel && !sentinel.released) return;
+        try {
+          sentinel = await navigator.wakeLock.request("screen");
+          sentinel.addEventListener("release", () => { sentinel = null; });
+        } catch (_) {
+          sentinel = null;
+        }
+      }
+      function release() {
+        if (!sentinel) return;
+        const s = sentinel;
+        sentinel = null;
+        try { s.release().catch(() => {}); } catch (_) {}
+      }
+      return { acquire, release };
+    })();
+
     function setPaused(paused) {
       if (State.screen !== "game") return;
-      State.isPaused = !!paused;
+      const next = !!paused;
+      const changed = next !== State.isPaused;
+      State.isPaused = next;
       const ov = document.getElementById("pauseOverlay");
       const btn = document.getElementById("btnPause");
       if (ov) ov.classList.toggle("hidden", !State.isPaused);
       if (btn) btn.textContent = State.isPaused ? "▶ Resume" : "⏸ Pause";
       if (State.isPaused) {
-        State.pausesThisRound++;
+        if (changed) State.pausesThisRound++;
         clearSelection();
+        WakeLockManager.release();
+      } else {
+        WakeLockManager.acquire();
       }
     }
 
     function startRound(reuseBoard = false) {
       clearTimers();
       State.isPaused = false;
+      WakeLockManager.acquire();
       const ov = document.getElementById("pauseOverlay");
       const pBtn = document.getElementById("btnPause");
       if (ov) ov.classList.add("hidden");
@@ -542,19 +616,17 @@
       State.usedKeyboardThisRound = false;
       State.lastValidWordAt = 0;
       State.typedBuffer = "";
+      State.invalidLockUntil = 0;
       State.maxTime = isDaily ? 90 : (State.config.mode === "survival" ? 30 : State.config.timerSec);
       State.timeLeft = State.maxTime;
       buildBotsForRound();
 
       showScreen("game");
       renderBoard();
-      renderFoundWords();
       renderPartyRoster();
       updateHUD();
       updateSurvivalStrip();
-      updateSurvivalStrip();
       setFeedback("Swipe letters to make a word…", "neutral");
-      els.boardPossibleHint.textContent = `${State.solvedWords.size} possible on board`;
 
       els.boardWrap.classList.remove("board-rattle");
       void els.boardWrap.offsetWidth;
@@ -621,6 +693,7 @@
 
     function endRound() {
       clearTimers();
+      WakeLockManager.release();
       AudioEngine.roundEnd();
       VoiceoverEngine.triggerCue("times_up");
       HapticsEngine.trigger("roundEnd");
@@ -635,22 +708,27 @@
       const size = State.activeGridSize;
       const newSet = new Set(highlightNewIndices);
       els.boardGrid.style.gridTemplateColumns = `repeat(${size}, minmax(0, 1fr))`;
-      const fontClass = size === 4 ? "text-4xl sm:text-5xl" : size === 5 ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl";
+      els.boardGrid.dataset.grid = String(size);
 
       els.boardGrid.innerHTML = State.board.map((letter, idx) => {
         if (!letter) {
           return `<div class="poggle-slot-locked aspect-square" aria-hidden="true"></div>`;
         }
         const display = String(letter).toUpperCase();
-        const suit = /^[AEIOU]$/.test(display) ? "crimson" : (display.length > 1 || /^[JKQVWXYZ]$/.test(display)) ? "jade" : "cobalt";
-        const quClass = display.length > 1 ? (size === 4 ? "text-3xl sm:text-4xl tracking-tighter" : size === 5 ? "text-xl sm:text-2xl tracking-tighter" : "text-base sm:text-lg tracking-tighter") : fontClass;
+        const isQu = display.length > 1;
+        const suit = /^[AEIOU]$/.test(display) ? "crimson" : (isQu || /^[JKQVWXYZ]$/.test(display)) ? "jade" : "cobalt";
         return `
-        <div data-idx="${idx}" data-suit="${suit}" data-xmas="${((Math.floor(idx / size) + (idx % size)) % 2 === 0) ? "red" : "green"}" class="poggle-tile ${newSet.has(idx) ? "tile-new" : ""} aspect-square flex items-center justify-center font-bold ${quClass}">
+        <div data-idx="${idx}" data-suit="${suit}" data-qu="${isQu ? "1" : "0"}" data-xmas="${((Math.floor(idx / size) + (idx % size)) % 2 === 0) ? "red" : "green"}" class="poggle-tile ${newSet.has(idx) ? "tile-new" : ""} aspect-square flex items-center justify-center">
           ${display}
         </div>
       `;
       }).join("");
 
+      State.tileEls = new Array(State.board.length).fill(null);
+      els.boardGrid.querySelectorAll(".poggle-tile").forEach(el => {
+        const i = Number(el.dataset.idx);
+        if (!Number.isNaN(i)) State.tileEls[i] = el;
+      });
       updateSelectionVisuals();
     }
 
@@ -673,29 +751,29 @@
     }
 
     function updateSelectionVisuals() {
-      const tiles = els.boardGrid.querySelectorAll(".poggle-tile");
       const path = State.selectedPath;
+      const pathSet = path.length ? new Set(path) : null;
       const lastIdx = path.length ? path[path.length - 1] : -1;
 
-      tiles.forEach(tile => {
-        const idx = Number(tile.dataset.idx);
-        const pos = path.indexOf(idx);
-        tile.classList.toggle("selected", pos !== -1);
+      for (let idx = 0; idx < State.tileEls.length; idx++) {
+        const tile = State.tileEls[idx];
+        if (!tile) continue;
+        tile.classList.toggle("selected", pathSet ? pathSet.has(idx) : false);
         tile.classList.toggle("selected-last", idx === lastIdx);
-      });
+      }
 
       // Draw SVG connector polyline
       if (path.length >= 2) {
         const wrapRect = els.boardWrap.getBoundingClientRect();
         const pts = path.map(idx => {
-          const el = els.boardGrid.querySelector(`[data-idx="${idx}"]`);
+          const el = State.tileEls[idx];
           if (!el) return null;
           const r = el.getBoundingClientRect();
           return `${(r.left - wrapRect.left + r.width / 2).toFixed(1)},${(r.top - wrapRect.top + r.height / 2).toFixed(1)}`;
         }).filter(Boolean);
 
         els.chainSvg.innerHTML = `
-          <polyline points="${pts.join(" ")}" fill="none" stroke="rgba(50,245,140,0.92)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+          <polyline points="${pts.join(" ")}" fill="none" stroke="rgba(56,189,248,0.92)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
           <polyline points="${pts.join(" ")}" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
         `;
       } else {
@@ -736,6 +814,23 @@
       );
     }
 
+    const ALL_FLASH_CLASSES = ["valid-expand", "valid-flash", "dup-expand", "dup-flash", "invalid-expand", "invalid-flash"];
+    function flashTiles(indices, kind, colorDelayMs, totalMs) {
+      const expandCls = `${kind}-expand`;
+      const flashCls = `${kind}-flash`;
+      for (let i = 0; i < indices.length; i++) {
+        const tile = State.tileEls[indices[i]];
+        if (!tile) continue;
+        clearTimeout(tile._flashT1);
+        clearTimeout(tile._flashT2);
+        tile.classList.remove(...ALL_FLASH_CLASSES);
+        void tile.offsetWidth;
+        tile.classList.add(expandCls);
+        tile._flashT1 = setTimeout(() => tile.classList.add(flashCls), colorDelayMs);
+        tile._flashT2 = setTimeout(() => tile.classList.remove(expandCls, flashCls), totalMs);
+      }
+    }
+
     function submitCurrentWord() {
       if (State.selectedPath.length === 0) return;
       const word = State.selectedPath.map(i => State.board[i]).join("").toLowerCase();
@@ -752,14 +847,17 @@
       if (State.foundSet.has(word)) {
         State.dupesThisRound++;
         AudioEngine.wordDuplicate();
+        flashTiles(usedPath, "dup", 70, 340);
         setFeedback(`"${word.toUpperCase()}" already found`, "warn");
         return;
       }
 
       if (!Dictionary.has(word)) {
         State.invalidsThisRound++;
+        State.invalidLockUntil = Date.now() + 200;
         AudioEngine.wordInvalid();
         HapticsEngine.trigger("invalid");
+        flashTiles(usedPath, "invalid", 50, 230);
         els.boardWrap.classList.remove("board-shake");
         void els.boardWrap.offsetWidth;
         els.boardWrap.classList.add("board-shake");
@@ -772,15 +870,7 @@
       State.foundSet.add(word);
       State.foundWords.unshift({ word, pts });
 
-      // Flash valid tiles
-      usedPath.forEach(idx => {
-        const tile = els.boardGrid.querySelector(`[data-idx="${idx}"]`);
-        if (tile) {
-          tile.classList.remove("valid-flash");
-          void tile.offsetWidth;
-          tile.classList.add("valid-flash");
-        }
-      });
+      flashTiles(usedPath, "valid", 85, 400);
 
       // Survival mode time boost
       let boostText = "";
@@ -806,11 +896,10 @@
 
       AudioEngine.wordValid(word.length);
       VoiceoverEngine.onWordFound(word, State.audioStreak);
-      HapticsEngine.trigger("valid");
+      HapticsEngine.trigger(word.length >= 6 ? "validBig" : "valid");
       const streakTag = State.audioStreak >= 3 ? ` · 🔥 ${State.audioStreak}×` : "";
       setFeedback(`+${pts} pt${pts > 1 ? "s" : ""} · ${word.toUpperCase()}${boostText}${streakTag}`, "good");
 
-      renderFoundWords();
       renderPartyRoster();
       updateHUD();
     }
@@ -845,7 +934,7 @@
     }
 
     els.boardGrid.addEventListener("pointerdown", (e) => {
-      if (State.screen !== "game" || State.isPaused) return;
+      if (State.screen !== "game" || State.isPaused || Date.now() < State.invalidLockUntil) return;
       const idx = tileFromPoint(e.clientX, e.clientY, false);
       if (idx === -1) return;
       e.preventDefault();
@@ -943,6 +1032,25 @@
     }
 
     window.addEventListener("keydown", (e) => {
+      const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+      const isTextInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable);
+
+      // Block accidental browser Back/Forward & directional navigation keys everywhere outside text inputs
+      if (!isTextInput) {
+        if (
+          e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight" ||
+          e.key === "BrowserBack" || e.key === "BrowserForward" ||
+          ((e.altKey || e.metaKey) && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "[" || e.key === "]"))
+        ) {
+          e.preventDefault();
+          return;
+        }
+        if (e.key === "Backspace" && (State.screen !== "game" || State.isPaused)) {
+          e.preventDefault();
+          return;
+        }
+      }
+
       if (State.screen !== "game" || State.isPaused) return;
       if (e.key === "Enter") {
         e.preventDefault();
@@ -955,6 +1063,7 @@
         rotateBoardClockwise();
 
       } else if (e.key === "Backspace") {
+        e.preventDefault();
         if (State.typedBuffer.length > 0) {
           State.typedBuffer = State.typedBuffer.slice(0, -1);
           const path = findPathForPrefix(State.typedBuffer);
@@ -967,6 +1076,7 @@
           updateSelectionVisuals();
         }
       } else if (/^[a-zA-Z]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (Date.now() < State.invalidLockUntil) return;
         const candidate = State.typedBuffer + e.key.toLowerCase();
         const path = findPathForPrefix(candidate);
         if (path) {
@@ -1056,22 +1166,7 @@
         els.hudTimer.className = "font-display text-2xl font-bold tracking-wider text-white tabular-nums leading-none";
       }
 
-      const totalBase = State.foundWords.reduce((acc, w) => acc + w.pts, 0);
-      els.hudScore.textContent = totalBase;
-      els.hudWordCount.textContent = State.foundWords.length;
-    }
 
-    function renderFoundWords() {
-      if (!State.foundWords.length) {
-        els.foundWordsList.innerHTML = `<p class="text-xs text-slate-500 italic">Words you find will appear here…</p>`;
-        return;
-      }
-      els.foundWordsList.innerHTML = State.foundWords.map(item => `
-        <span class="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#1e2436] px-2.5 py-1 text-xs font-bold text-slate-100">
-          <span class="uppercase tracking-wide">${item.word}</span>
-          <span class="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black text-amber-300">+${item.pts}</span>
-        </span>
-      `).join("");
     }
 
     function renderPartyRoster() {
@@ -1081,27 +1176,33 @@
       }
       els.partyFeedCard.classList.remove("hidden");
 
-      const youRow = `
-        <div class="flex items-center justify-between rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-xs">
-          <div class="flex items-center gap-2 font-bold text-white">
-            <span>🎮</span>
-            <span>You</span>
-          </div>
-          <span class="font-extrabold text-cyan-300">${State.foundWords.length} words</span>
-        </div>
-      `;
+      const youPts = State.foundWords.reduce((s, item) => s + item.pts, 0);
+      const entries = [
+        { name: "You", avatar: "🎮", pts: youPts, isYou: true },
+        ...State.bots.map(bot => {
+          let pts = 0;
+          bot.words.forEach(w => { pts += basePoints(w); });
+          return { name: bot.name, avatar: bot.avatar, pts, isYou: false };
+        })
+      ];
+      entries.sort((a, b) => b.pts - a.pts || (b.isYou ? 1 : 0) - (a.isYou ? 1 : 0));
+      const topPts = entries.length ? entries[0].pts : 0;
 
-      const botRows = State.bots.map(bot => `
-        <div class="flex items-center justify-between rounded-xl border border-white/10 bg-[#1e2436]/70 px-3 py-2 text-xs">
-          <div class="flex items-center gap-2 font-bold text-slate-200">
-            <span>${bot.avatar}</span>
-            <span>${bot.name}</span>
+      els.partyRoster.innerHTML = entries.map((p, idx) => {
+        const crown = idx === 0 && topPts > 0 ? "👑" : "";
+        const style = p.isYou
+          ? "border-[#32f58c]/70 bg-[#2d0854]/85 text-white"
+          : "border-white/15 bg-[#2d0854]/55 text-purple-100";
+        return `
+          <div class="flex min-w-0 items-center justify-between gap-1 rounded-full border ${style} px-2 py-1 text-[11px] font-extrabold shadow-sm">
+            <span class="flex min-w-0 items-center gap-1 truncate">
+              <span class="shrink-0">${crown || p.avatar}</span>
+              <span class="truncate">${p.name}</span>
+            </span>
+            <span class="shrink-0 tabular-nums font-black ${p.isYou ? "text-[#32f58c]" : "text-[#ffe600]"}">${p.pts}</span>
           </div>
-          <span class="text-slate-300 font-semibold">${bot.words.size} words${bot.lastWordLen ? ` · last ${bot.lastWordLen}L` : ""}</span>
-        </div>
-      `).join("");
-
-      els.partyRoster.innerHTML = youRow + botRows;
+        `;
+      }).join("");
     }
 
     // =========================================================================
@@ -1737,7 +1838,7 @@
         }).join("");
       }
 
-      return { evaluateRound, renderDockCount, renderScreen, setFilter };
+      return { load, evaluateRound, renderDockCount, renderScreen, setFilter };
     })();
 
     // =========================================================================
@@ -1882,8 +1983,27 @@
       players.sort((a, b) => b.total - a.total || b.words.length - a.words.length);
       const top = players[0];
       const beatHardBots = isMultiplayer && top.isYou && State.config.botSkill === "pro";
+      const prevHardWins = (typeof AchievementsStore !== "undefined" && AchievementsStore.load)
+        ? (AchievementsStore.load().progress.hardWins || 0)
+        : 0;
+      const nextHardWinNum = beatHardBots ? prevHardWins + 1 : prevHardWins;
+      const isHardMilestone = beatHardBots && (nextHardWinNum === 1 || nextHardWinNum === 5 || nextHardWinNum === 10);
       const hardBadgeEl = document.getElementById("hardWinBadge");
-      if (hardBadgeEl) hardBadgeEl.classList.toggle("hidden", !beatHardBots);
+      if (hardBadgeEl) {
+        if (isHardMilestone) {
+          hardBadgeEl.textContent = nextHardWinNum === 1
+            ? "🏆 CONGRATS! 1st Hard Mode Victory!"
+            : nextHardWinNum === 5
+              ? "🔥 CONGRATS! 5th Hard Mode Victory!"
+              : "👑 CONGRATS! 10th Hard Mode Victory — Grandmaster!";
+          hardBadgeEl.classList.remove("hidden");
+        } else if (beatHardBots) {
+          hardBadgeEl.textContent = `🏆 Hard Mode Defeated (Win #${nextHardWinNum})`;
+          hardBadgeEl.classList.remove("hidden");
+        } else {
+          hardBadgeEl.classList.add("hidden");
+        }
+      }
       if (beatHardBots) {
         launchHardWinCelebration();
         AudioEngine.hardWinFanfare();
@@ -1920,7 +2040,7 @@
           : "bg-gradient-to-b from-[#3b1b8c] to-[#23105c] opacity-95";
         return `
         <div class="podium-card rounded-2xl ${cardStyle} overflow-hidden self-start">
-          <button type="button" data-podium-toggle="${idx}" aria-expanded="false" class="w-full p-3.5 text-left hover:brightness-105 active:brightness-95 transition">
+          <button type="button" data-podium-toggle="${idx}" aria-expanded="false" class="w-full p-2.5 sm:p-3 text-left hover:brightness-105 active:brightness-95 transition">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <span class="text-xl shrink-0">${p.avatar}</span>
@@ -2077,6 +2197,8 @@
         }
       }
       missed.sort((a, b) => b.word.length - a.word.length || a.word.localeCompare(b.word));
+      const mBadge = document.getElementById("resultsMissedCountBadge");
+      if (mBadge) mBadge.textContent = `(${missed.length})`;
       const topMissed = missed.slice(0, 120);
       const almostHad = topMissed.map((m, idx) => ({ m, idx })).filter(x => x.m.nearMissFrom).slice(0, 14);
 
@@ -2258,8 +2380,7 @@
       gameMenuModal.addEventListener("click", (e) => { if (e.target === gameMenuModal) closeGameMenu(); });
     }
     document.getElementById("menuBtnPause").addEventListener("click", () => { closeGameMenu(); setPaused(!State.isPaused); });
-    document.getElementById("menuBtnRotate").addEventListener("click", () => { closeGameMenu(); rotateBoardClockwise(); });
-    document.getElementById("menuBtnHint").addEventListener("click", () => { closeGameMenu(); showHint(); });
+
 
     // Always-Auto Seasonal Theme Engine (Feb CNY, Mar Spring, Jun Summer, Sep Fall, Oct Halloween, Nov Thanksgiving, Dec Christmas)
     const SEASON_META = {
@@ -2370,8 +2491,20 @@
 
     applySeasonalTheme(false);
 
-    document.getElementById("menuBtnSound").addEventListener("click", () => document.getElementById("btnToggleSound").click());
-    document.getElementById("menuBtnVoice").addEventListener("click", () => document.getElementById("btnToggleVoice").click());
+    function toggleSound() {
+      const next = !AudioEngine.isEnabled();
+      AudioEngine.setEnabled(next);
+      const iconSnd = document.getElementById("iconSound");
+      if (iconSnd) iconSnd.textContent = next ? "🔊" : "🔇";
+      const mSnd = document.getElementById("menuBtnSound");
+      if (mSnd) mSnd.textContent = next ? "🔊 SFX: On" : "🔇 SFX: Off";
+      if (typeof syncSettingsUI === "function") syncSettingsUI();
+      if (next) AudioEngine.tileSelect(3);
+    }
+    const menuBtnSoundEl = document.getElementById("menuBtnSound");
+    if (menuBtnSoundEl) menuBtnSoundEl.addEventListener("click", toggleSound);
+    const menuBtnVoiceEl = document.getElementById("menuBtnVoice");
+    if (menuBtnVoiceEl) menuBtnVoiceEl.addEventListener("click", () => { toggleVoiceover(); syncSettingsUI(); });
     const btnOpenAvatarPickerEl = document.getElementById("btnOpenAvatarPicker");
     if (btnOpenAvatarPickerEl) btnOpenAvatarPickerEl.addEventListener("click", () => AvatarStore.openModal());
     const gameAvatarBadgeEl = document.getElementById("gameAvatarBadge");
@@ -2400,6 +2533,10 @@
       const vBtn = document.getElementById("settingsBtnVoice");
       if (sBtn) sBtn.textContent = AudioEngine.isEnabled() ? "🔊 Sound: On" : "🔇 Sound: Off";
       if (vBtn) vBtn.textContent = VoiceoverEngine.isEnabled() ? "🇬🇧 Voice: On" : "🔇 Voice: Off";
+      const mSnd = document.getElementById("menuBtnSound");
+      const mVce = document.getElementById("menuBtnVoice");
+      if (mSnd) mSnd.textContent = AudioEngine.isEnabled() ? "🔊 SFX: On" : "🔇 SFX: Off";
+      if (mVce) mVce.textContent = VoiceoverEngine.isEnabled() ? "🇬🇧 Voice: On" : "🔇 Voice: Off";
     }
     function openSettingsModal() {
       syncSettingsUI();
@@ -2446,14 +2583,13 @@
     const settingsBtnSoundEl = document.getElementById("settingsBtnSound");
     if (settingsBtnSoundEl) {
       settingsBtnSoundEl.addEventListener("click", () => {
-        document.getElementById("btnToggleSound").click();
-        syncSettingsUI();
+        toggleSound();
       });
     }
     const settingsBtnVoiceEl = document.getElementById("settingsBtnVoice");
     if (settingsBtnVoiceEl) {
       settingsBtnVoiceEl.addEventListener("click", () => {
-        document.getElementById("btnToggleVoice").click();
+        toggleVoiceover();
         syncSettingsUI();
       });
     }
@@ -2461,23 +2597,7 @@
     document.getElementById("menuBtnLobby").addEventListener("click", () => { closeGameMenu(); clearTimers(); showScreen("lobby"); });
 
 
-    function syncVoiceButtons() {
-      const on = VoiceoverEngine.isEnabled();
-      const hdr = document.getElementById("btnToggleVoice");
-      const lbl = document.getElementById("labelVoice");
-      const lob = document.getElementById("btnLobbyVoice");
-      if (hdr) {
-        hdr.classList.toggle("text-amber-300", on);
-        hdr.classList.toggle("border-amber-400/40", on);
-        hdr.classList.toggle("bg-amber-500/15", on);
-        hdr.classList.toggle("text-slate-400", !on);
-      }
-      if (lbl) lbl.textContent = on ? "Voice: On" : "Voice: Off";
-      if (lob) {
-        lob.textContent = on ? "On" : "Off";
-        lob.classList.toggle("active", on);
-      }
-    }
+    function syncVoiceButtons() { syncSettingsUI(); }
 
     function toggleVoiceover() {
       const next = !VoiceoverEngine.isEnabled();
@@ -2488,8 +2608,6 @@
       }
     }
 
-    document.getElementById("btnToggleVoice").addEventListener("click", toggleVoiceover);
-    document.getElementById("btnLobbyVoice").addEventListener("click", toggleVoiceover);
 
     const btnToggleStudioEl = document.getElementById("btnToggleStudio");
     if (btnToggleStudioEl) btnToggleStudioEl.addEventListener("click", () => {
@@ -2504,7 +2622,6 @@
       showScreen("stats");
     }
 
-    document.getElementById("btnHeaderStats").addEventListener("click", openStatsScreen);
     document.getElementById("btnLobbyOpenStats").addEventListener("click", openStatsScreen);
     document.getElementById("btnLobbyOpenAch").addEventListener("click", () => {
       clearTimers();
@@ -2585,12 +2702,6 @@
       }
     });
 
-    document.getElementById("btnToggleSound").addEventListener("click", () => {
-      const next = !AudioEngine.isEnabled();
-      AudioEngine.setEnabled(next);
-      document.getElementById("iconSound").textContent = next ? "🔊" : "🔇";
-      if (next) AudioEngine.tileSelect(3);
-    });
 
 
 
@@ -2675,7 +2786,7 @@
         if ("caches" in window) {
           const keys = await caches.keys();
           const poggleKeys = keys.filter(k => k.startsWith("poggle-party-pwa"));
-          const targetKeys = poggleKeys.length ? poggleKeys : ["poggle-party-pwa-v41"];
+          const targetKeys = poggleKeys.length ? poggleKeys : ["poggle-party-pwa-v48"];
           const cleanResp = new Response(htmlText, {
             status: 200,
             statusText: "OK",
@@ -2708,6 +2819,99 @@
       }
     }
 
+
+    // Curated Patch Notes & Version Badge in Settings
+    const APP_VERSION = "v58";
+    const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
+    const PATCH_NOTES = [
+      {
+        version: "v58",
+        date: "Dec 17, 2026",
+        title: "Mobile UI Overhaul & Swipeable Results",
+        items: [
+          "Zero-scroll Lobby, Gameplay, and 2-page swipeable Results (swipe left for Missed Words)",
+          "Edge-to-edge board with larger Fredoka tiles, Ice-Cyan swipes, and Green/Yellow/Red feedback",
+          "Centered top Avatar, Timer right above the board, bigger bottom buttons, and Settings Patch Notes"
+        ]
+      },
+      {
+        version: "v48",
+        date: "Dec 17, 2026",
+        title: "Distinct Haptics & Hard Mode Fanfare",
+        items: [
+          "Distinct Android & iOS Taptic haptics for correct (green) vs. wrong (red) words, plus 200ms wrong-word delay",
+          "Triumphant victory fanfare & milestone congrats banners on 1st, 5th, and 10th Hard Mode wins",
+          "Static high-contrast board tiles year-round and live top bot score strip during rounds"
+        ]
+      },
+      {
+        version: "v44",
+        date: "Dec 17, 2026",
+        title: "Wake Lock, Auto-Pause & Near-Misses",
+        items: [
+          "Screen Wake Lock keeps your phone awake mid-round and auto-pauses when switching apps",
+          "Accidental back-navigation guard during gameplay and iOS Safari audio recovery",
+          "Added 'Almost Had It' near-miss word highlights on the Results screen"
+        ]
+      },
+      {
+        version: "v38",
+        date: "Dec 16, 2026",
+        title: "Audio Polish & Voiceover Balance",
+        items: [
+          "Harmonized C-Major word chimes, simplified Chord vs. Minimal toggle, and balanced UK voiceovers",
+          "Soft Keys & Creamy tile sound effects in Settings"
+        ]
+      }
+    ];
+
+    function hasUnreadPatchNotes() {
+      try { return localStorage.getItem(PATCH_SEEN_KEY) !== APP_VERSION; } catch (_) { return false; }
+    }
+    function markPatchNotesSeen() {
+      try { localStorage.setItem(PATCH_SEEN_KEY, APP_VERSION); } catch (_) {}
+      syncPatchNotesBadges();
+    }
+    function syncPatchNotesBadges() {
+      const unread = hasUnreadPatchNotes();
+      const dot = document.getElementById("settingsUpdateDot");
+      const pill = document.getElementById("patchNotesNewBadge");
+      const ver = document.getElementById("settingsVersionBadge");
+      if (dot) dot.classList.toggle("hidden", !unread);
+      if (pill) pill.classList.toggle("hidden", !unread);
+      if (ver) ver.textContent = APP_VERSION;
+    }
+    function renderPatchNotes() {
+      const panel = document.getElementById("patchNotesPanel");
+      if (!panel) return;
+      panel.innerHTML = PATCH_NOTES.map((entry, idx) => `
+        <div class="${idx > 0 ? "pt-2 border-t border-white/10" : ""}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-black text-white">${entry.title}</span>
+            <span class="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-extrabold text-[#ffe600]">${entry.version} · ${entry.date}</span>
+          </div>
+          <ul class="mt-1 space-y-0.5 pl-3.5 list-disc text-[11px] leading-snug text-purple-100/90">
+            ${entry.items.map(it => `<li>${it}</li>`).join("")}
+          </ul>
+        </div>
+      `).join("");
+    }
+    (function initPatchNotes() {
+      renderPatchNotes();
+      syncPatchNotesBadges();
+      const btn = document.getElementById("btnTogglePatchNotes");
+      const panel = document.getElementById("patchNotesPanel");
+      const chev = document.getElementById("patchNotesChev");
+      if (!btn || !panel) return;
+      btn.addEventListener("click", () => {
+        const opening = panel.classList.contains("hidden");
+        panel.classList.toggle("hidden", !opening);
+        btn.setAttribute("aria-expanded", String(opening));
+        if (chev) chev.style.transform = opening ? "rotate(180deg)" : "";
+        if (opening) markPatchNotesSeen();
+      });
+    })();
+
     const btnRefreshAssetsEl = document.getElementById("btnRefreshAssets");
     if (btnRefreshAssetsEl) {
       btnRefreshAssetsEl.addEventListener("click", refreshLatestAssets);
@@ -2725,7 +2929,79 @@
     window.addEventListener("touchstart", unlockAllAudio, { passive: true, once: true });
     window.addEventListener("pointerdown", unlockAllAudio, { passive: true, once: true });
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) unlockAllAudio();
+      if (document.hidden) {
+        if (State.screen === "game" && !State.isPaused && State.timeLeft > 0) {
+          setPaused(true);
+        }
+      } else {
+        unlockAllAudio();
+        if (State.screen === "game" && !State.isPaused) WakeLockManager.acquire();
+      }
+    });
+    window.addEventListener("pagehide", () => {
+      if (State.screen === "game" && !State.isPaused && State.timeLeft > 0) {
+        setPaused(true);
+      }
+    });
+
+    // Accidental-Exit Navigation Guard (Android/iOS Back swipe, hardware Back, & mid-round unload)
+    let navGuardArmed = false;
+    let lastLobbyBackAt = 0;
+
+    function armNavGuard() {
+      try {
+        history.pushState({ poggleGuard: true }, "", window.location.href);
+        navGuardArmed = true;
+      } catch (_) {}
+    }
+
+    window.addEventListener("popstate", () => {
+      // 1. Close any open modal first instead of navigating away
+      const menuEl = document.getElementById("gameMenuModal");
+      if (menuEl && !menuEl.classList.contains("hidden")) {
+        closeGameMenu();
+        armNavGuard();
+        return;
+      }
+      if (settingsModalEl && !settingsModalEl.classList.contains("hidden")) {
+        closeSettingsModal();
+        armNavGuard();
+        return;
+      }
+      if (avatarPickerModalEl && !avatarPickerModalEl.classList.contains("hidden")) {
+        AvatarStore.closeModal();
+        armNavGuard();
+        return;
+      }
+
+      // 2. Never leave an active round on accidental Back swipe
+      if (State.screen === "game") {
+        armNavGuard();
+        return;
+      }
+
+      // 3. On Results / Stats / Achievements, Back returns cleanly to Lobby
+      if (State.screen !== "lobby") {
+        clearTimers();
+        showScreen("lobby");
+        armNavGuard();
+        return;
+      }
+
+      // 4. On Lobby, require double-Back within 2s to exit Poggle
+      const now = Date.now();
+      if (now - lastLobbyBackAt > 2000) {
+        lastLobbyBackAt = now;
+        armNavGuard();
+      }
+    });
+
+    // Prompt before closing/refreshing tab during an active round
+    window.addEventListener("beforeunload", (e) => {
+      if (State.screen === "game" && State.timeLeft > 0) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
     });
 
     // Boot Dictionary, Offline Storage, Audio & Service Worker immediately (do not block on window.load / external fonts)
@@ -2739,7 +3015,8 @@
       AchievementsStore.renderDockCount();
       AvatarStore.renderEverywhere();
       syncSettingsUI();
-      if (els.dictStatusBadge) els.dictStatusBadge.innerHTML = "";
+      showScreen("lobby");
+      if (!navGuardArmed) armNavGuard();
       if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost")) {
         const hadController = !!navigator.serviceWorker.controller;
         let reloadedForUpdate = false;

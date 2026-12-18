@@ -414,13 +414,26 @@
       }
 
       function hardWinFanfare() {
-        // Grand victory brass + sparkle arpeggio for beating Hard bots
-        const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
-        chord.forEach((n, i) => {
-          tone(n, 0.42, "triangle", 0.34, 0.12 + i * 0.075);
-          tone(n * 1.5, 0.2, "sine", 0.14, 0.16 + i * 0.075);
+        // Triumphant brass + marimba-bell victory fanfare (C5-E5-G5-C6 -> G5-B5-D6 -> grand C6 resolution)
+        const melody = [
+          { f: 523.25, t: 0.06, d: 0.14, v: 0.36 },
+          { f: 659.25, t: 0.20, d: 0.14, v: 0.38 },
+          { f: 783.99, t: 0.34, d: 0.16, v: 0.40 },
+          { f: 1046.50, t: 0.50, d: 0.36, v: 0.48 },
+          { f: 783.99, t: 0.84, d: 0.15, v: 0.38 },
+          { f: 987.77, t: 0.99, d: 0.15, v: 0.40 },
+          { f: 1046.50, t: 1.15, d: 0.65, v: 0.52 }
+        ];
+        melody.forEach(m => {
+          playMarimbaBell(m.f, m.v, m.d, m.t, 1.18);
+          tone(m.f * 0.5, m.d * 0.95, "triangle", m.v * 0.48, m.t);
         });
-        tone(261.63, 0.65, "sawtooth", 0.14, 0.12);
+        // Warm heroic bass + final shimmering major chord
+        tone(261.63, 0.45, "triangle", 0.26, 0.06);
+        tone(392.00, 0.32, "triangle", 0.24, 0.84);
+        [523.25, 659.25, 783.99, 1318.51, 1567.98].forEach((f, i) => {
+          playMarimbaBell(f, 0.30, 0.72, 1.15 + i * 0.03, 1.2);
+        });
       }
 
       function hintPing() {
@@ -500,8 +513,9 @@
         select: 8,
         backtrack: 6,
         realWordPreview: [22],
-        valid: [24, 34, 48],
-        invalid: [68],
+        valid: [18, 28, 42],           // Green (correct): crisp rising double-pop
+        validBig: [16, 24, 18, 24, 52],// Green (6+ letters): celebratory triple-pop
+        invalid: [55, 30, 55],         // Red (wrong): heavier double-thud error buzz
         tick: 10,
         roundEnd: [40, 40, 80]
       };
@@ -542,7 +556,12 @@
         lastIosTickAt = now;
         try {
           const lbl = ensureIosSwitch();
-          if (lbl) lbl.click();
+          if (lbl) {
+            lbl.click();
+            if (kind === "invalid") {
+              setTimeout(() => { try { lbl.click(); } catch (_) {} }, 70);
+            }
+          }
         } catch (_) {}
       }
 
