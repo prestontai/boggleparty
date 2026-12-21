@@ -1,5 +1,5 @@
 {
-  "install": "for f in *.js; do [ -f \"$f\" ] && node --check \"$f\"; done && node -e 'JSON.parse(require(\"fs\").readFileSync(\"manifest.json\",\"utf8\"))'",
+  "install": "for f in *.js; do [ -f \"$f\" ] && node --check \"$f\"; done && node -e 'JSON.parse(require(\"fs\").readFileSync(\"manifest.json\",\"utf8\"))' && python3 -m py_compile .agents/skills/e2e-smoke-test/scripts/smoke_test.py",
   "terminals": [
     {
       "name": "Poggle Dev Server",
