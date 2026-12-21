@@ -1,0 +1,591 @@
+#!/usr/bin/env python3
+"""Self-contained static + headless Playwright E2E smoke test for Poggle Party.
+
+Usage:
+    python3 .agents/skills/e2e-smoke-test/scripts/smoke_test.py
+    python3 .agents/skills/e2e-smoke-test/scripts/smoke_test.py --url http://127.0.0.1:8000
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import http.server
+import json
+import re
+import socketserver
+import subprocess
+import sys
+import threading
+import traceback
+from pathlib import Path
+from typing import Iterable
+from urllib.parse import urlparse
+
+
+def find_repo_root() -> Path:
+    script_dir = Path(__file__).resolve().parent
+    # .agents/skills/e2e-smoke-test/scripts -> repo root is 4 levels up
+    candidate = script_dir.parents[3]
+    if (candidate / "index.html").is_file() and (candidate / "sw.js").is_file():
+        return candidate
+    cwd = Path.cwd().resolve()
+    if (cwd / "index.html").is_file() and (cwd / "sw.js").is_file():
+        return cwd
+    raise RuntimeError(f"Could not locate Poggle Party repo root from {script_dir} or {cwd}")
+
+
+def run_static_checks(repo_root: Path) -> None:
+    print("== Phase A: Static Integrity Checks ==")
+
+    # 1. JavaScript syntax checks
+    js_files = sorted(p for p in repo_root.glob("*.js") if p.is_file())
+    if not js_files:
+        raise AssertionError(f"No root *.js files found in {repo_root}")
+    for js_file in js_files:
+        res = subprocess.run(
+            ["node", "--check", str(js_file)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise AssertionError(f"node --check failed for {js_file.name}:\n{res.stderr or res.stdout}")
+    print(f"PASS [Static 1/3]: node --check passed for {len(js_files)} JS files ({', '.join(p.name for p in js_files)})")
+
+    # 2. manifest.json required PWA fields
+    manifest_path = repo_root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for key in ("name", "short_name", "start_url", "display"):
+        assert manifest.get(key), f"manifest.json missing non-empty '{key}'"
+    icons = manifest.get("icons")
+    assert isinstance(icons, list) and len(icons) > 0, "manifest.json must have non-empty 'icons' array"
+    print("PASS [Static 2/3]: manifest.json valid with required PWA keys")
+
+    # 3. sw.js CORE_ASSETS parity with index.html local scripts/stylesheets & disk files
+    sw_text = (repo_root / "sw.js").read_text(encoding="utf-8")
+    core_match = re.search(r"const\s+CORE_ASSETS\s*=\s*\[(.*?)\];", sw_text, re.DOTALL)
+    assert core_match, "Could not parse CORE_ASSETS array in sw.js"
+    core_assets = re.findall(r'["\']([^"\']+)["\']', core_match.group(1))
+    assert core_assets, "CORE_ASSETS in sw.js is empty"
+
+    core_set = set(core_assets)
+    for asset in core_assets:
+        if asset == "./":
+            continue
+        rel = asset[2:] if asset.startswith("./") else asset.lstrip("/")
+        assert (repo_root / rel).is_file(), f"sw.js CORE_ASSETS entry '{asset}' missing on disk at {repo_root / rel}"
+
+    index_html = (repo_root / "index.html").read_text(encoding="utf-8")
+    local_scripts = re.findall(r'<script[^>]+src=["\'](\./[^"\'?#]+)["\']', index_html)
+    local_styles = re.findall(r'<link[^>]+rel=["\']stylesheet["\'][^>]+href=["\'](\./[^"\'?#]+)["\']', index_html)
+    local_styles += re.findall(r'<link[^>]+href=["\'](\./[^"\'?#]+)["\'][^>]+rel=["\']stylesheet["\']', index_html)
+    local_manifests = re.findall(r'<link[^>]+rel=["\']manifest["\'][^>]+href=["\'](\./[^"\'?#]+)["\']', index_html)
+    referenced = sorted(set(local_scripts + local_styles + local_manifests))
+    missing_from_sw = [ref for ref in referenced if ref not in core_set]
+    assert not missing_from_sw, f"Local assets in index.html missing from sw.js CORE_ASSETS: {missing_from_sw}"
+    print(f"PASS [Static 3/3]: sw.js CORE_ASSETS covers all {len(referenced)} local index.html refs and all exist on disk")
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args) -> None:  # noqa: A002
+        pass
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def start_ephemeral_server(repo_root: Path) -> tuple[ThreadingHTTPServer, threading.Thread, str]:
+    handler = functools.partial(QuietHandler, directory=str(repo_root))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread, f"http://127.0.0.1:{port}"
+
+
+def is_hidden(page, selector: str) -> bool:
+    return bool(page.locator(selector).evaluate("el => el.classList.contains('hidden')"))
+
+
+def assert_visible(page, selector: str, label: str = "") -> None:
+    loc = page.locator(selector)
+    assert loc.is_visible(), f"Expected visible: {selector} {label}".strip()
+
+
+def assert_hidden(page, selector: str, label: str = "") -> None:
+    assert is_hidden(page, selector) or not page.locator(selector).is_visible(), (
+        f"Expected hidden: {selector} {label}".strip()
+    )
+
+
+def assert_no_overflow(page, label: str) -> None:
+    metrics = page.evaluate(
+        "() => ({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth })"
+    )
+    assert metrics["scrollWidth"] <= metrics["innerWidth"] + 1, (
+        f"Horizontal overflow in {label}: scrollWidth={metrics['scrollWidth']} > innerWidth={metrics['innerWidth']}"
+    )
+
+
+def assert_in_viewport(page, selector: str, label: str) -> None:
+    box = page.locator(selector).bounding_box()
+    assert box is not None, f"Element {selector} has no bounding box ({label})"
+    vp = page.viewport_size
+    assert vp is not None
+    assert box["x"] >= -2 and box["y"] >= -2, f"{selector} clipped top/left in {label}: {box}"
+    assert box["x"] + box["width"] <= vp["width"] + 2, f"{selector} overflows right in {label}: {box} vs {vp}"
+    assert box["y"] + box["height"] <= vp["height"] + 2, f"{selector} overflows bottom in {label}: {box} vs {vp}"
+
+
+def swipe_path(page, indices: Iterable[int]) -> None:
+    pts = []
+    for idx in indices:
+        box = page.locator(f'.poggle-tile[data-idx="{idx}"]').bounding_box()
+        assert box is not None, f"Missing bounding box for tile data-idx={idx}"
+        pts.append((box["x"] + box["width"] / 2, box["y"] + box["height"] / 2))
+    assert len(pts) >= 2, "Swipe path must contain at least 2 tiles"
+    page.mouse.move(pts[0][0], pts[0][1])
+    page.mouse.down()
+    for x, y in pts[1:]:
+        page.mouse.move(x, y, steps=4)
+    page.mouse.up()
+
+
+def pick_solved_word(page, *, exclude_words: set[str] | None = None, no_q: bool = False) -> tuple[str, list[int]]:
+    exclude = list(exclude_words or set())
+    result = page.evaluate(
+        """({ exclude, noQ }) => {
+          const excl = new Set(exclude);
+          for (const [word, path] of State.solvedWords.entries()) {
+            if (excl.has(word)) continue;
+            if (noQ && word.includes('q')) continue;
+            if (path && path.length >= 2) return { word, path };
+          }
+          return null;
+        }""",
+        {"exclude": exclude, "noQ": no_q},
+    )
+    assert result is not None, f"Could not find suitable solved word (no_q={no_q}, exclude={exclude})"
+    return result["word"], result["path"]
+
+
+def rotate_90_cw(board: list[str], size: int) -> list[str]:
+    rotated = [""] * (size * size)
+    for r in range(size):
+        for c in range(size):
+            rotated[c * size + (size - 1 - r)] = board[r * size + c]
+    return rotated
+
+
+def extract_round_count(text: str) -> int:
+    m = re.search(r"(\d+)", text)
+    assert m, f"Expected numeric round count in '{text}'"
+    return int(m.group(1))
+
+
+def wait_for_app_ready(page) -> None:
+    page.wait_for_function(
+        "() => typeof Dictionary !== 'undefined' && Dictionary.isReady() === true",
+        timeout=15000,
+    )
+
+
+def run_e2e_checks(base_url: str) -> None:
+    from playwright.sync_api import sync_playwright
+
+    base_url = base_url.rstrip("/")
+    parsed_base = urlparse(base_url)
+    origin_prefix = f"{parsed_base.scheme}://{parsed_base.netloc}"
+
+    page_errors: list[str] = []
+    app_console_errors: list[str] = []
+    local_failed_requests: list[str] = []
+
+    print(f"\n== Phase B: Headless Chromium E2E Smoke Suite ({base_url}) ==")
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        try:
+            context = browser.new_context(viewport={"width": 390, "height": 844})
+            context.route(
+                re.compile(r"^https?://fonts\.(googleapis|gstatic)\.com/"),
+                lambda route: route.fulfill(status=200, content_type="text/css", body=""),
+            )
+            page = context.new_page()
+            page.set_default_timeout(10000)
+
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+            def on_console(msg) -> None:
+                if msg.type != "error":
+                    return
+                loc = msg.location or {}
+                loc_url = loc.get("url") or ""
+                if loc_url.startswith(("http://", "https://")) and not loc_url.startswith(origin_prefix):
+                    return
+                app_console_errors.append(f"{msg.text} (url={loc_url})")
+
+            def on_request_failed(req) -> None:
+                if req.url.startswith(origin_prefix):
+                    local_failed_requests.append(f"FAILED {req.url}: {req.failure}")
+
+            def on_response(resp) -> None:
+                if resp.url.startswith(origin_prefix) and resp.status >= 400:
+                    local_failed_requests.append(f"HTTP {resp.status} {resp.url}")
+
+            page.on("console", on_console)
+            page.on("requestfailed", on_request_failed)
+            page.on("response", on_response)
+
+            # 1. Boot & Lobby
+            page.goto(f"{base_url}/index.html", wait_until="domcontentloaded")
+            wait_for_app_ready(page)
+            dict_count = page.evaluate("() => Dictionary.count()")
+            assert dict_count > 80000, f"Expected >80,000 dictionary words, got {dict_count}"
+            assert_visible(page, "#screenLobby")
+            for hidden_scr in ("#screenGame", "#screenScoreboard", "#screenStats", "#screenAchievements"):
+                assert_hidden(page, hidden_scr)
+            assert_visible(page, "#appHeader")
+            assert_hidden(page, "#btnHeaderLobby")
+            assert_visible(page, "#btnStartGame")
+            assert_in_viewport(page, "#btnStartGame", "lobby mobile")
+            assert_no_overflow(page, "lobby mobile")
+            print(f"PASS [1/10]: Boot & Lobby (Dictionary: {dict_count:,} words, no overflow)")
+
+            # 2. Lobby Mode Controls (Party / Survival / Daily)
+            page.click('#modeGroup [data-mode="daily"]')
+            assert_visible(page, "#dailySummaryPanel")
+            assert_hidden(page, "#gridMinLenSection")
+            assert_hidden(page, "#timerSection")
+            assert_hidden(page, "#partyPlayersSection")
+            assert page.locator("#dailyWeekHistory > *").count() == 7, "Expected 7 entries in #dailyWeekHistory"
+
+            page.click('#modeGroup [data-mode="survival"]')
+            assert_hidden(page, "#dailySummaryPanel")
+            assert_visible(page, "#gridMinLenSection")
+            assert_hidden(page, "#timerSection")
+            assert_hidden(page, "#partyPlayersSection")
+
+            page.click('#modeGroup [data-mode="party"]')
+            assert_hidden(page, "#dailySummaryPanel")
+            assert_visible(page, "#gridMinLenSection")
+            assert_visible(page, "#timerSection")
+            assert_visible(page, "#partyPlayersSection")
+            print("PASS [2/10]: Lobby Mode Controls (Party / Survival / Daily)")
+
+            # 3. Lobby Modals (Help, Profile/Avatar, Settings)
+            page.click("#btnOpenHelp")
+            assert_visible(page, "#helpModal")
+            page.click("#btnCloseHelp")
+            assert_hidden(page, "#helpModal")
+
+            page.click("#btnOpenAvatarPicker")
+            assert_visible(page, "#avatarPickerModal")
+            page.fill("#nicknameInput", "SmokeTest")
+            page.click("#btnSaveNickname")
+            # Saving nickname auto-closes #avatarPickerModal (avatars.js:233)
+            assert_hidden(page, "#avatarPickerModal")
+            assert page.locator("#lobbyAvatarLabel").inner_text().strip() == "SmokeTest", (
+                f"Expected lobby nickname 'SmokeTest', got '{page.locator('#lobbyAvatarLabel').inner_text()}'"
+            )
+
+            # Reopen and click a non-active avatar (selecting an avatar also auto-closes modal, avatars.js:273)
+            page.click("#btnOpenAvatarPicker")
+            assert_visible(page, "#avatarPickerModal")
+            other_avatar = page.locator("#avatarPickerGrid [data-avatar-id]:not(.border-\\[\\#32f58c\\])").first
+            assert other_avatar.count() == 1, "Expected at least one non-active avatar option"
+            other_avatar.click()
+            assert_hidden(page, "#avatarPickerModal")
+            assert page.locator("#lobbyAvatarLabel").inner_text().strip() == "SmokeTest", (
+                f"Expected lobby nickname 'SmokeTest' preserved, got '{page.locator('#lobbyAvatarLabel').inner_text()}'"
+            )
+
+            page.click("#btnOpenSettings")
+            assert_visible(page, "#settingsModal")
+            page.click('#settingsSfxStyleGroup [data-sfx-style="creamy"]')
+            page.click('#settingsSfxStyleGroup [data-sfx-style="classic"]')
+            page.click('#settingsChimeModeGroup [data-chime-mode="minimal"]')
+            page.click('#settingsChimeModeGroup [data-chime-mode="chord"]')
+            page.click("#settingsBtnSound")
+            page.click("#settingsBtnSound")
+            page.click("#settingsBtnVoice")
+            page.click("#settingsBtnVoice")
+            page.click("#btnTogglePatchNotes")
+            assert_visible(page, "#patchNotesPanel")
+            assert page.locator("#patchNotesPanel").inner_text().strip() != "", "Patch notes panel is empty"
+            page.click("#btnCloseSettings")
+            assert_hidden(page, "#settingsModal")
+            print("PASS [3/10]: Lobby Modals (Help, Profile/Avatar, Settings)")
+
+            # 4. Achievements Screen
+            page.click("#btnLobbyOpenAch")
+            assert_visible(page, "#screenAchievements")
+            assert_visible(page, "#btnHeaderLobby")
+            assert page.locator("#achievementsGrid > *").count() == 80, "Expected 80 achievements in 'all' view"
+            for cat in ("easy", "difficult", "grindy", "silly"):
+                page.click(f'#achFilterGroup [data-afilter="{cat}"]')
+                cnt = page.locator("#achievementsGrid > *").count()
+                assert cnt == 20, f"Expected 20 achievements in '{cat}' filter, got {cnt}"
+            page.click('#achFilterGroup [data-afilter="all"]')
+            assert page.locator("#achievementsGrid > *").count() == 80, "Expected 80 achievements after reset to 'all'"
+            page.click("#btnAchBack")
+            assert_visible(page, "#screenLobby")
+            print("PASS [4/10]: Achievements Screen (80 total, 20 per category filter)")
+
+            # 5. Party Mode Full Gameplay Loop
+            page.click('#modeGroup [data-mode="party"]')
+            page.click('#gridGroup [data-grid="4"]')
+            page.click('#minLenGroup [data-minlen="3"]')
+            page.click('#timerGroup [data-time="90"]')
+            page.click('#playerCountGroup [data-players="3"]')
+            page.click('#botSkillGroup [data-skill="sharp"]')
+            page.click("#btnStartGame")
+
+            assert_visible(page, "#screenGame")
+            assert_hidden(page, "#appHeader")
+            assert_visible(page, "#partyFeedCard")
+            assert page.locator("#partyRoster > *").count() == 3, "Expected 3 players in #partyRoster"
+            assert_hidden(page, "#survivalStrip")
+            assert page.locator(".poggle-tile").count() == 16, "Expected 16 tiles on 4x4 Party board"
+            solved_count = page.evaluate("() => State.solvedWords.size")
+            dead_count = page.evaluate("() => getDeadTileIndices(State.solvedWords, 16, State.board).length")
+            assert solved_count >= 10, f"Expected >=10 solved words, got {solved_count}"
+            assert dead_count == 0, f"Expected 0 dead tiles, got {dead_count}"
+            # Wait for the 0.42s diceRattle entrance animation on #boardWrap to settle before measuring bounds
+            page.evaluate("() => Promise.all((document.getElementById('boardWrap')?.getAnimations() || []).map(a => a.finished.catch(() => {})))")
+            assert_no_overflow(page, "party gameplay mobile")
+            assert_in_viewport(page, "#boardWrap", "party gameplay mobile")
+
+            # Swipe valid word
+            word1, path1 = pick_solved_word(page)
+            swipe_path(page, path1)
+            assert page.evaluate("w => State.foundSet.has(w) && State.foundWords.length === 1", word1), (
+                f"Swipe failed to submit valid word '{word1}'"
+            )
+
+            # Duplicate word check
+            swipe_path(page, path1)
+            assert page.evaluate("() => State.foundWords.length === 1"), "Duplicate word incremented foundWords"
+            toast_text = page.locator("#feedbackToast").inner_text().lower()
+            assert "already found" in toast_text, f"Expected duplicate feedback, got '{toast_text}'"
+
+            # Keyboard word submission (exclude words with 'q' to avoid Qu auto-expansion)
+            word2, _ = pick_solved_word(page, exclude_words={word1}, no_q=True)
+            page.keyboard.type(word2)
+            live_text = page.locator("#liveWordText").inner_text().strip()
+            assert live_text != "", f"Expected #liveWordText non-empty after typing '{word2}'"
+            page.keyboard.press("Enter")
+            assert page.evaluate("w => State.foundSet.has(w) && State.foundWords.length === 2", word2), (
+                f"Keyboard Enter failed to submit valid word '{word2}'"
+            )
+
+            # Keyboard clear
+            single_char = page.evaluate("() => State.board.find(t => t && t.length === 1)")
+            assert single_char, "Expected a single-letter tile for Escape clear check"
+            page.keyboard.type(single_char.lower())
+            page.keyboard.press("Escape")
+            assert page.evaluate("() => State.selectedPath.length === 0"), "Escape did not clear selectedPath"
+
+            # Rotate 90 degrees clockwise
+            board_before_rotate = page.evaluate("() => State.board.slice()")
+            page.click("#btnRotate")
+            board_after_rotate = page.evaluate("() => State.board.slice()")
+            assert board_after_rotate == rotate_90_cw(board_before_rotate, 4), "Rotate did not rotate board 90° CW"
+            assert page.evaluate("() => State.rotatesThisRound >= 1"), "rotatesThisRound did not increment"
+
+            # Hint
+            page.click("#btnHint")
+            assert page.evaluate("() => State.hintsThisRound >= 1"), "hintsThisRound did not increment"
+
+            # Pause / Resume
+            page.click("#btnPause")
+            assert_visible(page, "#pauseOverlay")
+            assert page.evaluate("() => State.isPaused === true"), "Expected State.isPaused === true"
+            page.click("#btnResumeOverlay")
+            assert_hidden(page, "#pauseOverlay")
+            assert page.evaluate("() => State.isPaused === false"), "Expected State.isPaused === false"
+
+            # In-game quick menu
+            page.click("#btnGameMenu")
+            assert_visible(page, "#gameMenuModal")
+            page.click("#btnCloseGameMenu")
+            assert_hidden(page, "#gameMenuModal")
+
+            board_snapshot = page.evaluate("() => State.board.slice()")
+            page.click("#btnEndNow")
+            assert_visible(page, "#screenScoreboard")
+            print(f"PASS [5/10]: Party Mode Full Gameplay Loop (swipe='{word1}', dup, kbd='{word2}', Esc, rotate, hint, pause, menu)")
+
+            # 6. Scoreboard 3-Page Results, Path Tracing, Rematch & New Board
+            assert "active" in (page.locator("#resultsTabSummary").get_attribute("class") or ""), "Expected #resultsTabSummary active"
+            assert (page.locator("#winnerHeadline").text_content() or "").strip() != "", "Expected non-empty #winnerHeadline"
+            assert page.locator("#podiumGrid > *").count() == 3, "Expected 3 podium cards"
+            assert "SmokeTest" in (page.locator("#podiumGrid").text_content() or ""), "Expected 'SmokeTest' in podium"
+
+            page.click("#resultsTabAlmost")
+            page.wait_for_timeout(350)
+            assert "active" in (page.locator("#resultsTabAlmost").get_attribute("class") or ""), "Expected #resultsTabAlmost active"
+            almost_btns = page.locator(".almost-word-btn")
+            if almost_btns.count() > 0:
+                almost_btns.first.click()
+                title = (page.locator("#almostMiniBoardTitle").text_content() or "").strip()
+                assert title.startswith("Path:"), f"Unexpected #almostMiniBoardTitle: '{title}'"
+                assert page.locator("#almostMiniBoardGrid span").count() > 0, "Expected order marker spans on #almostMiniBoardGrid"
+            else:
+                assert (page.locator("#almostWordsList").text_content() or "").strip() != "", "Expected text in #almostWordsList"
+
+            page.click("#resultsTabMissed")
+            page.wait_for_timeout(350)
+            assert "active" in (page.locator("#resultsTabMissed").get_attribute("class") or ""), "Expected #resultsTabMissed active"
+            missed_btns = page.locator(".missed-word-btn")
+            assert missed_btns.count() > 0, "Expected at least one missed word chip"
+            missed_btns.first.click()
+            title = (page.locator("#miniBoardTitle").text_content() or "").strip()
+            assert title.startswith("Path:"), f"Unexpected #miniBoardTitle: '{title}'"
+            assert page.locator("#miniBoardGrid span").count() > 0, "Expected order marker spans on #miniBoardGrid"
+
+            page.click("#btnRematchSame")
+            assert_visible(page, "#screenGame")
+            rematch_board = page.evaluate("() => State.board.slice()")
+            assert rematch_board == board_snapshot, "Rematch did not reuse the previous board"
+
+            page.click("#btnEndNow")
+            assert_visible(page, "#screenScoreboard")
+            page.click("#btnPlayAgain")
+            assert_visible(page, "#screenGame")
+            page.click("#btnGameExit")
+            assert_visible(page, "#screenLobby")
+            print("PASS [6/10]: Scoreboard 3-Page Results, Path Tracing, Rematch & New Board")
+
+            # 7. Survival Mode Core Experience
+            page.click('#modeGroup [data-mode="survival"]')
+            page.click("#btnStartGame")
+            assert_visible(page, "#screenGame")
+            assert_visible(page, "#survivalStrip")
+            stage = (page.locator("#survivalStageText").text_content() or "").strip()
+            assert "Stage 1" in stage, f"Unexpected #survivalStageText: '{stage}'"
+            assert_hidden(page, "#partyFeedCard")
+            assert page.evaluate("() => State.activeGridSize === 6"), "Expected State.activeGridSize === 6 in Survival mode"
+            assert page.locator(".poggle-tile").count() == 16, "Expected 16 active tiles in Survival Stage 1"
+            assert page.locator(".poggle-slot-locked").count() == 20, "Expected 20 locked outer slots in Survival Stage 1"
+            assert page.evaluate("() => getDeadTileIndices(State.solvedWords, 36, State.board).length === 0"), "Expected 0 dead tiles in Survival mode"
+
+            surv_word, surv_path = pick_solved_word(page)
+            swipe_path(page, surv_path)
+            assert page.evaluate("() => State.foundWords.length === 1"), f"Survival swipe failed for '{surv_word}'"
+            page.click("#btnEndNow")
+            assert_visible(page, "#screenScoreboard")
+            page.click("#btnBackLobby")
+            assert_visible(page, "#screenLobby")
+            print(f"PASS [7/10]: Survival Mode Core Experience (Stage 1 4x4 in 6x6 frame, word='{surv_word}')")
+
+            # 8. Daily Puzzle Core Experience
+            page.click('#modeGroup [data-mode="daily"]')
+            page.click("#btnStartGame")
+            assert_visible(page, "#screenGame")
+            assert page.evaluate("() => State.activeGridSize === 4"), "Expected State.activeGridSize === 4 in Daily mode"
+            assert page.locator(".poggle-tile").count() == 16, "Expected 16 tiles in Daily mode"
+            matches_daily = page.evaluate(
+                """() => {
+                  const expected = generateBalancedBoard(4, 3, createSeededRng("poggle_daily_" + State.dailyDateKey)).board;
+                  return expected.length === State.board.length && expected.every((v, i) => v === State.board[i]);
+                }"""
+            )
+            assert matches_daily, "Daily board does not match deterministic seeded generation"
+
+            daily_word, daily_path = pick_solved_word(page)
+            swipe_path(page, daily_path)
+            assert page.evaluate("() => State.foundWords.length === 1"), f"Daily swipe failed for '{daily_word}'"
+            page.click("#btnEndNow")
+            assert_visible(page, "#screenScoreboard")
+            page.click("#btnBackLobby")
+            assert_visible(page, "#screenLobby")
+            print(f"PASS [8/10]: Daily Puzzle Core Experience (deterministic board, word='{daily_word}')")
+
+            # 9. Stats, History, Reload Persistence & Mode Filters
+            page.reload(wait_until="domcontentloaded")
+            wait_for_app_ready(page)
+            assert page.locator("#lobbyAvatarLabel").inner_text().strip() == "SmokeTest", (
+                "Nickname 'SmokeTest' did not persist across reload"
+            )
+            page.click("#btnLobbyOpenStats")
+            assert_visible(page, "#screenStats")
+            assert page.locator("#statHighScore").inner_text().strip() != "—", "Expected non-empty high score KPI"
+            assert page.locator("#historyListContainer > *").count() > 0, "Expected recorded history items"
+            for mode in ("party", "survival", "daily", "all"):
+                page.click(f'#historyFilterGroup [data-hfilter="{mode}"]')
+                label = page.locator("#historyCountLabel").inner_text().strip()
+                count = extract_round_count(label)
+                assert count >= 1, f"Expected >=1 round for history filter '{mode}', got '{label}'"
+            page.click("#btnStatsBack")
+            assert_visible(page, "#screenLobby")
+            print("PASS [9/10]: Stats, History, Reload Persistence & Mode Filters")
+
+            # 10. Desktop Viewport (1280x800) & 5x5 / 6x6 Boards
+            page.set_viewport_size({"width": 1280, "height": 800})
+            page.click('#modeGroup [data-mode="party"]')
+
+            page.click('#gridGroup [data-grid="5"]')
+            page.click("#btnStartGame")
+            assert_visible(page, "#screenGame")
+            assert page.locator(".poggle-tile").count() == 25, "Expected 25 tiles on 5x5 board"
+            assert page.evaluate("() => getDeadTileIndices(State.solvedWords, 25, State.board).length === 0"), "Expected 0 dead tiles on 5x5 board"
+            assert_no_overflow(page, "party 5x5 desktop")
+            page.click("#btnGameExit")
+            assert_visible(page, "#screenLobby")
+
+            page.click('#gridGroup [data-grid="6"]')
+            page.click("#btnStartGame")
+            assert_visible(page, "#screenGame")
+            assert page.locator(".poggle-tile").count() == 36, "Expected 36 tiles on 6x6 board"
+            assert page.evaluate("() => getDeadTileIndices(State.solvedWords, 36, State.board).length === 0"), "Expected 0 dead tiles on 6x6 board"
+            assert_no_overflow(page, "party 6x6 desktop")
+            page.click("#btnGameExit")
+            assert_visible(page, "#screenLobby")
+            print("PASS [10/10]: Desktop Viewport (1280x800) & 5x5 / 6x6 Boards")
+        finally:
+            browser.close()
+
+    if page_errors or app_console_errors or local_failed_requests:
+        details = []
+        if page_errors:
+            details.append("Page errors:\n  - " + "\n  - ".join(page_errors))
+        if app_console_errors:
+            details.append("App console errors:\n  - " + "\n  - ".join(app_console_errors))
+        if local_failed_requests:
+            details.append("Local failed requests:\n  - " + "\n  - ".join(local_failed_requests))
+        raise AssertionError("Runtime errors detected:\n" + "\n".join(details))
+
+    print("\nALL CHECKS PASSED: 3/3 static + 10/10 E2E scenarios, 0 page/console errors, 0 failed local requests.")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run static and headless Playwright E2E smoke tests for Poggle Party.")
+    parser.add_argument("--url", help="Base URL of an already running server (default: start ephemeral local server).")
+    args = parser.parse_args()
+
+    repo_root = find_repo_root()
+    server = None
+    try:
+        run_static_checks(repo_root)
+        if args.url:
+            run_e2e_checks(args.url)
+        else:
+            server, _, base_url = start_ephemeral_server(repo_root)
+            run_e2e_checks(base_url)
+    except Exception as exc:  # noqa: BLE001
+        print(f"\nFAIL ({type(exc).__name__}): {exc}", file=sys.stderr)
+        if not str(exc):
+            traceback.print_exc()
+        return 1
+    finally:
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,78 @@
+---
+name: e2e-smoke-test
+description: >-
+  Run Poggle Party's static integrity checks and headless Playwright E2E smoke
+  test suite before committing any changes, or whenever verifying that every
+  page, modal, game mode, and core gameplay experience still works end-to-end.
+---
+
+# Poggle Party E2E Smoke Test
+
+Run this workflow **before committing or pushing any changes** to confirm every
+screen, modal, game mode, and core experience works without runtime errors.
+
+## Quick Run
+
+From the repository root:
+
+```bash
+python3 .agents/skills/e2e-smoke-test/scripts/smoke_test.py
+```
+
+By default, the script starts its own ephemeral HTTP server on `127.0.0.1:0` and
+shuts it down when finished. To run against an already-running dev server:
+
+```bash
+python3 .agents/skills/e2e-smoke-test/scripts/smoke_test.py --url http://127.0.0.1:8000
+```
+
+Expected result: exit code `0`, `3/3` static checks passing, `10/10` E2E
+scenarios passing, `0` page/console errors, and `0` failed local requests.
+
+## What the Smoke Test Verifies
+
+### Phase A — Static Integrity
+
+| Check | Coverage |
+| :--- | :--- |
+| JS syntax | `node --check` on every root `*.js` file (`app.js`, `audio.js`, `avatars.js`, `data.js`, `engine.js`, `sw.js`) |
+| PWA manifest | `manifest.json` parses cleanly and defines `name`, `short_name`, `start_url`, `display`, and non-empty `icons` |
+| Service worker parity | Every local `./` script, stylesheet, and manifest in `index.html` appears in `sw.js` `CORE_ASSETS`, and every `CORE_ASSETS` file exists on disk |
+
+### Phase B — Headless Chromium E2E Scenarios
+
+| # | Area | Verified Experience |
+| :- | :--- | :--- |
+| 1 | Boot & Lobby (`#screenLobby`) | Dictionary loads (>80,000 words), lobby visible, other screens hidden, `#start` button in viewport, no horizontal overflow (390×844) |
+| 2 | Lobby Mode Controls | Switching `Party`, `Survival`, and `Daily` toggles the right panels (including 7-day history in Daily) |
+| 3 | Lobby Modals | Help (`#helpModal`), Profile/Avatar (`#avatarPickerModal` nickname save + avatar pick), and Settings (`#settingsModal` SFX/chime toggles, sound/voice toggles, patch notes) |
+| 4 | Achievements (`#screenAchievements`) | 80 total cards, 20 cards under each filter (`easy`, `difficult`, `grindy`, `silly`), back navigation |
+| 5 | Party Gameplay (`#screenGame`) | 4×4 board with 16 tiles, 3-player roster, 0 dead tiles, swipe valid word, duplicate word warning, keyboard word submission, `Escape` clear, 90° clockwise rotation, hint, pause/resume overlay, in-game menu |
+| 6 | Scoreboard (`#screenScoreboard`) | 3-page tabs (`Results`, `Almost`, `Missed`), podium with nickname, mini-board path tracing, `Rematch` reusing exact board, `New Board`, exit to lobby |
+| 7 | Survival Mode | Stage 1 renders 16 active tiles + 20 locked outer slots inside 6×6 grid, 0 dead tiles, swipe submission, round completion |
+| 8 | Daily Puzzle | Deterministic seeded 4×4 board matches `createSeededRng("poggle_daily_" + dateKey)`, swipe submission, round completion |
+| 9 | Stats & Persistence (`#screenStats`) | Full page reload keeps saved nickname and match history; `party`, `survival`, `daily`, and `all` filters each return recorded rounds |
+| 10 | Desktop & Large Boards | 1280×800 viewport with 5×5 (25 tiles) and 6×6 (36 tiles) Party boards, 0 dead tiles, no horizontal overflow |
+
+## Manual / Visual Checks (for UI, CSS, or Audio Changes)
+
+When modifying layout, styling, animations, or audio cues, also check:
+
+- Visual spacing, typography, and seasonal decorations on mobile (~390×844) and desktop (~1280×800).
+- Swipe SVG trail alignment across tiles and responsive board sizing during orientation/resize.
+- Soft Keys vs. Creamy letter SFX, Chord vs. Minimal word chimes, and built-in British voiceover playback on a real browser with audio output.
+
+## Service Worker Cache Checklist
+
+Whenever editing `index.html`, `styles.css`, `app.js`, `engine.js`, `audio.js`,
+`avatars.js`, `data.js`, or `manifest.json`:
+
+1. Bump `CACHE_NAME` in `sw.js` (e.g. `poggle-party-pwa-v62` → `v63`).
+2. Confirm any newly added local script/stylesheet/asset is listed in `sw.js`
+   `CORE_ASSETS` (also enforced by Static Check 3).
+
+## Troubleshooting
+
+- **Missing Playwright**: Install with `pip install playwright && playwright install chromium` (already preinstalled on the project cloud VM).
+- **Stale cached assets in a browser**: Bypass cache / unregister the service worker in DevTools, or bump `CACHE_NAME` in `sw.js`.
+- **Offline / sandboxed Google Fonts TLS errors**: `smoke_test.py` intercepts `fonts.googleapis.com` and `fonts.gstatic.com` with empty CSS so third-party font network issues do not mask real app errors, while keeping same-origin request and JS error checks strict.
