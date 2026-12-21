@@ -1,0 +1,9 @@
+{
+  "install": "for f in *.js; do [ -f \"$f\" ] && node --check \"$f\"; done && node -e 'JSON.parse(require(\"fs\").readFileSync(\"manifest.json\",\"utf8\"))'",
+  "terminals": [
+    {
+      "name": "Poggle Dev Server",
+      "command": "python3 -m http.server 8000 --bind 127.0.0.1"
+    }
+  ]
+}
