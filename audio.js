@@ -686,8 +686,11 @@
         if (!keys.length) return Promise.resolve();
         embeddedInitPromise = (async () => {
           try {
-            for (const k of keys) {
-              await decodeDataUri(k, UK_VOICE_CLIPS[k]);
+            for (let i = 0; i < keys.length; i++) {
+              await decodeDataUri(keys[i], UK_VOICE_CLIPS[keys[i]]);
+              if (i < keys.length - 1) {
+                await new Promise((r) => setTimeout(r, 0));
+              }
             }
             updateClipStatus();
           } finally {

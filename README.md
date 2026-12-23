@@ -31,6 +31,7 @@ Zero-build static PWA (no bundler or `npm` install needed; Tailwind CSS via CDN)
 | File | Purpose |
 | :--- | :--- |
 | [index.html](index.html) | Markup for all 5 screens (`Lobby`, `Game`, `Scoreboard`, `Stats`, `Achievements`) and modals |
+| [tailwind.css](tailwind.css) | Precompiled static Tailwind CSS v3.4.17 utility stylesheet (zero runtime CDN compiler) |
 | [styles.css](styles.css) | Custom theme tokens, 3D tile states, animations, and 7 seasonal themes |
 | [app.js](app.js) | Game state, swipe/tap/keyboard input, bots, scoreboard, seasonal themes, settings, and patch notes |
 | [storage.js](storage.js) | Shared formatting/escaping helpers, `DailyStore`, `HistoryStore`, `AchievementsStore`, and `DailyLeaderboardUI` |
@@ -41,7 +42,7 @@ Zero-build static PWA (no bundler or `npm` install needed; Tailwind CSS via CDN)
 | [data.js](data.js) | Compressed 84K word bank and common-word frequency list |
 | [audio.js](audio.js) | Web Audio SFX synthesizer and 12 embedded base64 British voiceover clips |
 | [avatars.js](avatars.js) | 8 cartoon SVG avatars, nickname persistence, live profile sync, and promo cards |
-| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v72"`, cross-origin API bypass) |
+| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v74"`, cross-origin API bypass) |
 | [manifest.json](manifest.json) | PWA web app manifest |
 | [firestore.rules](firestore.rules) | Cloud Firestore security rules for `/rooms`, `/players`, sealed `/submissions`, `/profiles`, and `/dailyScores` |
 

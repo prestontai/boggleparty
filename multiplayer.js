@@ -416,6 +416,7 @@ function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
     roomRef,
     (snap) => {
       if (!snap.exists()) {
+        if (snap.metadata && snap.metadata.fromCache) return;
         detachRoomListeners();
         state.roomCode = "";
         state.room = null;
@@ -426,6 +427,7 @@ function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
       }
       const data = snap.data();
       if (auth.currentUser && Array.isArray(data.memberIds) && !data.memberIds.includes(auth.currentUser.uid)) {
+        if (snap.metadata && snap.metadata.fromCache) return;
         detachRoomListeners();
         state.roomCode = "";
         state.room = null;
@@ -914,12 +916,16 @@ function getLocalAvatarProfile() {
   return { name: "You", avatarId: "shiba_pup" };
 }
 
+const PROFILE_CACHE_TTL_MS = 3 * 60 * 1000;
+const profileCache = new Map(); // uid -> { name, avatarId, ts }
+
 async function upsertMyProfile(profile = {}) {
   if (!auth || !auth.currentUser || !db) return { ok: false };
   const uid = auth.currentUser.uid;
   const localProf = getLocalAvatarProfile();
   const safeName = sanitizeName(profile.name !== undefined ? profile.name : localProf.name);
   const safeAvatarId = sanitizeAvatarId(profile.avatarId !== undefined ? profile.avatarId : localProf.avatarId);
+  profileCache.set(uid, { name: safeName, avatarId: safeAvatarId, ts: Date.now() });
   try {
     await setDoc(doc(db, "profiles", uid), {
       uid,
@@ -936,26 +942,34 @@ async function upsertMyProfile(profile = {}) {
 async function fetchProfilesByUids(uids) {
   const out = new Map();
   if (!db || !auth || !auth.currentUser || !Array.isArray(uids)) return out;
-  const unique = [];
+  const now = Date.now();
+  const toFetch = [];
   const seen = new Set();
-  for (let i = 0; i < uids.length && unique.length < 100; i++) {
+  for (let i = 0; i < uids.length && seen.size < 100; i++) {
     const u = typeof uids[i] === "string" ? uids[i].trim() : "";
-    if (u && !seen.has(u)) {
-      seen.add(u);
-      unique.push(u);
+    if (!u || seen.has(u)) continue;
+    seen.add(u);
+    const cached = profileCache.get(u);
+    if (cached && (now - cached.ts) < PROFILE_CACHE_TTL_MS) {
+      out.set(u, { name: cached.name, avatarId: cached.avatarId });
+    } else {
+      toFetch.push(u);
     }
   }
-  if (!unique.length) return out;
+  if (!toFetch.length) return out;
   const snaps = await Promise.all(
-    unique.map((u) => getDoc(doc(db, "profiles", u)).catch(() => null))
+    toFetch.map((u) => getDoc(doc(db, "profiles", u)).catch(() => null))
   );
+  const fetchedAt = Date.now();
   snaps.forEach((snap, idx) => {
     if (snap && snap.exists()) {
       const data = snap.data() || {};
-      out.set(unique[idx], {
+      const entry = {
         name: sanitizeName(data.name || "Player"),
         avatarId: sanitizeAvatarId(data.avatarId || "shiba_pup")
-      });
+      };
+      profileCache.set(toFetch[idx], { ...entry, ts: fetchedAt });
+      out.set(toFetch[idx], entry);
     }
   });
   return out;
@@ -1088,10 +1102,11 @@ function pushLiveScore(roundNum, score, wordCount) {
     } catch (_) {}
   };
 
-  if (elapsed >= 2500) {
+  const LIVE_SCORE_THROTTLE_MS = 5000;
+  if (elapsed >= LIVE_SCORE_THROTTLE_MS) {
     flush();
   } else if (!pendingScoreTimer) {
-    pendingScoreTimer = setTimeout(flush, 2500 - elapsed);
+    pendingScoreTimer = setTimeout(flush, LIVE_SCORE_THROTTLE_MS - elapsed);
   }
 }
 

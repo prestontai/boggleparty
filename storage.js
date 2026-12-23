@@ -1086,7 +1086,7 @@ const DailyLeaderboardUI = (() => {
         : "border-white/10 bg-[#170b42]/75";
       const longestText = e.longest ? ` · ${escapeHtml(String(e.longest).toUpperCase())}` : "";
       return `
-        <div class="flex items-center justify-between gap-2 rounded-xl border ${rowCls} px-2.5 py-1.5">
+        <div ${isMe ? 'data-daily-me="1" ' : ""}class="flex items-center justify-between gap-2 rounded-xl border ${rowCls} px-2.5 py-1.5">
           <div class="flex items-center gap-2 min-w-0">
             <span class="w-7 shrink-0 text-center text-xs font-black tabular-nums ${rank <= 3 ? "text-base leading-none" : "text-purple-200"}">${rankLabel}</span>
             <span class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#2d0854]">${getAvatarSvg(displayAvatarId)}</span>
@@ -1158,6 +1158,47 @@ const DailyLeaderboardUI = (() => {
     }
   }
 
+  const inFlightByDate = new Map();
+
+  function fetchAndCache(dateKey, { submitFirst = false, forceRefresh = false } = {}) {
+    const dk = dateKey || getDateKeyForTab("today");
+    if (!forceRefresh) {
+      const cached = cache.get(dk);
+      if (cached && (Date.now() - cached.ts) < 30000 && cached.res && cached.res.ok) {
+        return Promise.resolve(cached.res);
+      }
+      if (inFlightByDate.has(dk)) {
+        return inFlightByDate.get(dk);
+      }
+    }
+    const promise = (async () => {
+      try {
+        if (submitFirst) {
+          await ensureTodaySubmitted(dk);
+        }
+        const res = await window.LiveParty.fetchDailyLeaderboard(dk, 100);
+        if (res && res.ok) {
+          cache.set(dk, { ts: Date.now(), res });
+          if (dk === getDateKeyForTab("today")) {
+            updateLobbyBadgeFromCache(dk);
+          }
+        }
+        return res;
+      } finally {
+        if (inFlightByDate.get(dk) === promise) {
+          inFlightByDate.delete(dk);
+        }
+      }
+    })();
+    inFlightByDate.set(dk, promise);
+    return promise;
+  }
+
+  function prefetchToday() {
+    if (!window.LiveParty || typeof window.LiveParty.fetchDailyLeaderboard !== "function") return;
+    fetchAndCache(getDateKeyForTab("today"), { submitFirst: true, forceRefresh: false }).catch(() => {});
+  }
+
   async function syncAndLoadForScoreboard(dateKey) {
     const dk = dateKey || getDateKeyForTab("today");
     const listEl = document.getElementById("dailyScoreboardRankList");
@@ -1176,11 +1217,8 @@ const DailyLeaderboardUI = (() => {
       return;
     }
 
-    await ensureTodaySubmitted(dk);
-    const res = await window.LiveParty.fetchDailyLeaderboard(dk, 100);
+    const res = await fetchAndCache(dk, { submitFirst: true, forceRefresh: true });
     if (res && res.ok) {
-      cache.set(dk, { ts: Date.now(), res });
-      updateLobbyBadgeFromCache(dk);
       if (pillEl) {
         pillEl.textContent = res.myRank > 0 ? `You: #${res.myRank} / ${res.total}` : `${res.total} players`;
       }
@@ -1188,6 +1226,13 @@ const DailyLeaderboardUI = (() => {
         listEl.innerHTML = res.entries.length
           ? renderRowsHtml(res.entries, res.myUid)
           : '<div class="py-4 text-center text-xs font-bold text-purple-200/80">No scores posted yet today!</div>';
+        const myRow = listEl.querySelector('[data-daily-me="1"]');
+        if (myRow) {
+          myRow.classList.add("rank-slot-pop");
+          requestAnimationFrame(() => {
+            try { myRow.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (_) {}
+          });
+        }
       }
       if (res.myRank > 0) {
         const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
@@ -1243,19 +1288,12 @@ const DailyLeaderboardUI = (() => {
       return;
     }
 
-    if (activeTab === "today") {
-      await ensureTodaySubmitted(dk);
-    }
-    const res = await window.LiveParty.fetchDailyLeaderboard(dk, 100);
+    const res = await fetchAndCache(dk, { submitFirst: activeTab === "today", forceRefresh });
     if (lastFetchKey !== dk) return;
     if (res && res.ok) {
-      cache.set(dk, { ts: Date.now(), res });
-      if (activeTab === "today") {
-        updateLobbyBadgeFromCache(dk);
-        if (res.myRank > 0) {
-          const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
-          appendUnlockedBanner(newly);
-        }
+      if (activeTab === "today" && res.myRank > 0) {
+        const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
+        appendUnlockedBanner(newly);
       }
       if (summaryEl) {
         summaryEl.textContent = res.myRank > 0
@@ -1333,6 +1371,7 @@ const DailyLeaderboardUI = (() => {
     resolveWithProfiles,
     invalidateCache,
     renderRowsHtml,
+    prefetchToday,
     syncAndLoadForScoreboard,
     openModal,
     closeModal,

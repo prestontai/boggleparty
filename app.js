@@ -101,10 +101,82 @@
     };
 
 
+    // Deferred Page 2/3 scoreboard rendering (keeps t=0 transition instant on mobile)
+    let secondaryScoreboardTask = null;
+    let secondaryScoreboardRaf = 0;
+    let secondaryScoreboardTimer = 0;
+    function cancelSecondaryScoreboardRender() {
+      if (secondaryScoreboardRaf) { cancelAnimationFrame(secondaryScoreboardRaf); secondaryScoreboardRaf = 0; }
+      if (secondaryScoreboardTimer) { clearTimeout(secondaryScoreboardTimer); secondaryScoreboardTimer = 0; }
+      secondaryScoreboardTask = null;
+    }
+    function flushSecondaryScoreboardRender() {
+      if (secondaryScoreboardRaf) { cancelAnimationFrame(secondaryScoreboardRaf); secondaryScoreboardRaf = 0; }
+      if (secondaryScoreboardTimer) { clearTimeout(secondaryScoreboardTimer); secondaryScoreboardTimer = 0; }
+      if (typeof secondaryScoreboardTask === "function") {
+        const fn = secondaryScoreboardTask;
+        secondaryScoreboardTask = null;
+        fn();
+      }
+    }
+
+    // Choreographed GPU score count-up (tap-to-skip)
+    let scoreRevealRaf = 0;
+    let scoreRevealTargetEl = null;
+    let scoreRevealFinalVal = 0;
+    let lastLiveRevealedTotal = 0;
+    let liveRoundEndedAt = 0;
+    function cancelScoreReveal(snapFinal = false) {
+      if (scoreRevealRaf) {
+        cancelAnimationFrame(scoreRevealRaf);
+        scoreRevealRaf = 0;
+      }
+      if (snapFinal && scoreRevealTargetEl) {
+        scoreRevealTargetEl.textContent = String(scoreRevealFinalVal);
+      }
+      scoreRevealTargetEl = null;
+    }
+    function animateScoreCount(el, fromVal, toVal, durationMs = 850) {
+      cancelScoreReveal(false);
+      const target = Number(toVal) || 0;
+      const startVal = Number(fromVal) || 0;
+      if (!el) return;
+      const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (target <= startVal || reduceMotion || durationMs <= 0) {
+        el.textContent = String(target);
+        return;
+      }
+      scoreRevealTargetEl = el;
+      scoreRevealFinalVal = target;
+      const startedAt = performance.now();
+      let lastTickAt = 0;
+      let ticksPlayed = 0;
+      const step = (now) => {
+        const t = Math.min(1, Math.max(0, (now - startedAt) / durationMs));
+        const eased = 1 - Math.pow(1 - t, 3);
+        const cur = Math.round(startVal + (target - startVal) * eased);
+        el.textContent = String(cur);
+        if (t < 1 && ticksPlayed < 6 && (now - lastTickAt) >= 130) {
+          lastTickAt = now;
+          ticksPlayed++;
+          if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(Math.min(6, ticksPlayed));
+        }
+        if (t < 1) {
+          scoreRevealRaf = requestAnimationFrame(step);
+        } else {
+          scoreRevealRaf = 0;
+          el.textContent = String(target);
+          scoreRevealTargetEl = null;
+        }
+      };
+      scoreRevealRaf = requestAnimationFrame(step);
+    }
+
     // 3-Page Swipeable Results Pager (0: Results, 1: Almost Words, 2: Missed Words)
     let resultsPageIdx = 0;
     function setResultsPage(idx, playTick = true) {
       resultsPageIdx = Math.max(0, Math.min(2, Number(idx) || 0));
+      if (resultsPageIdx > 0) flushSecondaryScoreboardRender();
       const track = document.getElementById("resultsPagerTrack");
       const tabSum = document.getElementById("resultsTabSummary");
       const tabAlm = document.getElementById("resultsTabAlmost");
@@ -123,6 +195,11 @@
       if (tabSum) tabSum.addEventListener("click", () => setResultsPage(0, true));
       if (tabAlm) tabAlm.addEventListener("click", () => setResultsPage(1, true));
       if (tabMis) tabMis.addEventListener("click", () => setResultsPage(2, true));
+      if (els.podiumGrid) {
+        els.podiumGrid.addEventListener("click", () => {
+          if (scoreRevealRaf) cancelScoreReveal(true);
+        }, true);
+      }
       if (!vp) return;
       let startX = 0, startY = 0, tracking = false;
       vp.addEventListener("touchstart", (e) => {
@@ -144,7 +221,11 @@
     })();
 
     function showScreen(name) {
-      if (name !== "scoreboard") stopCelebration();
+      if (name !== "scoreboard") {
+        stopCelebration();
+        cancelSecondaryScoreboardRender();
+        cancelScoreReveal(false);
+      }
       if (name !== "game" && typeof WakeLockManager !== "undefined") WakeLockManager.release();
       if (typeof invalidateBoardGeometry === "function") invalidateBoardGeometry();
       State.screen = name;
@@ -607,6 +688,8 @@
 
     function startRound(reuseBoard = false, liveOpts = null) {
       clearTimers();
+      cancelSecondaryScoreboardRender();
+      cancelScoreReveal(false);
       if (newHighTimer) { clearTimeout(newHighTimer); newHighTimer = null; }
       if (boostTimer) { clearTimeout(boostTimer); boostTimer = null; }
       State.isPaused = false;
@@ -714,6 +797,7 @@
       els.boardWrap.classList.remove("board-rattle");
       void els.boardWrap.offsetWidth;
       els.boardWrap.classList.add("board-rattle");
+      boardAnimUntil = Date.now() + 460;
 
       AudioEngine.unlock();
       VoiceoverEngine.unlock();
@@ -825,6 +909,8 @@
 
     function endRound(skipRemoteFinish = false) {
       clearTimers();
+      liveRoundEndedAt = Date.now();
+      lastLiveRevealedTotal = 0;
       State.inCountdown = false;
       const cdOv = document.getElementById("roundCountdownOverlay");
       if (cdOv) cdOv.classList.add("hidden");
@@ -1142,6 +1228,7 @@
         els.boardWrap.classList.remove("board-shake");
         void els.boardWrap.offsetWidth;
         els.boardWrap.classList.add("board-shake");
+        boardAnimUntil = Date.now() + 360;
         setFeedback(`"${word.toUpperCase()}" not in word bank`, "bad");
         return;
       }
@@ -1150,7 +1237,7 @@
       const pts = basePoints(word);
       State.foundSet.add(word);
       State.foundWords.unshift({ word, pts });
-      if (State.isLiveRound && typeof LiveRoomController !== "undefined") {
+      if (State.isLiveRound && State.timeLeft > 5 && typeof LiveRoomController !== "undefined") {
         const liveTotal = State.foundWords.reduce((s, item) => s + item.pts, 0);
         LiveRoomController.onValidWord(State.liveRoundNum, liveTotal, State.foundWords.length);
       }
@@ -1193,6 +1280,7 @@
     }
 
     // Pointer Swipe & Tap Handling
+    let boardAnimUntil = 0;
     let cachedBoardGeometry = null;
     let swipeGeometry = null;
     let swipePointerRel = null;
@@ -1201,8 +1289,12 @@
     }
     window.addEventListener("resize", invalidateBoardGeometry, { passive: true });
     window.addEventListener("orientationchange", invalidateBoardGeometry, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", invalidateBoardGeometry, { passive: true });
+    }
     function captureSwipeGeometry() {
-      if (cachedBoardGeometry && cachedBoardGeometry.tiles.length === State.tileEls.length) {
+      const animating = Date.now() < boardAnimUntil;
+      if (!animating && cachedBoardGeometry && cachedBoardGeometry.tiles.length === State.tileEls.length) {
         swipeGeometry = cachedBoardGeometry;
         return;
       }
@@ -1218,8 +1310,9 @@
           relY: (r.top - wrapRect.top + r.height / 2).toFixed(1)
         };
       });
-      cachedBoardGeometry = { wrapRect, tiles };
-      swipeGeometry = cachedBoardGeometry;
+      const geom = { wrapRect, tiles };
+      if (!animating) cachedBoardGeometry = geom;
+      swipeGeometry = geom;
     }
 
     function tileFromPoint(clientX, clientY, requireInnerHit = false, prevIdx = -1) {
@@ -1819,7 +1912,9 @@
         if (waiting) {
           waitBanner.textContent = !dictReady
             ? "Loading dictionary…"
-            : "Syncing final words with room…";
+            : (Date.now() - liveRoundEndedAt < 1400
+                ? "Tallying final scores…"
+                : "Syncing final words with room…");
           waitBanner.classList.remove("hidden");
         } else if (isLiveRound && !dictReady) {
           waitBanner.textContent = "Dictionary still loading — peer words unavailable.";
@@ -1878,8 +1973,10 @@
           ? LiveRoomController.renderStarBadgeHtml(LiveRoomController.getStars(p.id))
           : "";
         const pendingTag = p.isPending ? ' <span class="text-amber-300 text-[10px]">(syncing…)</span>' : "";
+        const slotCls = !isLiveRefresh ? "podium-slot-in" : "";
+        const slotStyle = !isLiveRefresh ? `style="animation-delay:${idx * 60}ms"` : "";
         return `
-        <div class="podium-card shrink-0 rounded-2xl ${cardStyle} overflow-hidden">
+        <div ${p.isYou ? 'data-podium-card-you="1" ' : ""}class="podium-card ${slotCls} shrink-0 rounded-2xl ${cardStyle} overflow-hidden" ${slotStyle}>
           <button type="button" data-podium-toggle="${idx}" aria-expanded="false" class="w-full p-2.5 sm:p-3 text-left hover:brightness-105 active:brightness-95 transition">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
@@ -1895,7 +1992,7 @@
                 </div>
               </div>
               <div class="text-right shrink-0">
-                <div class="text-2xl font-black leading-none ${p.isYou ? "text-[#ffe600]" : (idx === 0 ? "text-amber-200" : "text-white")}">${p.total}</div>
+                <div data-podium-score="${p.isYou ? "you" : idx}" class="text-2xl font-black leading-none tabular-nums ${p.isYou ? "text-[#ffe600]" : (idx === 0 ? "text-amber-200" : "text-white")}">${p.total}</div>
                 <div class="text-[10px] uppercase tracking-wider text-slate-300">pts</div>
               </div>
             </div>
@@ -1918,6 +2015,24 @@
         </div>
       `;
       }).join("");
+
+      const youScoreEl = els.podiumGrid.querySelector('[data-podium-score="you"]');
+      const youCardEl = els.podiumGrid.querySelector('[data-podium-card-you="1"]');
+      if (!isLiveRefresh && youPlayer) {
+        lastLiveRevealedTotal = Number(youPlayer.total) || 0;
+        if (youScoreEl && lastLiveRevealedTotal > 0) {
+          youScoreEl.textContent = "0";
+          animateScoreCount(youScoreEl, 0, lastLiveRevealedTotal, 850);
+        }
+      } else if (isLiveRefresh && youPlayer) {
+        const nextTotal = Number(youPlayer.total) || 0;
+        if (nextTotal > lastLiveRevealedTotal && youScoreEl) {
+          youScoreEl.textContent = String(lastLiveRevealedTotal);
+          animateScoreCount(youScoreEl, lastLiveRevealedTotal, nextTotal, 550);
+          if (youCardEl) youCardEl.classList.add("rank-slot-pop");
+        }
+        lastLiveRevealedTotal = nextTotal;
+      }
 
       els.podiumGrid.querySelectorAll("[data-podium-toggle]").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -2074,91 +2189,98 @@
 
       if (isLiveRefresh) return;
 
-      // Missed Words + "Almost Had It" (5+ letter extensions of words you found)
-      const foundList = Array.from(State.foundSet).filter(w => w.length >= 3).sort((a, b) => b.length - a.length);
-      const missed = [];
-      for (const [w, path] of State.solvedWords.entries()) {
-        if (!State.foundSet.has(w)) {
-          let nearMissFrom = null;
-          if (w.length >= 5 && foundList.length) {
-            for (const f of foundList) {
-              if (f.length < w.length && (w.startsWith(f) || w.endsWith(f))) {
-                nearMissFrom = f;
-                break;
+      cancelSecondaryScoreboardRender();
+      secondaryScoreboardTask = () => {
+        // Missed Words + "Almost Had It" (5+ letter extensions of words you found)
+        const foundList = Array.from(State.foundSet).filter(w => w.length >= 3).sort((a, b) => b.length - a.length);
+        const missed = [];
+        for (const [w, path] of State.solvedWords.entries()) {
+          if (!State.foundSet.has(w)) {
+            let nearMissFrom = null;
+            if (w.length >= 5 && foundList.length) {
+              for (const f of foundList) {
+                if (f.length < w.length && (w.startsWith(f) || w.endsWith(f))) {
+                  nearMissFrom = f;
+                  break;
+                }
               }
             }
+            missed.push({ word: w, pts: basePoints(w), path, nearMissFrom });
           }
-          missed.push({ word: w, pts: basePoints(w), path, nearMissFrom });
         }
-      }
-      missed.sort((a, b) => b.word.length - a.word.length || a.word.localeCompare(b.word));
-      const mBadge = document.getElementById("resultsMissedCountBadge");
-      if (mBadge) mBadge.textContent = `(${missed.length})`;
-      const almostWords = missed.filter(m => m.nearMissFrom).slice(0, 60);
-      const aBadge = document.getElementById("resultsAlmostCountBadge");
-      if (aBadge) aBadge.textContent = `(${almostWords.length})`;
-      const topMissed = missed.slice(0, 120);
+        missed.sort((a, b) => b.word.length - a.word.length || a.word.localeCompare(b.word));
+        const mBadge = document.getElementById("resultsMissedCountBadge");
+        if (mBadge) mBadge.textContent = `(${missed.length})`;
+        const almostWords = missed.filter(m => m.nearMissFrom).slice(0, 60);
+        const aBadge = document.getElementById("resultsAlmostCountBadge");
+        if (aBadge) aBadge.textContent = `(${almostWords.length})`;
+        const topMissed = missed.slice(0, 120);
 
-      // Middle Page: Dedicated Almost Words (extensions of words you found)
-      if (els.almostWordsList) {
-        if (!almostWords.length) {
-          els.almostWordsList.innerHTML = `<p class="text-xs text-slate-300/85">No near-miss word extensions this round — swipe → to see all Missed Words.</p>`;
+        // Middle Page: Dedicated Almost Words (extensions of words you found)
+        if (els.almostWordsList) {
+          if (!almostWords.length) {
+            els.almostWordsList.innerHTML = `<p class="text-xs text-slate-300/85">No near-miss word extensions this round — swipe → to see all Missed Words.</p>`;
+          } else {
+            els.almostWordsList.innerHTML = almostWords.map((m, i) => `
+              <button data-almost-idx="${i}" class="almost-word-btn rounded-lg border border-amber-300/45 bg-[#2a1948] px-2.5 py-1 text-xs font-bold text-amber-100 hover:border-amber-200 hover:bg-amber-400/20 transition">
+                <span class="uppercase">${m.word}</span>
+                <span class="ml-1 text-[10px] text-amber-300/80">← ${m.nearMissFrom.toUpperCase()}</span>
+                <span class="ml-1 text-[10px] font-black text-emerald-300">+${m.pts}</span>
+              </button>
+            `).join("");
+          }
+        }
+
+        // Last Page: All Missed Words
+        if (!topMissed.length) {
+          els.missedWordsList.innerHTML = `<p class="text-xs text-emerald-300">Incredible — zero missed words!</p>`;
         } else {
-          els.almostWordsList.innerHTML = almostWords.map((m, i) => `
-            <button data-almost-idx="${i}" class="almost-word-btn rounded-lg border border-amber-300/45 bg-[#2a1948] px-2.5 py-1 text-xs font-bold text-amber-100 hover:border-amber-200 hover:bg-amber-400/20 transition">
-              <span class="uppercase">${m.word}</span>
-              <span class="ml-1 text-[10px] text-amber-300/80">← ${m.nearMissFrom.toUpperCase()}</span>
-              <span class="ml-1 text-[10px] font-black text-emerald-300">+${m.pts}</span>
+          els.missedWordsList.innerHTML = topMissed.map((m, i) => `
+            <button data-miss-idx="${i}" class="missed-word-btn rounded-lg border ${m.nearMissFrom ? "border-amber-300/40 bg-[#261b42]" : "border-white/10 bg-[#1e2436]"} px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/15 transition">
+              ${m.nearMissFrom ? `<span class="mr-0.5 text-[10px]">🎯</span>` : ""}<span class="uppercase">${m.word}</span>
+              <span class="ml-1 text-[10px] text-amber-300">+${m.pts}</span>
             </button>
           `).join("");
         }
-      }
 
-      // Last Page: All Missed Words
-      if (!topMissed.length) {
-        els.missedWordsList.innerHTML = `<p class="text-xs text-emerald-300">Incredible — zero missed words!</p>`;
-      } else {
-        els.missedWordsList.innerHTML = topMissed.map((m, i) => `
-          <button data-miss-idx="${i}" class="missed-word-btn rounded-lg border ${m.nearMissFrom ? "border-amber-300/40 bg-[#261b42]" : "border-white/10 bg-[#1e2436]"} px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/15 transition">
-            ${m.nearMissFrom ? `<span class="mr-0.5 text-[10px]">🎯</span>` : ""}<span class="uppercase">${m.word}</span>
-            <span class="ml-1 text-[10px] text-amber-300">+${m.pts}</span>
-          </button>
-        `).join("");
-      }
+        // 10% chance silly fake ad on results screen
+        if (typeof FakeAds !== "undefined" && FakeAds.maybeRender) {
+          FakeAds.maybeRender();
+        }
 
-      // 10% chance silly fake ad on results screen
-      if (typeof FakeAds !== "undefined" && FakeAds.maybeRender) {
-        FakeAds.maybeRender();
-      }
+        // Render Mini Boards (Almost page + Missed page)
+        if (els.almostMiniBoardTitle) els.almostMiniBoardTitle.textContent = "Tap a word to trace path";
+        if (els.almostMiniBoardGrid) renderMiniBoard([], els.almostMiniBoardGrid);
+        if (els.almostWordsList) {
+          els.almostWordsList.querySelectorAll(".almost-word-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+              const item = almostWords[Number(btn.dataset.almostIdx)];
+              if (!item) return;
+              if (els.almostMiniBoardTitle) {
+                els.almostMiniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts · from ${item.nearMissFrom.toUpperCase()})`;
+              }
+              renderMiniBoard(item.path, els.almostMiniBoardGrid);
+              AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
+            });
+          });
+        }
 
-      // Render Mini Boards (Almost page + Missed page)
-      if (els.almostMiniBoardTitle) els.almostMiniBoardTitle.textContent = "Tap a word to trace path";
-      if (els.almostMiniBoardGrid) renderMiniBoard([], els.almostMiniBoardGrid);
-      if (els.almostWordsList) {
-        els.almostWordsList.querySelectorAll(".almost-word-btn").forEach(btn => {
+        if (els.miniBoardTitle) els.miniBoardTitle.textContent = "Tap a word to trace path";
+        renderMiniBoard([], els.miniBoardGrid);
+        els.missedWordsList.querySelectorAll(".missed-word-btn").forEach(btn => {
           btn.addEventListener("click", () => {
-            const item = almostWords[Number(btn.dataset.almostIdx)];
+            const item = topMissed[Number(btn.dataset.missIdx)];
             if (!item) return;
-            if (els.almostMiniBoardTitle) {
-              els.almostMiniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts · from ${item.nearMissFrom.toUpperCase()})`;
-            }
-            renderMiniBoard(item.path, els.almostMiniBoardGrid);
+            const fromNote = item.nearMissFrom ? ` · from ${item.nearMissFrom.toUpperCase()}` : "";
+            els.miniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts${fromNote})`;
+            renderMiniBoard(item.path, els.miniBoardGrid);
             AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
           });
         });
-      }
-
-      if (els.miniBoardTitle) els.miniBoardTitle.textContent = "Tap a word to trace path";
-      renderMiniBoard([], els.miniBoardGrid);
-      els.missedWordsList.querySelectorAll(".missed-word-btn").forEach(btn => {
-        btn.addEventListener("click", () => {
-          const item = topMissed[Number(btn.dataset.missIdx)];
-          if (!item) return;
-          const fromNote = item.nearMissFrom ? ` · from ${item.nearMissFrom.toUpperCase()}` : "";
-          els.miniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts${fromNote})`;
-          renderMiniBoard(item.path, els.miniBoardGrid);
-          AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
-        });
+      };
+      secondaryScoreboardRaf = requestAnimationFrame(() => {
+        secondaryScoreboardRaf = 0;
+        secondaryScoreboardTimer = setTimeout(flushSecondaryScoreboardRender, 0);
       });
     }
 
@@ -2249,7 +2371,12 @@
         startBtn.textContent = "START ROUND";
         startBtn.disabled = false;
       }
-      if (isDaily) DailyStore.renderLobbyBadge();
+      if (isDaily) {
+        DailyStore.renderLobbyBadge();
+        if (typeof DailyLeaderboardUI !== "undefined" && typeof DailyLeaderboardUI.prefetchToday === "function") {
+          DailyLeaderboardUI.prefetchToday();
+        }
+      }
       if (typeof LiveRoomController !== "undefined") LiveRoomController.renderUI();
     }
 
@@ -2711,6 +2838,7 @@
     }
 
     const MODULAR_ASSETS = [
+      "./tailwind.css",
       "./styles.css",
       "./data.js",
       "./audio.js",
@@ -2764,7 +2892,7 @@
           } catch (_) {}
         }));
 
-        // Update existing Poggle caches in-place (keeps Tailwind CDN & all localStorage scores intact)
+        // Update existing Poggle caches in-place (keeps all localStorage scores intact)
         if ("caches" in window) {
           const keys = await caches.keys();
           const poggleKeys = keys.filter(k => k.startsWith("poggle-party-pwa"));
@@ -2805,10 +2933,20 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v72";
+    const APP_VERSION = "v74";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v74",
+        date: "Dec 23, 2026",
+        title: "Instant Mobile Load, Score Reveal & Live Room Fixes",
+        items: [
+          "Precompiled static Tailwind CSS + cache-first offline assets for dramatically faster mobile loading",
+          "Daily Top 100 prefetch, 5s Live Play score sync (quiet final 5s), and animated score count-up & rank slot-in",
+          "Fixed transparent countdown overlay and stale cached room snapshots detaching guests on Open Rooms join"
+        ]
+      },
       {
         version: "v72",
         date: "Dec 23, 2026",

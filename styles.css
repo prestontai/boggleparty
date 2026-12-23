@@ -848,3 +848,26 @@
     .feedback-good { color: #34d399; }
     .feedback-warn { color: #fcd34d; }
     .feedback-bad { color: #fb7185; }
+
+    /* Choreographed GPU-only score reveal & rank slot-in animations */
+    @keyframes podiumSlotIn {
+      from { opacity: 0; transform: translateY(14px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .podium-slot-in {
+      animation: podiumSlotIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    @keyframes rankSlotPop {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.035); }
+      100% { transform: scale(1); }
+    }
+    .rank-slot-pop {
+      animation: rankSlotPop 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .podium-slot-in,
+      .rank-slot-pop {
+        animation: none;
+      }
+    }

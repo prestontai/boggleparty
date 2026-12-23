@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="./tailwind.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800;900&family=Inter:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -32,7 +32,6 @@
     })();
   </script>
   <div id="seasonalDecor" class="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true"></div>
-  <span class="hidden selected selected-last valid-expand valid-flash dup-expand dup-flash invalid-expand invalid-flash board-shake timer-urgent hud-timer-warn hud-timer-urgent feedback-good feedback-warn feedback-bad tile-swap-warn" aria-hidden="true"></span>
   <div id="seasonalGarland" class="pointer-events-none fixed top-0 left-0 right-0 z-40 overflow-hidden" aria-hidden="true"></div>
   <canvas id="celebrationCanvas" class="pointer-events-none fixed inset-0 z-50 hidden"></canvas>
   <!-- Top Header -->
@@ -334,13 +333,13 @@
             <svg id="chainSvg" class="pointer-events-none absolute inset-0 z-10 h-full w-full"></svg>
             <div id="boardGrid" class="relative grid gap-1 sm:gap-1.5 transition-all duration-150"></div>
             <!-- Anti-Cheat Pause Overlay -->
-            <div id="pauseOverlay" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 rounded-2xl bg-[#260347]/95 p-6 text-center">
+            <div id="pauseOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 rounded-2xl bg-[#260347] p-6 text-center">
               <div class="font-display text-3xl font-black text-[#ffe600]">PAUSED</div>
               <p class="text-xs text-purple-200">Board hidden while clock is paused.</p>
               <button id="btnResumeOverlay" class="bp-cta font-display rounded-2xl px-7 py-3 text-base font-bold">▶ RESUME</button>
             </div>
             <!-- Synchronized Live Round Countdown Overlay -->
-            <div id="roundCountdownOverlay" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-2xl bg-[#260347]/96 p-6 text-center">
+            <div id="roundCountdownOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl bg-[#260347] p-6 text-center">
               <div id="countdownRoomLabel" class="text-xs font-extrabold uppercase tracking-widest text-[#32f58c]">Room ------ · Board #1</div>
               <div id="countdownNumber" class="font-display text-7xl font-black text-[#ffe600] drop-shadow-lg tabular-nums">3</div>
               <p class="text-xs font-bold text-purple-200">Get ready — everyone starts together!</p>
@@ -568,7 +567,7 @@
     </section>
 
     <!-- ================= MODAL: HELP & SCORING ================= -->
-    <div id="helpModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-3">
+    <div id="helpModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-4 sm:p-5 space-y-3.5">
         <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
           <h2 class="font-display text-lg font-black text-[#ffe600]">❓ Rules, Scoring &amp; Controls</h2>
@@ -605,7 +604,7 @@
     </div>
 
     <!-- ================= MODAL: BRITISH VOICE STUDIO ================= -->
-    <div id="voiceStudioDrawer" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-3">
+    <div id="voiceStudioDrawer" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-4 sm:p-5 space-y-3">
         <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
           <div>
@@ -654,7 +653,7 @@
     </div>
 
     <!-- ================= MODAL: IN-GAME QUICK MENU ================= -->
-    <div id="gameMenuModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-3">
+    <div id="gameMenuModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-xs max-h-[90vh] overflow-y-auto rounded-3xl p-4 space-y-2.5">
         <div class="flex items-center justify-between border-b border-white/10 pb-2">
           <h2 class="font-display text-lg font-black text-[#ffe600]">Poggle Menu</h2>
@@ -691,7 +690,7 @@
     </div>
 
     <!-- ================= MODAL: CUTE CARTOON AVATAR PICKER ================= -->
-    <div id="avatarPickerModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/78 p-3">
+    <div id="avatarPickerModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-4 space-y-3">
         <div class="flex items-center justify-between border-b border-white/10 pb-2">
           <div>
@@ -717,7 +716,7 @@
     </div>
 
     <!-- ================= MODAL: SETTINGS ================= -->
-    <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-3">
+    <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-4 space-y-4">
         <div class="flex items-center justify-between border-b border-white/10 pb-2">
           <h2 class="font-display text-lg font-black text-[#ffe600]">⚙️ Settings</h2>
@@ -768,7 +767,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v72</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v74</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>
@@ -786,7 +785,7 @@
     </div>
 
     <!-- ================= MODAL: LIVE PARTY ROOMS (ONLINE QR & LINK) ================= -->
-    <div id="partyRoomModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-3">
+    <div id="partyRoomModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-4 space-y-3">
         <div class="flex items-center justify-between border-b border-white/10 pb-2">
           <div>
@@ -883,7 +882,7 @@
     </div>
 
     <!-- ================= MODAL: DAILY TOP 100 LEADERBOARD ================= -->
-    <div id="dailyLeaderboardModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-3">
+    <div id="dailyLeaderboardModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card flex w-full max-w-lg max-h-[88vh] flex-col rounded-3xl p-4 sm:p-5 gap-3 overflow-hidden">
         <div class="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 pb-2.5">
           <div>

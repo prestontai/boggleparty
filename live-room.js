@@ -245,22 +245,29 @@ const LiveRoomController = (() => {
     }).join("");
   }
 
+  const OPEN_ROOMS_CACHE_TTL_MS = 60 * 1000;
+  let openRoomsCache = null; // { ts, rooms }
+
   async function loadOpenRooms() {
     if (isInRoom()) return;
     const seq = ++openRoomsFetchSeq;
     const listEl = document.getElementById("openRoomsList");
-    if (listEl) {
+    const hasFreshCache = !!(openRoomsCache && (Date.now() - openRoomsCache.ts) < OPEN_ROOMS_CACHE_TTL_MS);
+    if (hasFreshCache) {
+      renderOpenRooms(openRoomsCache.rooms);
+    } else if (listEl) {
       listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">Checking open rooms…</div>`;
     }
     if (!window.LiveParty || typeof window.LiveParty.fetchOpenRooms !== "function") {
-      renderOpenRooms([], "Open rooms available when online.");
+      if (!hasFreshCache) renderOpenRooms([], "Open rooms available when online.");
       return;
     }
     const res = await window.LiveParty.fetchOpenRooms(30);
     if (seq !== openRoomsFetchSeq) return;
     if (res && res.ok) {
-      renderOpenRooms(res.rooms || []);
-    } else {
+      openRoomsCache = { ts: Date.now(), rooms: res.rooms || [] };
+      renderOpenRooms(openRoomsCache.rooms);
+    } else if (!hasFreshCache) {
       renderOpenRooms([], (res && res.message) || "Could not load open rooms right now.");
     }
   }
