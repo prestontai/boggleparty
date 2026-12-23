@@ -635,7 +635,7 @@ const AchievementsStore = (() => {
     { id: "butterfingers",  cat: "silly", icon: "🙈", title: "Butterfingers",        desc: "Submit 8+ invalid words in a single round",         target: 8,  metric: p => p.maxInvalidsInRound },
     { id: "broken_record",  cat: "silly", icon: "🦜", title: "Broken Record",        desc: "Try submitting an already-found word 3+ times",     target: 3,  metric: p => p.maxDupesInRound },
     { id: "qu_word",        cat: "silly", icon: "🧀", title: "Qu-te Little Word",    desc: "Find any valid word containing QU",                 target: 1,  metric: p => p.foundQuWords },
-    { id: "rare_letter",    cat: "silly", icon: "🔤", title: "Scrabble Flex",        desc: "Find a word containing X, Z, or J",                 target: 1,  metric: p => p.foundRareLetterWords },
+    { id: "rare_letter",    cat: "silly", icon: "🔤", title: "Rare-Letter Flex",     desc: "Find a word containing X, Z, or J",                 target: 1,  metric: p => p.foundRareLetterWords },
     { id: "minimalist",     cat: "silly", icon: "🐌", title: "Minimalist",           desc: "Finish a round with 1 to 3 words (hey, it counts)", target: 1,  metric: p => p.minimalistRounds },
     { id: "zero_zen",       cat: "silly", icon: "🧘", title: "Zero-Point Zen",       desc: "Finish a round with 0 words (just vibing)",         target: 1,  metric: p => p.zeroWordRounds },
     { id: "survivor_6x6",   cat: "silly", icon: "⏱️", title: "Max Survivor",         desc: "Expand all the way to 6×6 in Survival Mode",        target: 1,  metric: p => p.survivalMaxGrid ? 1 : 0 },

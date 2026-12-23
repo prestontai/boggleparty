@@ -760,7 +760,7 @@ def run_e2e_checks(base_url: str) -> None:
             )
             parse_ok = page.evaluate(
                 """() => {
-                  return window.LiveParty.parseRoomInput("https://prestontai.github.io/boggleparty/?room=K7M4XP") === "K7M4XP"
+                  return window.LiveParty.parseRoomInput("https://prestontai.github.io/poggleparty/?room=K7M4XP") === "K7M4XP"
                     && window.LiveParty.parseRoomInput("k7m4xp") === "K7M4XP"
                     && window.LiveParty.parseRoomInput("bad") === null;
                 }"""

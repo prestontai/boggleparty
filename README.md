@@ -41,7 +41,7 @@ Zero-build static PWA (no bundler or `npm` install needed; Tailwind CSS via CDN)
 | [data.js](data.js) | Compressed 84K word bank and common-word frequency list |
 | [audio.js](audio.js) | Web Audio SFX synthesizer and 12 embedded base64 British voiceover clips |
 | [avatars.js](avatars.js) | 8 cartoon SVG avatars, nickname persistence, live profile sync, and promo cards |
-| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v69"`, cross-origin API bypass) |
+| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v70"`, cross-origin API bypass) |
 | [manifest.json](manifest.json) | PWA web app manifest |
 | [firestore.rules](firestore.rules) | Cloud Firestore security rules for `/rooms`, `/players`, sealed `/submissions`, `/profiles`, and `/dailyScores` |
 

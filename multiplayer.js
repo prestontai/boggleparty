@@ -41,7 +41,7 @@ const MAX_PLAYERS = 8;
 const MAX_BOTS = 3;
 const MAX_CLOCK_SYNC_RTT_MS = 8000;
 const MAX_CLOCK_OFFSET_MS = 24 * 60 * 60 * 1000;
-const FALLBACK_BASE_URL = "https://prestontai.github.io/boggleparty/";
+const FALLBACK_BASE_URL = "https://prestontai.github.io/poggleparty/";
 
 const state = {
   ready: false,

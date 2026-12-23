@@ -2663,10 +2663,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v69";
+    const APP_VERSION = "v70";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v70",
+        date: "Dec 23, 2026",
+        title: "Poggle Party URL & Polish",
+        items: [
+          "Moved to poggleparty URL and updated achievement copy"
+        ]
+      },
       {
         version: "v69",
         date: "Dec 23, 2026",
