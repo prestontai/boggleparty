@@ -1478,6 +1478,7 @@ window.LiveParty = {
   submitDailyScore,
   fetchDailyLeaderboard
 };
+try { window.dispatchEvent(new Event("poggle:liveparty-ready")); } catch (_) {}
 
 async function init() {
   try {

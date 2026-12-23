@@ -996,7 +996,7 @@ def run_e2e_checks(base_url: str) -> None:
                 assert_visible(page_b, "#partyPanelJoin")
                 prefilled = page_b.locator("#roomJoinInput").input_value()
                 assert prefilled == "K7M4XP", f"Expected #roomJoinInput prefilled with 'K7M4XP', got '{prefilled}'"
-                assert_visible(page_b, "#avatarPickerModal")
+                page_b.wait_for_selector("#avatarPickerModal", state="visible", timeout=5000)
                 assert_visible(page_b, "#avatarPromptBanner")
                 page_b.fill("#nicknameInput", "You")
                 page_b.click("#btnSaveNickname")

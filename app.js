@@ -146,6 +146,7 @@
     function showScreen(name) {
       if (name !== "scoreboard") stopCelebration();
       if (name !== "game" && typeof WakeLockManager !== "undefined") WakeLockManager.release();
+      if (typeof invalidateBoardGeometry === "function") invalidateBoardGeometry();
       State.screen = name;
       const inGame = name === "game";
       const locked = name === "lobby" || name === "game" || name === "scoreboard";
@@ -613,6 +614,9 @@
       State.isSwiping = false;
       State.activePointerId = null;
       State.roundRecorded = false;
+      lastHudSec = -1;
+      lastHudRatio = "";
+      lastHudTier = "";
       WakeLockManager.acquire();
       const ov = document.getElementById("pauseOverlay");
       const cdOv = document.getElementById("roundCountdownOverlay");
@@ -868,6 +872,13 @@
         const i = Number(el.dataset.idx);
         if (!Number.isNaN(i)) State.tileEls[i] = el;
       });
+      invalidateBoardGeometry();
+      prevSelectedIndices.clear();
+      prevLastIdx = -1;
+      prevLiveWord = "";
+      prevLivePts = "";
+      prevHasPath = null;
+      prevTapActionsHidden = null;
       updateSelectionVisuals();
     }
 
@@ -895,38 +906,102 @@
       HapticsEngine.trigger("select");
     }
 
+    let trailOuterPoly = null;
+    let trailInnerPoly = null;
+    let trailVisible = false;
+    let lastTrailPoints = "";
+    let trailRafId = 0;
+    const prevSelectedIndices = new Set();
+    let prevLastIdx = -1;
+    let prevLiveWord = "";
+    let prevLivePts = "";
+    let prevHasPath = null;
+    let prevTapActionsHidden = null;
+    let lastFeedbackTone = "neutral";
+    const FEEDBACK_TONE_CLASSES = ["feedback-neutral", "feedback-good", "feedback-warn", "feedback-bad"];
+
+    function ensureTrailPolylines() {
+      if (trailOuterPoly && trailInnerPoly && els.chainSvg.contains(trailOuterPoly)) return;
+      const ns = "http://www.w3.org/2000/svg";
+      trailOuterPoly = document.createElementNS(ns, "polyline");
+      trailOuterPoly.setAttribute("fill", "none");
+      trailOuterPoly.setAttribute("stroke", "rgba(56,189,248,0.88)");
+      trailOuterPoly.setAttribute("stroke-width", "9");
+      trailOuterPoly.setAttribute("stroke-linecap", "round");
+      trailOuterPoly.setAttribute("stroke-linejoin", "round");
+      trailOuterPoly.style.display = "none";
+
+      trailInnerPoly = document.createElementNS(ns, "polyline");
+      trailInnerPoly.setAttribute("fill", "none");
+      trailInnerPoly.setAttribute("stroke", "rgba(255,255,255,0.65)");
+      trailInnerPoly.setAttribute("stroke-width", "2.5");
+      trailInnerPoly.setAttribute("stroke-linecap", "round");
+      trailInnerPoly.setAttribute("stroke-linejoin", "round");
+      trailInnerPoly.style.display = "none";
+
+      els.chainSvg.appendChild(trailOuterPoly);
+      els.chainSvg.appendChild(trailInnerPoly);
+      trailVisible = false;
+      lastTrailPoints = "";
+    }
+
+    function cancelTrailRaf() {
+      if (trailRafId) {
+        cancelAnimationFrame(trailRafId);
+        trailRafId = 0;
+      }
+    }
+
+    function hideTrailPolylines() {
+      if (trailVisible && trailOuterPoly && trailInnerPoly) {
+        trailOuterPoly.style.display = "none";
+        trailInnerPoly.style.display = "none";
+        trailVisible = false;
+      }
+      lastTrailPoints = "";
+    }
+
     function renderSwipeSvgTrail() {
       const path = State.selectedPath;
       const showRubberBand = State.isSwiping && swipeGeometry && swipePointerRel && path.length >= 1;
       if (path.length < 2 && !showRubberBand) {
-        els.chainSvg.innerHTML = "";
+        hideTrailPolylines();
         return;
       }
       let pts;
       if (swipeGeometry) {
-        pts = path.map(idx => {
-          const g = swipeGeometry.tiles[idx];
-          return g ? `${g.relX},${g.relY}` : null;
-        }).filter(Boolean);
+        pts = [];
+        for (let i = 0; i < path.length; i++) {
+          const g = swipeGeometry.tiles[path[i]];
+          if (g) pts.push(`${g.relX},${g.relY}`);
+        }
       } else {
         const wrapRect = els.boardWrap.getBoundingClientRect();
-        pts = path.map(idx => {
-          const el = State.tileEls[idx];
-          if (!el) return null;
+        pts = [];
+        for (let i = 0; i < path.length; i++) {
+          const el = State.tileEls[path[i]];
+          if (!el) continue;
           const r = el.getBoundingClientRect();
-          return `${(r.left - wrapRect.left + r.width / 2).toFixed(1)},${(r.top - wrapRect.top + r.height / 2).toFixed(1)}`;
-        }).filter(Boolean);
+          pts.push(`${(r.left - wrapRect.left + r.width / 2).toFixed(1)},${(r.top - wrapRect.top + r.height / 2).toFixed(1)}`);
+        }
       }
-      const trailPts = showRubberBand ? [...pts, swipePointerRel] : pts;
-      if (trailPts.length < 2) {
-        els.chainSvg.innerHTML = "";
+      if (showRubberBand) pts.push(swipePointerRel);
+      if (pts.length < 2) {
+        hideTrailPolylines();
         return;
       }
-      const joined = trailPts.join(" ");
-      els.chainSvg.innerHTML = `
-        <polyline points="${joined}" fill="none" stroke="rgba(56,189,248,0.88)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
-        <polyline points="${joined}" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
-      `;
+      ensureTrailPolylines();
+      const joined = pts.join(" ");
+      if (joined !== lastTrailPoints) {
+        trailOuterPoly.setAttribute("points", joined);
+        trailInnerPoly.setAttribute("points", joined);
+        lastTrailPoints = joined;
+      }
+      if (!trailVisible) {
+        trailOuterPoly.style.display = "";
+        trailInnerPoly.style.display = "";
+        trailVisible = true;
+      }
     }
 
     function updateSelectionVisuals() {
@@ -934,35 +1009,70 @@
       const pathSet = path.length ? new Set(path) : null;
       const lastIdx = path.length ? path[path.length - 1] : -1;
 
-      for (let idx = 0; idx < State.tileEls.length; idx++) {
-        const tile = State.tileEls[idx];
-        if (!tile) continue;
-        tile.classList.toggle("selected", pathSet ? pathSet.has(idx) : false);
-        tile.classList.toggle("selected-last", idx === lastIdx);
+      // Remove .selected only from tiles that left the path
+      prevSelectedIndices.forEach(idx => {
+        if (!pathSet || !pathSet.has(idx)) {
+          const tile = State.tileEls[idx];
+          if (tile) tile.classList.remove("selected");
+          prevSelectedIndices.delete(idx);
+        }
+      });
+      // Add .selected only to newly entered tiles
+      if (pathSet) {
+        pathSet.forEach(idx => {
+          if (!prevSelectedIndices.has(idx)) {
+            const tile = State.tileEls[idx];
+            if (tile) tile.classList.add("selected");
+            prevSelectedIndices.add(idx);
+          }
+        });
+      }
+      // Swap .selected-last only when the last tile changed
+      if (lastIdx !== prevLastIdx) {
+        if (prevLastIdx !== -1) {
+          const oldLast = State.tileEls[prevLastIdx];
+          if (oldLast) oldLast.classList.remove("selected-last");
+        }
+        if (lastIdx !== -1) {
+          const newLast = State.tileEls[lastIdx];
+          if (newLast) newLast.classList.add("selected-last");
+        }
+        prevLastIdx = lastIdx;
       }
 
       renderSwipeSvgTrail();
 
-      // Update live word preview
-      const word = path.map(i => State.board[i]).join("");
-      els.liveWordText.textContent = word;
-      if (word.length >= State.activeMinLen) {
-        els.liveWordPts.textContent = `+${basePoints(word)}`;
-        els.liveWordPts.classList.remove("hidden");
-      } else {
-        els.liveWordPts.classList.add("hidden");
+      // Update live word preview only when text/visibility changed
+      const word = path.length ? path.map(i => State.board[i]).join("") : "";
+      if (word !== prevLiveWord) {
+        els.liveWordText.textContent = word;
+        prevLiveWord = word;
+      }
+      const nextPts = word.length >= State.activeMinLen ? `+${basePoints(word)}` : "";
+      if (nextPts !== prevLivePts) {
+        if (nextPts) {
+          els.liveWordPts.textContent = nextPts;
+          els.liveWordPts.classList.remove("hidden");
+        } else {
+          els.liveWordPts.classList.add("hidden");
+        }
+        prevLivePts = nextPts;
       }
 
-      if (path.length > 0) {
-        els.feedbackToast.classList.add("hidden");
-        els.tapActions.classList.toggle("hidden", State.isSwiping);
-      } else {
-        els.feedbackToast.classList.remove("hidden");
-        els.tapActions.classList.add("hidden");
+      const hasPath = path.length > 0;
+      if (hasPath !== prevHasPath) {
+        els.feedbackToast.classList.toggle("hidden", hasPath);
+        prevHasPath = hasPath;
+      }
+      const hideTapActions = !hasPath || State.isSwiping;
+      if (hideTapActions !== prevTapActionsHidden) {
+        els.tapActions.classList.toggle("hidden", hideTapActions);
+        prevTapActionsHidden = hideTapActions;
       }
     }
 
     function clearSelection() {
+      cancelTrailRaf();
       State.selectedPath = [];
       State.typedBuffer = "";
       updateSelectionVisuals();
@@ -970,24 +1080,32 @@
 
     function setFeedback(msg, tone = "neutral") {
       els.feedbackToast.textContent = msg;
-      els.feedbackToast.className = "truncate text-xs font-bold " + (
-        tone === "good" ? "text-emerald-400" :
-        tone === "warn" ? "text-amber-300" :
-        tone === "bad" ? "text-rose-400" : "text-slate-400"
-      );
+      const safeTone = (tone === "good" || tone === "warn" || tone === "bad") ? tone : "neutral";
+      if (safeTone !== lastFeedbackTone) {
+        els.feedbackToast.classList.remove(...FEEDBACK_TONE_CLASSES);
+        els.feedbackToast.classList.add(`feedback-${safeTone}`);
+        lastFeedbackTone = safeTone;
+      }
     }
 
     const ALL_FLASH_CLASSES = ["valid-expand", "valid-flash", "dup-expand", "dup-flash", "invalid-expand", "invalid-flash"];
     function flashTiles(indices, kind, colorDelayMs, totalMs) {
       const expandCls = `${kind}-expand`;
       const flashCls = `${kind}-flash`;
+      const targets = [];
       for (let i = 0; i < indices.length; i++) {
         const tile = State.tileEls[indices[i]];
         if (!tile) continue;
         clearTimeout(tile._flashT1);
         clearTimeout(tile._flashT2);
         tile.classList.remove(...ALL_FLASH_CLASSES);
-        void tile.offsetWidth;
+        targets.push(tile);
+      }
+      if (!targets.length) return;
+      // Single batched reflow for all submitted tiles
+      void els.boardGrid.offsetWidth;
+      for (let i = 0; i < targets.length; i++) {
+        const tile = targets[i];
         tile.classList.add(expandCls);
         tile._flashT1 = setTimeout(() => tile.classList.add(flashCls), colorDelayMs);
         tile._flashT2 = setTimeout(() => tile.classList.remove(expandCls, flashCls), totalMs);
@@ -1075,9 +1193,19 @@
     }
 
     // Pointer Swipe & Tap Handling
+    let cachedBoardGeometry = null;
     let swipeGeometry = null;
     let swipePointerRel = null;
+    function invalidateBoardGeometry() {
+      cachedBoardGeometry = null;
+    }
+    window.addEventListener("resize", invalidateBoardGeometry, { passive: true });
+    window.addEventListener("orientationchange", invalidateBoardGeometry, { passive: true });
     function captureSwipeGeometry() {
+      if (cachedBoardGeometry && cachedBoardGeometry.tiles.length === State.tileEls.length) {
+        swipeGeometry = cachedBoardGeometry;
+        return;
+      }
       const wrapRect = els.boardWrap.getBoundingClientRect();
       const tiles = State.tileEls.map((el) => {
         if (!el) return null;
@@ -1090,7 +1218,8 @@
           relY: (r.top - wrapRect.top + r.height / 2).toFixed(1)
         };
       });
-      swipeGeometry = { wrapRect, tiles };
+      cachedBoardGeometry = { wrapRect, tiles };
+      swipeGeometry = cachedBoardGeometry;
     }
 
     function tileFromPoint(clientX, clientY, requireInnerHit = false, prevIdx = -1) {
@@ -1220,15 +1349,23 @@
       } else {
         changed = handleSwipeSample(e.clientX, e.clientY);
       }
-      // Update live fingertip rubber-band line even while gliding across the gap between tiles
+      // Update live fingertip rubber-band line via rAF so high-frequency pointermove never thrashes the DOM
       if (!changed && swipeGeometry && swipePointerRel && State.selectedPath.length >= 1) {
-        renderSwipeSvgTrail();
+        if (!trailRafId) {
+          trailRafId = requestAnimationFrame(() => {
+            trailRafId = 0;
+            if (State.isSwiping && swipeGeometry && swipePointerRel && State.selectedPath.length >= 1) {
+              renderSwipeSvgTrail();
+            }
+          });
+        }
       }
     });
 
     function finishSwipeGesture(e) {
       if (!State.isSwiping) return;
       if (e && State.activePointerId !== null && e.pointerId !== State.activePointerId) return;
+      cancelTrailRaf();
       State.isSwiping = false;
       State.activePointerId = null;
       swipeGeometry = null;
@@ -1406,24 +1543,31 @@
     // =========================================================================
     // 10. HUD, WORD BANK & PARTY ROSTER RENDERING
     // =========================================================================
+    let lastHudSec = -1;
+    let lastHudRatio = "";
+    let lastHudTier = "";
+    const HUD_TIMER_CLASSES = ["hud-timer-normal", "hud-timer-warn", "hud-timer-urgent"];
+
     function updateHUD() {
       const displaySec = State.timeLeft > 0 ? Math.ceil(State.timeLeft) : 0;
-      els.hudTimer.textContent = formatTime(displaySec);
-      const pct = Math.max(0, Math.min(100, (State.timeLeft / Math.max(1, State.maxTime)) * 100));
-      els.timerBar.style.width = `${pct}%`;
-
-      if (displaySec <= 10) {
-        els.timerBox.classList.add("timer-urgent");
-        els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-rose-300 tabular-nums leading-none";
-      } else if (displaySec <= 20) {
-        els.timerBox.classList.remove("timer-urgent");
-        els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-[#ffe600] tabular-nums leading-none";
-      } else {
-        els.timerBox.classList.remove("timer-urgent");
-        els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-white tabular-nums leading-none";
+      if (displaySec !== lastHudSec) {
+        els.hudTimer.textContent = formatTime(displaySec);
+        lastHudSec = displaySec;
+      }
+      const ratio = Math.max(0, Math.min(1, State.timeLeft / Math.max(1, State.maxTime)));
+      const ratioStr = ratio.toFixed(4);
+      if (ratioStr !== lastHudRatio) {
+        els.timerBar.style.transform = `scaleX(${ratioStr})`;
+        lastHudRatio = ratioStr;
       }
 
-
+      const tier = displaySec <= 10 ? "urgent" : displaySec <= 20 ? "warn" : "normal";
+      if (tier !== lastHudTier) {
+        els.timerBox.classList.toggle("timer-urgent", tier === "urgent");
+        els.hudTimer.classList.remove(...HUD_TIMER_CLASSES);
+        els.hudTimer.classList.add(`hud-timer-${tier}`);
+        lastHudTier = tier;
+      }
     }
 
     function renderPartyRoster() {
@@ -2235,13 +2379,13 @@
 
     // Always-Auto Seasonal Theme Engine (Feb CNY, Mar Spring, Jun Summer, Sep Fall, Oct Halloween, Nov Thanksgiving, Dec Christmas)
     const SEASON_META = {
-      cny:          { icon: "🧧", label: "Chinese New Year", meta: "#e81c24", emojis: ["🧧", "🏮", "🐉", "🎆", "🪙", "✨"], mode: "rise",  count: 18, garland: "cny" },
-      spring:       { icon: "🌸", label: "Spring",           meta: "#7ad8b9", emojis: ["🌸", "🌷", "🦋", "🌼", "✨"],       mode: "fall",  count: 14, garland: "" },
-      summer:       { icon: "☀️", label: "Summer",           meta: "#24b6f0", emojis: ["☀️", "🫧", "🌴", "🏖️", "🍦"],       mode: "rise",  count: 14, garland: "" },
-      fall:         { icon: "🍂", label: "Fall",             meta: "#ff7324", emojis: ["🍂", "🍁", "🌰", "🌾", "✨"],       mode: "fall",  count: 15, garland: "" },
-      halloween:    { icon: "🎃", label: "Halloween",        meta: "#1f0a40", emojis: ["👻", "🦇", "🎃", "🌙", "✨"],       mode: "float", count: 13, garland: "" },
-      thanksgiving: { icon: "🦃", label: "Thanksgiving",     meta: "#f29d4b", emojis: ["🦃", "🥧", "🌽", "🍁", "🍂", "✨"], mode: "fall",  count: 16, garland: "" },
-      christmas:    { icon: "🎄", label: "Christmas",        meta: "#6ec8ff", emojis: ["❄️", "❅", "❆", "❄️", "⛄", "❄️", "✨", "🎄", "🎁"], mode: "fall", count: 28, garland: "xmas" },
+      cny:          { icon: "🧧", label: "Chinese New Year", meta: "#e81c24", emojis: ["🧧", "🏮", "🐉", "🎆", "🪙", "✨"], mode: "rise",  count: 10, garland: "cny" },
+      spring:       { icon: "🌸", label: "Spring",           meta: "#7ad8b9", emojis: ["🌸", "🌷", "🦋", "🌼", "✨"],       mode: "fall",  count: 9,  garland: "" },
+      summer:       { icon: "☀️", label: "Summer",           meta: "#24b6f0", emojis: ["☀️", "🫧", "🌴", "🏖️", "🍦"],       mode: "rise",  count: 9,  garland: "" },
+      fall:         { icon: "🍂", label: "Fall",             meta: "#ff7324", emojis: ["🍂", "🍁", "🌰", "🌾", "✨"],       mode: "fall",  count: 10, garland: "" },
+      halloween:    { icon: "🎃", label: "Halloween",        meta: "#1f0a40", emojis: ["👻", "🦇", "🎃", "🌙", "✨"],       mode: "float", count: 9,  garland: "" },
+      thanksgiving: { icon: "🦃", label: "Thanksgiving",     meta: "#f29d4b", emojis: ["🦃", "🥧", "🌽", "🍁", "🍂", "✨"], mode: "fall",  count: 10, garland: "" },
+      christmas:    { icon: "🎄", label: "Christmas",        meta: "#6ec8ff", emojis: ["❄️", "❅", "❆", "❄️", "⛄", "❄️", "✨", "🎄", "🎁"], mode: "fall", count: 10, garland: "xmas" },
       classic:      { icon: "🎨", label: "Classic",          meta: "#62d0ff", emojis: [],                                   mode: "fall",  count: 0,  garland: "" }
     };
     const THEME_CLASSES = ["theme-cny", "theme-spring", "theme-summer", "theme-fall", "theme-halloween", "theme-thanksgiving", "theme-christmas"];
@@ -2284,13 +2428,11 @@
             const leftPct = ((i * 19 + 5) % 94) + 2;
             const dur = (7.5 + (i % 6) * 1.6).toFixed(1);
             const delay = (-1 * ((i * 1.37) % 10)).toFixed(2);
-            const sway = ((i % 2 === 0 ? 1 : -1) * (14 + (i % 4) * 8)) + "px";
             const sz = (15 + (i % 4) * 5) + "px";
-            const op = (0.48 + (i % 3) * 0.16).toFixed(2);
             const topPct = cfg.mode === "float" ? `top:${10 + ((i * 17) % 78)}vh;` : "";
             const cls = cfg.mode === "rise" ? "seasonal-particle rise" : cfg.mode === "float" ? "seasonal-particle float" : "seasonal-particle";
             const posStyle = cfg.mode === "float" ? topPct : `left:${leftPct}%;`;
-            items.push(`<span class="${cls}" style="${posStyle}--dur:${dur}s;--delay:${delay}s;--sway:${sway};--sz:${sz};--op:${op}">${em}</span>`);
+            items.push(`<span class="${cls}" style="${posStyle}--dur:${dur}s;--delay:${delay}s;--sz:${sz}">${em}</span>`);
           }
           decor.innerHTML = items.join("");
         }
@@ -2299,13 +2441,13 @@
       if (garland) {
         if (cfg.garland === "xmas") {
           const bulbColors = [
-            { bg: "#ff2a3c", glow: "0 0 10px #ff2a3c" },
-            { bg: "#ffd700", glow: "0 0 10px #ffd700" },
-            { bg: "#29e368", glow: "0 0 10px #29e368" },
-            { bg: "#4dd2ff", glow: "0 0 10px #4dd2ff" }
+            { bg: "#ff2a3c", glow: "0 0 8px #ff2a3c" },
+            { bg: "#ffd700", glow: "0 0 8px #ffd700" },
+            { bg: "#29e368", glow: "0 0 8px #29e368" },
+            { bg: "#4dd2ff", glow: "0 0 8px #4dd2ff" }
           ];
           const bulbs = [];
-          for (let i = 0; i < 14; i++) {
+          for (let i = 0; i < 10; i++) {
             const c = bulbColors[i % bulbColors.length];
             const bd = ((i % 4) * 0.38).toFixed(2);
             bulbs.push(`<span class="xmas-bulb" style="background:${c.bg};box-shadow:${c.glow};--bd:${bd}s"></span>`);
@@ -2663,10 +2805,19 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v71";
+    const APP_VERSION = "v72";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v72",
+        date: "Dec 23, 2026",
+        title: "Smoother Mobile Performance",
+        items: [
+          "GPU-accelerated animations, lighter seasonal effects (paused during gameplay), and removed expensive blur/fixed-background repaints",
+          "Reused SVG swipe trail with rAF throttling, cached board geometry, batched tile flashes, and GPU timer bar for zero-lag swiping and final-10s countdown"
+        ]
+      },
       {
         version: "v71",
         date: "Dec 23, 2026",
@@ -2968,8 +3119,6 @@
     let pendingSwReload = false;
     (function bootApp() {
       Dictionary.init();
-      VoiceoverEngine.initEmbeddedClips();
-      VoiceoverEngine.loadCachedClips();
       VoiceoverEngine.renderCueStudioList();
       HistoryStore.init();
       DailyStore.renderLobbyBadge();

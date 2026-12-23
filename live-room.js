@@ -1024,12 +1024,19 @@ const LiveRoomController = (() => {
     if (modal) modal.classList.add("hidden");
   }
 
+  let subscribeTimer = null;
+  let subscribeEventBound = false;
   function subscribeWhenReady() {
     if (subscribed) return;
     if (window.LiveParty) {
+      if (subscribeTimer) { clearTimeout(subscribeTimer); subscribeTimer = null; }
       subscribed = true;
       window.LiveParty.subscribe(handleRemoteUpdate);
       return;
+    }
+    if (!subscribeEventBound) {
+      subscribeEventBound = true;
+      window.addEventListener("poggle:liveparty-ready", subscribeWhenReady, { once: true });
     }
     subscribeAttempts++;
     if (subscribeAttempts > 150) {
@@ -1037,7 +1044,8 @@ const LiveRoomController = (() => {
       renderUI();
       return;
     }
-    setTimeout(subscribeWhenReady, 80);
+    if (subscribeTimer) clearTimeout(subscribeTimer);
+    subscribeTimer = setTimeout(subscribeWhenReady, 80);
   }
 
   function consumeUrlParamsOnBoot() {
