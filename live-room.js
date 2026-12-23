@@ -21,6 +21,9 @@ const LiveRoomController = (() => {
   let waitingGraceTimer = null;
   let postWindowTimer = null;
   let waitingGraceExpired = false;
+  let starsRoomCode = "";
+  const roomStars = new Map(); // playerId -> winCount
+  const recordedStarRounds = new Set(); // "roomCode|boardNum"
   const peerWordsCache = new Map();
   let shareFeedbackTimer = null;
   let lastQrPayload = "";
@@ -31,6 +34,98 @@ const LiveRoomController = (() => {
   let wired = false;
   let subscribed = false;
   let subscribeAttempts = 0;
+
+  function syncStarsStorageForRoom(roomCode) {
+    if (!roomCode) {
+      starsRoomCode = "";
+      roomStars.clear();
+      recordedStarRounds.clear();
+      return;
+    }
+    if (roomCode === starsRoomCode) return;
+    starsRoomCode = roomCode;
+    roomStars.clear();
+    recordedStarRounds.clear();
+    try {
+      const raw = sessionStorage.getItem("poggle_room_stars_" + roomCode);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.counts && typeof parsed.counts === "object") {
+        Object.keys(parsed.counts).forEach(k => {
+          const v = Number(parsed.counts[k]) || 0;
+          if (v > 0) roomStars.set(k, v);
+        });
+      }
+      if (parsed && Array.isArray(parsed.rounds)) {
+        parsed.rounds.forEach(r => { if (typeof r === "string") recordedStarRounds.add(r); });
+      }
+    } catch (_) {}
+  }
+
+  function persistStars() {
+    if (!starsRoomCode) return;
+    try {
+      const counts = {};
+      roomStars.forEach((v, k) => { if (v > 0) counts[k] = v; });
+      sessionStorage.setItem(
+        "poggle_room_stars_" + starsRoomCode,
+        JSON.stringify({ counts, rounds: Array.from(recordedStarRounds) })
+      );
+    } catch (_) {}
+  }
+
+  function getStars(playerId) {
+    return (playerId && roomStars.get(playerId)) || 0;
+  }
+
+  function renderStarBadgeHtml(count) {
+    const n = Number(count) || 0;
+    if (n <= 0) return "";
+    return `<span class="inline-flex items-center gap-0.5 rounded-full border border-[#ffe600]/55 bg-[#ffe600]/20 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600] tabular-nums leading-none" title="${n} round win${n === 1 ? "" : "s"} in this lobby">★${n}</span>`;
+  }
+
+  function recordRoundWinners(roomCode, boardNum, rankedPlayers) {
+    if (!roomCode || !boardNum || !Array.isArray(rankedPlayers) || rankedPlayers.length < 2) return;
+    syncStarsStorageForRoom(roomCode);
+    const roundKey = `${roomCode}|${boardNum}`;
+    if (recordedStarRounds.has(roundKey)) return;
+    const topTotal = Number(rankedPlayers[0].total) || 0;
+    if (topTotal <= 0) return;
+    recordedStarRounds.add(roundKey);
+    rankedPlayers.forEach(p => {
+      if (p && p.id && Number(p.total) === topTotal) {
+        roomStars.set(p.id, (roomStars.get(p.id) || 0) + 1);
+      }
+    });
+    persistStars();
+    renderUI();
+  }
+
+  function requireNameThen(promptText, onReady, onCancel = null) {
+    if (typeof AvatarStore !== "undefined" && typeof AvatarStore.hasCustomName === "function" && !AvatarStore.hasCustomName()) {
+      AvatarStore.openModal({
+        requireCustomName: true,
+        promptText,
+        onComplete: onReady,
+        onCancel
+      });
+      return false;
+    }
+    return true;
+  }
+
+  function renderBotStarPillsHtml(botCount) {
+    if (botCount <= 0 || typeof BOT_PROFILES === "undefined") return "";
+    return BOT_PROFILES.slice(0, botCount)
+      .filter(b => getStars(b.id) > 0)
+      .map(b => `
+        <span class="inline-flex items-center gap-1 rounded-full border border-purple-300/30 bg-purple-900/50 px-2 py-0.5 text-[11px] font-bold text-purple-100">
+          <span>${b.avatar}</span>
+          <span>${escapeHtml(b.name)}</span>
+          ${renderStarBadgeHtml(getStars(b.id))}
+        </span>
+      `).join("");
+  }
 
   function isInRoom() {
     return !!(lpState.user && lpState.roomCode && lpState.room);
@@ -65,6 +160,7 @@ const LiveRoomController = (() => {
         <span class="inline-flex h-4 w-4 items-center justify-center overflow-hidden rounded-full">${getAvatarSvg(p.avatarId)}</span>
         <span>${escapeHtml(p.name || "Player")}</span>
         ${room && p.uid === room.hostUid ? '<span class="text-[#ffe600]">👑</span>' : ""}
+        ${renderStarBadgeHtml(getStars(p.uid))}
       </span>
     `).join("");
   }
@@ -206,8 +302,9 @@ const LiveRoomController = (() => {
       if (codeEl) codeEl.textContent = lpState.roomCode;
       const modalRoster = document.getElementById("roomModalRoster");
       if (modalRoster) {
+        const botStarPills = renderBotStarPillsHtml(botCount);
         modalRoster.innerHTML = renderRosterPillsHtml(players, room)
-          + (botCount > 0 ? `<span class="inline-flex items-center rounded-full border border-purple-300/30 bg-purple-900/50 px-2 py-0.5 text-[11px] font-bold text-purple-200">+${botCount} Bot${botCount > 1 ? "s" : ""}</span>` : "");
+          + (botStarPills || (botCount > 0 ? `<span class="inline-flex items-center rounded-full border border-purple-300/30 bg-purple-900/50 px-2 py-0.5 text-[11px] font-bold text-purple-200">+${botCount} Bot${botCount > 1 ? "s" : ""}</span>` : ""));
       }
       const rulesEl = document.getElementById("roomRulesSummary");
       if (rulesEl) {
@@ -250,7 +347,8 @@ const LiveRoomController = (() => {
 
       const rosterEl = document.getElementById("liveRoomRoster");
       if (rosterEl) {
-        rosterEl.innerHTML = renderRosterPillsHtml(players, room, lpState.user ? lpState.user.uid : "");
+        rosterEl.innerHTML = renderRosterPillsHtml(players, room, lpState.user ? lpState.user.uid : "")
+          + renderBotStarPillsHtml(botCount);
       }
 
       const botControls = document.getElementById("liveRoomBotControls");
@@ -338,6 +436,7 @@ const LiveRoomController = (() => {
 
     if (isInRoom() && lpState.room) {
       const r = lpState.room;
+      syncStarsStorageForRoom(r.roomCode);
       if (State.screen === "lobby") {
         State.config.mode = "party";
         State.config.gridSize = r.gridSize;
@@ -353,6 +452,8 @@ const LiveRoomController = (() => {
         if (gridMinEl) gridMinEl.classList.remove("hidden");
         const dailyPanel = document.getElementById("dailySummaryPanel");
         if (dailyPanel) dailyPanel.classList.add("hidden");
+        const survDiffEl = document.getElementById("survivalDiffSection");
+        if (survDiffEl) survDiffEl.classList.add("hidden");
       }
 
       if (r.status === "playing" && r.roundSeed) {
@@ -421,10 +522,25 @@ const LiveRoomController = (() => {
 
   async function attemptJoin(raw) {
     if (!window.LiveParty) return;
+    const code = window.LiveParty.parseRoomInput(raw);
+    if (!code) {
+      showStatus("roomJoinStatus", "Enter a valid 6-character room code or invite link.", true);
+      return;
+    }
+    if (!requireNameThen(
+      `Pick your name & avatar to join room ${code}`,
+      () => attemptJoin(code),
+      () => {
+        pendingRoomCode = "";
+        showStatus("roomJoinStatus", `Pick a name to join room ${code}.`, false);
+      }
+    )) {
+      return;
+    }
     const joinBtn = document.getElementById("btnJoinLiveRoom");
     if (joinBtn) joinBtn.disabled = true;
     try {
-      const res = await window.LiveParty.joinRoom(raw, getCurrentProfile());
+      const res = await window.LiveParty.joinRoom(code, getCurrentProfile());
       if (!res.ok) {
         showStatus("roomJoinStatus", res.message || "Could not join room.", true);
         return;
@@ -612,6 +728,7 @@ const LiveRoomController = (() => {
     State.isLiveRound = false;
     State.liveRoomCode = "";
     State.liveRoundNum = 0;
+    syncStarsStorageForRoom("");
     if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
     if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
     if (window.LiveParty) {
@@ -871,7 +988,7 @@ const LiveRoomController = (() => {
     bind("partyTabHost", () => setTab("host"));
     bind("partyTabJoin", () => setTab("join"));
 
-    bind("btnCreateLiveRoom", async () => {
+    const createLiveRoomNow = async () => {
       if (!window.LiveParty) {
         showStatus("partyAuthStatus", "Still connecting — please try again in a moment.", true);
         return;
@@ -900,6 +1017,12 @@ const LiveRoomController = (() => {
         showStatus("partyAuthStatus", "Could not create room right now. Please retry.", true);
       } finally {
         if (createBtn) createBtn.disabled = false;
+      }
+    };
+
+    bind("btnCreateLiveRoom", () => {
+      if (requireNameThen("Pick your name & avatar to host a Live Play room", createLiveRoomNow)) {
+        createLiveRoomNow();
       }
     });
 
@@ -961,6 +1084,9 @@ const LiveRoomController = (() => {
     hostStartRound,
     hostReturnToLobby,
     leaveCurrentRoom,
-    consumeUrlParamsOnBoot
+    consumeUrlParamsOnBoot,
+    recordRoundWinners,
+    getStars,
+    renderStarBadgeHtml
   };
 })();

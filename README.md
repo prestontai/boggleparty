@@ -6,8 +6,8 @@ Offline-capable, zero-build word game PWA with **84,040** words, **Party**, **Su
 
 - **Game Modes:**
   - **Party Mode:** `4×4`, `5×5`, or `6×6` grids, `30s–180s` timers, `3+`/`4+`/`5+` minimum word lengths, solo or against up to 3 bots (`Easy`, `Med`, `Hard`) with **2× Unique** word bonuses.
-  - **Live Play (Multiplayer):** Host or join real-time Party Rooms (`2–8` total slots, optional `0–3` deterministic bots) over Wi-Fi or cellular via QR code scan, QR image upload, or invite link (`?room=CODE`), with a synced 3-2-1 countdown, live leaderboard, and true `2× Unique` word scoring.
-  - **Survival Mode:** Starts on a centered `4×4` board inside a `6×6` frame (`30s` clock); valid words add time while the grid expands (`4×4 → 5×5 → 6×6`) and swaps tiles every `12s`.
+  - **Live Play (Multiplayer):** Host or join real-time Party Rooms (`2–8` total slots, optional `0–3` deterministic bots) over Wi-Fi or cellular via QR code scan, QR image upload, or invite link (`?room=CODE`), with automatic name/avatar onboarding, lobby win stars (`★`), a synced 3-2-1 countdown, live leaderboard, and true `2× Unique` word scoring.
+  - **Survival Mode:** Pick `Easy`, `Med`, or `Hard` calibrated to bot pace. Starts on a centered `4×4` board inside a `6×6` frame (`30s` clock); escalating clock drain and decaying word boosts ramp pressure across `4×4 → 5×5 → 6×6` with blinking warnings before tiles swap.
   - **Daily Puzzle:** Deterministic seeded `4×4` (`90s`, `3+`) board shared by everyone each day, tracking streaks and 7-day history.
 - **84,040-Word Offline Dictionary & Zero Dead Letters:** Compressed prefix-encoded word bank (`data.js`) and trie solver (`engine.js`) ensure every tile on every board participates in at least one valid word.
 - **Tactile Controls & Feedback:** 8-way swipe with inscribed-circle hitboxes and rubber-band trail, tap-to-spell, full keyboard support (`Enter` submit, `Space` rotate `90°`, `Esc` clear), hints, pause/resume, wake lock, and seasonal themes.
@@ -34,14 +34,14 @@ Zero-build static PWA (no bundler or `npm` install needed; Tailwind CSS via CDN)
 | [styles.css](styles.css) | Custom theme tokens, 3D tile states, animations, and 7 seasonal themes |
 | [app.js](app.js) | Game state, swipe/tap/keyboard input, bots, scoreboard, seasonal themes, settings, and patch notes |
 | [storage.js](storage.js) | Shared formatting/escaping helpers, `DailyStore`, `HistoryStore`, and `AchievementsStore` |
-| [live-room.js](live-room.js) | Live Play UI controller (QR hosting/scanning, invite links, room sync) |
+| [live-room.js](live-room.js) | Live Play UI controller (QR hosting/scanning, invite links, win stars, name gate, room sync) |
 | [multiplayer.js](multiplayer.js) | Firebase Auth (silent Anonymous Auth) & Firestore real-time client module (`window.LiveParty`) |
 | [qr.js](qr.js) | Zero-dependency ISO/IEC 18004 QR code encoder & decoder (Versions 1–10) |
 | [engine.js](engine.js) | Dictionary trie loader, seeded RNG, board generator, dead-tile repair, and solver |
 | [data.js](data.js) | Compressed 84K word bank and common-word frequency list |
 | [audio.js](audio.js) | Web Audio SFX synthesizer and 12 embedded base64 British voiceover clips |
 | [avatars.js](avatars.js) | 8 cartoon SVG avatars, nickname persistence, live profile sync, and promo cards |
-| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v65"`, cross-origin API bypass) |
+| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v66"`, cross-origin API bypass) |
 | [manifest.json](manifest.json) | PWA web app manifest |
 | [firestore.rules](firestore.rules) | Cloud Firestore security rules for `/rooms`, `/players`, and sealed `/submissions` |
 

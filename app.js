@@ -16,7 +16,8 @@
         timerSec: 90,
         minLen: 3,
         playerCount: 3,
-        botSkill: "sharp" // casual | sharp | pro
+        botSkill: "sharp", // casual | sharp | pro
+        survivalSkill: "sharp" // casual | sharp | pro
       },
       board: [],
       solvedWords: new Map(), // word -> path[]
@@ -37,6 +38,7 @@
       dailyDateKey: "",
       elapsedSec: 0,
       nextSwapAt: 0,
+      pendingSwapIndices: [],
       timerInterval: null,
       hintTimeouts: [],
       audioStreak: 0,
@@ -356,35 +358,180 @@
       }
     }
 
+    // Calibrated to Easy / Med / Hard bot pace (~0.144 / 0.244 / 0.400 words/sec)
+    const SURVIVAL_TIERS = {
+      casual: {
+        label: "Easy",
+        maxClock: 45,
+        expand1Sec: 25,
+        expand1Words: 5,
+        expand2Sec: 55,
+        expand2Words: 11,
+        swapInterval: 14,
+        swapCount: 3,
+        boosts: [4.2, 5.4, 6.8, 8.2],
+        decayStart: 20,
+        decayHalf: 75,
+        minBoostMult: 0.25,
+        drainStage1: 1.0,
+        drainStage2: 1.15,
+        drainStage3Base: 1.35,
+        drainRampPerSec: 0.011
+      },
+      sharp: {
+        label: "Med",
+        maxClock: 45,
+        expand1Sec: 25,
+        expand1Words: 7,
+        expand2Sec: 55,
+        expand2Words: 15,
+        swapInterval: 11,
+        swapCount: 3,
+        boosts: [2.4, 3.4, 4.5, 5.6],
+        decayStart: 15,
+        decayHalf: 60,
+        minBoostMult: 0.22,
+        drainStage1: 1.0,
+        drainStage2: 1.20,
+        drainStage3Base: 1.45,
+        drainRampPerSec: 0.015
+      },
+      pro: {
+        label: "Hard",
+        maxClock: 45,
+        expand1Sec: 25,
+        expand1Words: 10,
+        expand2Sec: 55,
+        expand2Words: 22,
+        swapInterval: 9,
+        swapCount: 4,
+        boosts: [1.4, 2.2, 3.1, 4.0],
+        decayStart: 10,
+        decayHalf: 50,
+        minBoostMult: 0.20,
+        drainStage1: 1.10,
+        drainStage2: 1.30,
+        drainStage3Base: 1.65,
+        drainRampPerSec: 0.020
+      }
+    };
+
+    function getSurvivalTier() {
+      return SURVIVAL_TIERS[State.config.survivalSkill] || SURVIVAL_TIERS.sharp;
+    }
+
+    function getSurvivalDrainRate(elapsedSec, stage) {
+      const tier = getSurvivalTier();
+      if (stage === 4) return tier.drainStage1;
+      if (stage === 5) return tier.drainStage2;
+      const past = Math.max(0, (Number(elapsedSec) || 0) - tier.expand2Sec);
+      return Math.min(5.0, tier.drainStage3Base + past * tier.drainRampPerSec);
+    }
+
+    function computeSurvivalWordBoost(word) {
+      const tier = getSurvivalTier();
+      const idx = Math.min(3, Math.max(0, String(word || "").length - 3));
+      const base = tier.boosts[idx];
+      const minLenMult = State.activeMinLen === 5 ? 1.65 : State.activeMinLen === 4 ? 1.25 : 1.0;
+      const decay = Math.max(
+        tier.minBoostMult,
+        1 / (1 + Math.max(0, State.elapsedSec - tier.decayStart) / tier.decayHalf)
+      );
+      return Math.max(0.4, Math.round(base * minLenMult * decay * 10) / 10);
+    }
+
+    function pickPendingSwapIndices(count) {
+      const protectedSet = new Set(State.selectedPath);
+      const candidates = [];
+      for (let i = 0; i < State.board.length; i++) {
+        if (State.board[i] && !protectedSet.has(i)) candidates.push(i);
+      }
+      for (let i = candidates.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+      }
+      return candidates.slice(0, Math.min(count, candidates.length));
+    }
+
+    function applyPendingSwapWarningVisuals() {
+      const warnSet = new Set(State.pendingSwapIndices);
+      for (let i = 0; i < State.tileEls.length; i++) {
+        const el = State.tileEls[i];
+        if (el) el.classList.toggle("tile-swap-warn", warnSet.has(i));
+      }
+    }
+
+    function swapSpecificTilesInPlace(board, size, minLen, targetIndices, protectedSet, desiredCount) {
+      const chosen = [];
+      const chosenSet = new Set();
+      (Array.isArray(targetIndices) ? targetIndices : []).forEach(idx => {
+        if (board[idx] && !protectedSet.has(idx) && !chosenSet.has(idx)) {
+          chosen.push(idx);
+          chosenSet.add(idx);
+        }
+      });
+      if (chosen.length < desiredCount) {
+        const extras = [];
+        for (let i = 0; i < board.length; i++) {
+          if (board[i] && !protectedSet.has(i) && !chosenSet.has(i)) extras.push(i);
+        }
+        for (let i = extras.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [extras[i], extras[j]] = [extras[j], extras[i]];
+        }
+        for (let i = 0; i < extras.length && chosen.length < desiredCount; i++) {
+          chosen.push(extras[i]);
+          chosenSet.add(extras[i]);
+        }
+      }
+      const next = board.slice();
+      chosen.forEach(idx => {
+        let ch = pickWeightedSurvivalLetter(next);
+        if (ch === next[idx]) ch = pickWeightedSurvivalLetter(next);
+        next[idx] = ch;
+      });
+      const repaired = repairDeadTiles(next, size, minLen);
+      return { board: repaired.board, solved: repaired.solved, swapped: chosen };
+    }
+
     function updateSurvivalStrip() {
       if (State.config.mode !== "survival") {
         els.survivalStrip.classList.add("hidden");
         return;
       }
       els.survivalStrip.classList.remove("hidden");
+      const tier = getSurvivalTier();
       const sz = State.survivalStage;
+      const drain = getSurvivalDrainRate(State.elapsedSec, sz);
+      const drainTag = drain > 1.05 ? ` · ${drain.toFixed(1)}× Drain` : "";
       if (sz === 4) {
-        const rem = Math.max(0, 25 - State.elapsedSec);
-        els.survivalStageText.textContent = `Stage 1 · 4×4 · Survived ${formatTime(State.elapsedSec)}`;
-        els.survivalNextEvent.textContent = `5×5 expand in ${rem}s (or ${Math.max(0, 8 - State.foundWords.length)}w)`;
+        const rem = Math.max(0, tier.expand1Sec - State.elapsedSec);
+        els.survivalStageText.textContent = `Stage 1 · 4×4 · ${tier.label}${drainTag}`;
+        els.survivalNextEvent.textContent = `5×5 in ${rem}s (or ${Math.max(0, tier.expand1Words - State.foundWords.length)}w)`;
       } else if (sz === 5) {
-        const rem = Math.max(0, 55 - State.elapsedSec);
-        els.survivalStageText.textContent = `Stage 2 · 5×5 · Survived ${formatTime(State.elapsedSec)}`;
-        els.survivalNextEvent.textContent = `6×6 expand in ${rem}s (or ${Math.max(0, 18 - State.foundWords.length)}w)`;
+        const rem = Math.max(0, tier.expand2Sec - State.elapsedSec);
+        els.survivalStageText.textContent = `Stage 2 · 5×5 · ${tier.label}${drainTag}`;
+        els.survivalNextEvent.textContent = `6×6 in ${rem}s (or ${Math.max(0, tier.expand2Words - State.foundWords.length)}w)`;
       } else {
         const rem = Math.max(0, State.nextSwapAt - State.elapsedSec);
-        els.survivalStageText.textContent = `Max Grid · 6×6 · Survived ${formatTime(State.elapsedSec)}`;
-        els.survivalNextEvent.textContent = `Letter swap in ${rem}s`;
+        els.survivalStageText.textContent = `Max Grid · 6×6 · ${tier.label}${drainTag}`;
+        if (rem <= 3 && State.pendingSwapIndices.length > 0) {
+          els.survivalNextEvent.textContent = `⚠️ Swapping ${State.pendingSwapIndices.length} tiles in ${Math.max(0, rem)}s!`;
+        } else {
+          els.survivalNextEvent.textContent = `Letter swap in ${rem}s`;
+        }
       }
     }
 
     function triggerSurvivalExpansion() {
+      const tier = getSurvivalTier();
       const res = expandSurvivalCenterOut(State.board, State.survivalStage, State.activeMinLen);
       State.board = res.board;
       State.survivalStage = res.nextStage;
       State.solvedWords = res.solved;
+      State.pendingSwapIndices = [];
       if (State.survivalStage === 6) {
-        State.nextSwapAt = State.elapsedSec + 12;
+        State.nextSwapAt = State.elapsedSec + tier.swapInterval;
       }
       clearSelection();
       renderBoard(res.newIndices);
@@ -395,15 +542,25 @@
     }
 
     function triggerSurvivalTileSwap() {
+      const tier = getSurvivalTier();
       const protectedSet = new Set(State.selectedPath);
-      const res = swapRandomTilesInPlace(State.board, State.activeGridSize, State.activeMinLen, protectedSet, 3);
+      const targets = State.pendingSwapIndices.slice();
+      State.pendingSwapIndices = [];
+      const res = swapSpecificTilesInPlace(
+        State.board,
+        State.activeGridSize,
+        State.activeMinLen,
+        targets,
+        protectedSet,
+        tier.swapCount
+      );
       State.board = res.board;
       State.solvedWords = res.solved;
-      State.nextSwapAt = State.elapsedSec + 12;
+      State.nextSwapAt = State.elapsedSec + tier.swapInterval;
       renderBoard(res.swapped);
       AudioEngine.tileSwap();
       HapticsEngine.trigger("select");
-      setFeedback(`3 letters swapped on the 6×6 grid!`, "warn");
+      setFeedback(`${res.swapped.length} letters swapped on the 6×6 grid!`, "warn");
       updateSurvivalStrip();
     }
 
@@ -490,6 +647,7 @@
       State.activeMinLen = effectiveMinLen;
       State.elapsedSec = 0;
       State.nextSwapAt = 0;
+      State.pendingSwapIndices = [];
 
       if (isDaily) {
         const rng = createSeededRng("poggle_daily_" + State.dailyDateKey);
@@ -575,18 +733,29 @@
             const elapsedReal = Math.floor((window.LiveParty.getServerNowMs() - liveOpts.revealAtMs) / 1000);
             State.elapsedSec = Math.max(0, elapsedReal);
             State.timeLeft = Math.max(0, State.maxTime - State.elapsedSec);
+          } else if (State.config.mode === "survival") {
+            const drain = getSurvivalDrainRate(State.elapsedSec, State.survivalStage);
+            State.timeLeft = Math.max(0, State.timeLeft - drain);
           } else {
             State.timeLeft--;
           }
 
-          // Survival mode: expand 4x4 -> 5x5 -> 6x6 from center out, then swap random letters every 12s
+          // Survival mode: expand 4x4 -> 5x5 -> 6x6 from center out, then warn 3s before swapping letters
           if (State.config.mode === "survival" && State.timeLeft > 0) {
-            if (State.survivalStage === 4 && (State.elapsedSec >= 25 || State.foundWords.length >= 8)) {
+            const tier = getSurvivalTier();
+            if (State.survivalStage === 4 && (State.elapsedSec >= tier.expand1Sec || State.foundWords.length >= tier.expand1Words)) {
               triggerSurvivalExpansion();
-            } else if (State.survivalStage === 5 && (State.elapsedSec >= 55 || State.foundWords.length >= 18)) {
+            } else if (State.survivalStage === 5 && (State.elapsedSec >= tier.expand2Sec || State.foundWords.length >= tier.expand2Words)) {
               triggerSurvivalExpansion();
-            } else if (State.survivalStage === 6 && State.elapsedSec >= State.nextSwapAt) {
-              triggerSurvivalTileSwap();
+            } else if (State.survivalStage === 6) {
+              const remSwap = State.nextSwapAt - State.elapsedSec;
+              if (remSwap <= 3 && remSwap > 0 && State.pendingSwapIndices.length === 0) {
+                State.pendingSwapIndices = pickPendingSwapIndices(tier.swapCount);
+                applyPendingSwapWarningVisuals();
+                HapticsEngine.trigger("tick");
+              } else if (remSwap <= 0) {
+                triggerSurvivalTileSwap();
+              }
             }
             updateSurvivalStrip();
           }
@@ -675,6 +844,7 @@
     function renderBoard(highlightNewIndices = []) {
       const size = State.activeGridSize;
       const newSet = new Set(highlightNewIndices);
+      const warnSet = new Set(State.pendingSwapIndices);
       els.boardGrid.style.gridTemplateColumns = `repeat(${size}, minmax(0, 1fr))`;
       els.boardGrid.dataset.grid = String(size);
 
@@ -685,8 +855,9 @@
         const display = String(letter).toUpperCase();
         const isQu = display.length > 1;
         const suit = /^[AEIOU]$/.test(display) ? "crimson" : (isQu || /^[JKQVWXYZ]$/.test(display)) ? "jade" : "cobalt";
+        const warnCls = warnSet.has(idx) ? "tile-swap-warn" : "";
         return `
-        <div data-idx="${idx}" data-suit="${suit}" data-qu="${isQu ? "1" : "0"}" data-xmas="${((Math.floor(idx / size) + (idx % size)) % 2 === 0) ? "red" : "green"}" class="poggle-tile ${newSet.has(idx) ? "tile-new" : ""} aspect-square flex items-center justify-center">
+        <div data-idx="${idx}" data-suit="${suit}" data-qu="${isQu ? "1" : "0"}" data-xmas="${((Math.floor(idx / size) + (idx % size)) % 2 === 0) ? "red" : "green"}" class="poggle-tile ${newSet.has(idx) ? "tile-new" : ""} ${warnCls} aspect-square flex items-center justify-center">
           ${display}
         </div>
       `;
@@ -708,6 +879,12 @@
         for (let c = 0; c < n; c++) {
           next[c * n + (n - 1 - r)] = State.board[r * n + c];
         }
+      }
+      if (State.pendingSwapIndices.length) {
+        State.pendingSwapIndices = State.pendingSwapIndices.map(idx => {
+          const r = Math.floor(idx / n), c = idx % n;
+          return c * n + (n - 1 - r);
+        });
       }
       State.board = next;
       State.solvedWords = solveBoard(State.board, n, State.activeMinLen);
@@ -862,14 +1039,16 @@
 
       flashTiles(usedPath, "valid", 85, 400);
 
-      // Survival mode time boost
+      // Survival mode decaying time boost calibrated to difficulty
       let boostText = "";
       if (State.config.mode === "survival") {
-        const boost = survivalBoost(word);
-        State.timeLeft = Math.min(60, State.timeLeft + boost);
+        const tier = getSurvivalTier();
+        const boost = computeSurvivalWordBoost(word);
+        const boostLabel = Number.isInteger(boost) ? `${boost}` : boost.toFixed(1);
+        State.timeLeft = Math.min(tier.maxClock, State.timeLeft + boost);
         State.maxTime = Math.max(State.maxTime, State.timeLeft);
-        boostText = ` · +${boost}s!`;
-        els.hudTimeBoost.textContent = `+${boost}s`;
+        boostText = ` · +${boostLabel}s!`;
+        els.hudTimeBoost.textContent = `+${boostLabel}s`;
         els.hudTimeBoost.classList.remove("hidden");
         if (boostTimer) clearTimeout(boostTimer);
         boostTimer = setTimeout(() => { els.hudTimeBoost.classList.add("hidden"); boostTimer = null; }, 900);
@@ -1228,14 +1407,15 @@
     // 10. HUD, WORD BANK & PARTY ROSTER RENDERING
     // =========================================================================
     function updateHUD() {
-      els.hudTimer.textContent = formatTime(State.timeLeft);
+      const displaySec = State.timeLeft > 0 ? Math.ceil(State.timeLeft) : 0;
+      els.hudTimer.textContent = formatTime(displaySec);
       const pct = Math.max(0, Math.min(100, (State.timeLeft / Math.max(1, State.maxTime)) * 100));
       els.timerBar.style.width = `${pct}%`;
 
-      if (State.timeLeft <= 10) {
+      if (displaySec <= 10) {
         els.timerBox.classList.add("timer-urgent");
         els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-rose-300 tabular-nums leading-none";
-      } else if (State.timeLeft <= 20) {
+      } else if (displaySec <= 20) {
         els.timerBox.classList.remove("timer-urgent");
         els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-[#ffe600] tabular-nums leading-none";
       } else {
@@ -1261,11 +1441,11 @@
         bot.words.forEach(w => { pts += basePoints(w); });
         return pts;
       };
-      const botEntries = State.bots.map(bot => ({ name: bot.name, avatar: bot.avatar, pts: computeBotPts(bot), isYou: false }));
+      const botEntries = State.bots.map(bot => ({ id: bot.id, name: bot.name, avatar: bot.avatar, pts: computeBotPts(bot), isYou: false }));
       const youPts = State.foundWords.reduce((s, item) => s + item.pts, 0);
       const entries = liveHumanPlayers.length
-        ? [...liveHumanPlayers.map(p => p.isYou ? { ...p, pts: youPts } : p), ...botEntries]
-        : [{ name: AvatarStore.getNickname(), avatar: "🎮", pts: youPts, isYou: true }, ...botEntries];
+        ? [...liveHumanPlayers.map(p => ({ ...p, id: p.uid, pts: p.isYou ? youPts : p.pts })), ...botEntries]
+        : [{ id: "local_you", name: AvatarStore.getNickname(), avatar: "🎮", pts: youPts, isYou: true }, ...botEntries];
       entries.sort((a, b) => b.pts - a.pts || (b.isYou ? 1 : 0) - (a.isYou ? 1 : 0));
       const topPts = entries.length ? entries[0].pts : 0;
       els.partyRoster.className = entries.length > 4
@@ -1274,6 +1454,10 @@
 
       els.partyRoster.innerHTML = entries.map((p, idx) => {
         const crown = idx === 0 && topPts > 0 ? "👑" : "";
+        const stars = (State.isLiveRound && typeof LiveRoomController !== "undefined" && p.id)
+          ? LiveRoomController.getStars(p.id)
+          : 0;
+        const starHtml = stars > 0 ? `<span class="shrink-0 text-[10px] font-black text-[#ffe600]">★${stars}</span>` : "";
         const style = p.isYou
           ? "border-[#32f58c]/70 bg-[#2d0854]/85 text-white"
           : "border-white/15 bg-[#2d0854]/55 text-purple-100";
@@ -1282,6 +1466,7 @@
             <span class="flex min-w-0 items-center gap-1 truncate">
               <span class="shrink-0">${crown || p.avatar}</span>
               <span class="truncate">${escapeHtml(p.name)}</span>
+              ${starHtml}
             </span>
             <span class="shrink-0 tabular-nums font-black ${p.isYou ? "text-[#32f58c]" : "text-[#ffe600]"}">${p.pts}</span>
           </div>
@@ -1517,13 +1702,19 @@
           : `🎉 Round Finished — ${top.total} pts`;
 
       const botDiffLabel = State.config.botSkill === "casual" ? "Easy" : State.config.botSkill === "sharp" ? "Med" : "Hard";
+      const survDiffLabel = getSurvivalTier().label;
       els.winnerSubline.textContent = State.config.mode === "daily"
         ? `${State.dailyDateKey} · 4×4 Daily Board · 🔥 ${dailyMeta ? dailyMeta.streak : 1}-Day Streak${dailyMeta && !dailyMeta.isFirstToday ? ` (Official 1st try: ${dailyMeta.firstScore} pts)` : ""}`
         : State.config.mode === "survival"
-          ? `Survival Mode · Survived ${formatTime(State.elapsedSec)} · Ended on ${State.survivalStage}×${State.survivalStage} Grid · Min ${State.config.minLen} Letters`
+          ? `Survival Mode (${survDiffLabel}) · Survived ${formatTime(State.elapsedSec)} · Ended on ${State.survivalStage}×${State.survivalStage} Grid · Min ${State.config.minLen} Letters`
           : isLiveRound
             ? `Room ${State.liveRoomCode} · Board #${State.liveRoundNum} · ${State.activeGridSize}×${State.activeGridSize} · ${State.config.timerSec}s · Min ${State.config.minLen} Letters`
             : `${State.activeGridSize}×${State.activeGridSize} Grid · ${State.config.timerSec}s Party Round · Min ${State.config.minLen} Letters${isMultiplayer ? ` · ${botDiffLabel} Bots` : ""}`;
+
+      // Record lobby round win stars immediately before rendering podium cards
+      if (shouldRecord && isLiveRound && typeof LiveRoomController !== "undefined") {
+        LiveRoomController.recordRoundWinners(State.liveRoomCode, State.liveRoundNum, players);
+      }
 
       // Podium Cards: Highlight YOU distinctly + tap any card to expand/collapse that player's words!
       els.podiumGrid.innerHTML = players.map((p, idx) => {
@@ -1539,6 +1730,9 @@
                   ? '<span class="rounded-md bg-[#ffe600]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#ffe600]">Host</span>'
                   : '<span class="rounded-md bg-cyan-400/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-200">Player</span>')
               : `<span class="rounded-md bg-white/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-200">${botDiffLabel} Bot</span>`);
+        const starBadge = (isLiveRound && typeof LiveRoomController !== "undefined")
+          ? LiveRoomController.renderStarBadgeHtml(LiveRoomController.getStars(p.id))
+          : "";
         const pendingTag = p.isPending ? ' <span class="text-amber-300 text-[10px]">(syncing…)</span>' : "";
         return `
         <div class="podium-card shrink-0 rounded-2xl ${cardStyle} overflow-hidden">
@@ -1550,6 +1744,7 @@
                   <div class="flex items-center gap-1.5 text-sm font-black text-white flex-wrap">
                     <span class="truncate">${escapeHtml(p.name)}</span>
                     ${badgeHtml}
+                    ${starBadge}
                     ${idx === 0 ? '<span title="1st Place">👑</span>' : ""}
                   </div>
                   <div class="text-[11px] font-bold ${p.isYou ? "text-[#32f58c]" : "text-slate-300"}">#${idx + 1} · ${p.words.length} words${pendingTag}</div>
@@ -1841,6 +2036,9 @@
       if (cfg.botSkill === "casual" || cfg.botSkill === "sharp" || cfg.botSkill === "pro") {
         State.config.botSkill = cfg.botSkill;
       }
+      if (cfg.survivalSkill === "casual" || cfg.survivalSkill === "sharp" || cfg.survivalSkill === "pro") {
+        State.config.survivalSkill = cfg.survivalSkill;
+      }
 
       setSegmentActive("modeGroup", "mode", State.config.mode);
       setSegmentActive("gridGroup", "grid", State.config.gridSize);
@@ -1848,12 +2046,16 @@
       setSegmentActive("timerGroup", "time", State.config.timerSec);
       setSegmentActive("playerCountGroup", "players", State.config.playerCount);
       setSegmentActive("botSkillGroup", "skill", State.config.botSkill);
+      setSegmentActive("survivalDiffGroup", "survSkill", State.config.survivalSkill);
 
       const isParty = State.config.mode === "party";
+      const isSurvival = State.config.mode === "survival";
       const isDaily = State.config.mode === "daily";
       const inLiveRoom = typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom();
       els.timerSection.classList.toggle("hidden", !isParty);
       els.partyPlayersSection.classList.toggle("hidden", !isParty || inLiveRoom);
+      const survDiffEl = document.getElementById("survivalDiffSection");
+      if (survDiffEl) survDiffEl.classList.toggle("hidden", !isSurvival || inLiveRoom);
       els.botSkillWrap.classList.toggle("opacity-40", State.config.playerCount === 1);
       els.botSkillWrap.classList.toggle("pointer-events-none", State.config.playerCount === 1);
       const gridMinEl = document.getElementById("gridMinLenSection");
@@ -1899,6 +2101,10 @@
 
     bindSegmentGroup("botSkillGroup", "skill", (val) => {
       State.config.botSkill = val;
+    });
+
+    bindSegmentGroup("survivalDiffGroup", "survSkill", (val) => {
+      State.config.survivalSkill = val;
     });
 
     document.getElementById("btnStartGame").addEventListener("click", () => {
@@ -2418,10 +2624,21 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v65";
+    const APP_VERSION = "v66";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v66",
+        date: "Dec 22, 2026",
+        title: "Lobby Stars, Name Prompt & Survival Tiers",
+        items: [
+          "Live Play prompts players without a custom name to pick an avatar & nickname before hosting or joining",
+          "Added ★ lobby win stars tracking round wins inside the current room",
+          "Survival Mode now has Easy, Med & Hard difficulties with escalating clock drain, decaying boosts, and blinking pre-swap tile warnings",
+          "Fixed cold-load theme flash so seasonal themes render immediately on first paint"
+        ]
+      },
       {
         version: "v65",
         date: "Dec 22, 2026",
@@ -2681,6 +2898,7 @@
       syncSettingsUI();
       showScreen("lobby");
       LiveRoomController.consumeUrlParamsOnBoot();
+      requestAnimationFrame(() => document.documentElement.classList.remove("app-booting"));
       if (!navGuardArmed) armNavGuard();
       if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost")) {
         const hadController = !!navigator.serviceWorker.controller;

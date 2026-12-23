@@ -40,6 +40,15 @@
       max-width: 100%;
     }
 
+    html.app-booting #appHeader,
+    html.app-booting main {
+      opacity: 0;
+    }
+    #appHeader,
+    main {
+      transition: opacity 0.16s ease-out;
+    }
+
     /* Zero-scroll full-viewport lock during active gameplay (dynamically fits all screens) */
     html.viewport-locked,
     body.viewport-locked {
@@ -272,6 +281,28 @@
         0 5px 0 var(--pp-tile-edge),
         0 0 22px rgba(255, 230, 0, 0.9),
         inset 0 3px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .poggle-tile.tile-swap-warn {
+      border-color: #fbbf24 !important;
+      animation: swapWarnBlink 0.55s ease-in-out infinite !important;
+    }
+
+    @keyframes swapWarnBlink {
+      0%, 100% {
+        box-shadow:
+          0 5px 0 var(--pp-tile-edge),
+          0 0 0 0 rgba(251, 191, 36, 0),
+          inset 0 3px 0 rgba(255, 255, 255, 0.35);
+        filter: brightness(1);
+      }
+      50% {
+        box-shadow:
+          0 5px 0 #b45309,
+          0 0 22px 3px rgba(251, 146, 60, 0.95),
+          inset 0 0 14px rgba(254, 240, 138, 0.75);
+        filter: brightness(1.28);
+      }
     }
 
     @keyframes tileFlipIn {

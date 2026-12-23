@@ -178,17 +178,22 @@
         return AVATARS.find(a => a.id === currentId) || AVATARS[0];
       }
 
-      function sanitizeNickname(raw) {
-        const cleaned = String(raw || "")
+      function cleanRawNickname(raw) {
+        return String(raw || "")
           .normalize("NFKD")
           .replace(/[\u0300-\u036f]/g, "")
           .replace(/[^ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]/g, "")
           .trim()
           .slice(0, 10);
+      }
+
+      function sanitizeNickname(raw) {
+        const cleaned = cleanRawNickname(raw);
         return cleaned.length >= 1 ? cleaned : "You";
       }
 
       let currentNickname = "You";
+      let pendingPrompt = null;
       try {
         const savedNick = localStorage.getItem(NICKNAME_KEY);
         if (savedNick) currentNickname = sanitizeNickname(savedNick);
@@ -196,6 +201,22 @@
 
       function getNickname() {
         return currentNickname;
+      }
+
+      function hasCustomName() {
+        return !!(currentNickname && currentNickname.toLowerCase() !== "you");
+      }
+
+      function showPromptHint(msg) {
+        const hintEl = document.getElementById("avatarPromptHint");
+        if (!hintEl) return;
+        if (msg) {
+          hintEl.textContent = msg;
+          hintEl.classList.remove("hidden");
+        } else {
+          hintEl.textContent = "";
+          hintEl.classList.add("hidden");
+        }
       }
 
       function syncLiveProfile() {
@@ -228,7 +249,13 @@
         const countEl = document.getElementById("nicknameCharCount");
         const saveBtn = document.getElementById("btnSaveNickname");
         if (!input) return;
-        input.value = currentNickname;
+        if (pendingPrompt && pendingPrompt.requireCustomName && !hasCustomName()) {
+          input.value = "";
+          input.placeholder = "Enter your name…";
+        } else {
+          input.value = currentNickname;
+          input.placeholder = "You";
+        }
         if (countEl) countEl.textContent = `${input.value.length}/10`;
         if (!nickWired) {
           nickWired = true;
@@ -237,12 +264,20 @@
             if (countEl) countEl.textContent = `${input.value.length}/10`;
           });
           const commitNick = () => {
+            if (pendingPrompt && pendingPrompt.requireCustomName) {
+              const cleaned = cleanRawNickname(input.value);
+              if (!cleaned || cleaned.toLowerCase() === "you") {
+                showPromptHint("Enter a custom name (not 'You') to continue.");
+                try { input.focus(); } catch (_) {}
+                return;
+              }
+            }
             setNickname(input.value);
             input.value = currentNickname;
             if (countEl) countEl.textContent = `${input.value.length}/10`;
             if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(4);
             if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
-            closeModal();
+            closeModal(true);
           };
           if (saveBtn) saveBtn.addEventListener("click", commitNick);
           input.addEventListener("keydown", (e) => {
@@ -277,6 +312,37 @@
             currentId = btn.dataset.avatarId;
             try { localStorage.setItem(STORAGE_KEY, currentId); } catch (_) {}
             const input = document.getElementById("nicknameInput");
+            if (pendingPrompt && pendingPrompt.requireCustomName) {
+              const cleaned = input ? cleanRawNickname(input.value) : "";
+              if (!cleaned || cleaned.toLowerCase() === "you") {
+                renderEverywhere();
+                grid.querySelectorAll("[data-avatar-id]").forEach(b => {
+                  const isSel = b.dataset.avatarId === currentId;
+                  b.classList.toggle("border-[#32f58c]", isSel);
+                  b.classList.toggle("bg-[#32f58c]/20", isSel);
+                  b.classList.toggle("ring-2", isSel);
+                  b.classList.toggle("ring-[#32f58c]/60", isSel);
+                  b.classList.toggle("border-white/15", !isSel);
+                  b.classList.toggle("bg-white/5", !isSel);
+                  const lbl = b.querySelector("span:last-child");
+                  if (lbl) {
+                    lbl.classList.toggle("text-[#32f58c]", isSel);
+                    lbl.classList.toggle("text-white", !isSel);
+                  }
+                });
+                if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
+                if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
+                showPromptHint("Avatar picked! Now enter your name above and tap Save.");
+                if (input) try { input.focus(); } catch (_) {}
+                return;
+              }
+              setNickname(input.value);
+              renderEverywhere();
+              if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
+              if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
+              closeModal(true);
+              return;
+            }
             if (input) {
               setNickname(input.value);
             } else {
@@ -285,7 +351,7 @@
             renderEverywhere();
             if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
             if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
-            closeModal();
+            closeModal(false);
           });
         });
       }
@@ -295,15 +361,53 @@
         return av ? av.svg : "";
       }
 
-      function openModal() {
+      function openModal(opts = {}) {
+        pendingPrompt = (opts && opts.requireCustomName)
+          ? {
+              requireCustomName: true,
+              promptText: opts.promptText || "Pick your name & avatar to join Live Play",
+              onComplete: typeof opts.onComplete === "function" ? opts.onComplete : null,
+              onCancel: typeof opts.onCancel === "function" ? opts.onCancel : null
+            }
+          : null;
+        const banner = document.getElementById("avatarPromptBanner");
+        if (banner) {
+          if (pendingPrompt) {
+            banner.textContent = pendingPrompt.promptText;
+            banner.classList.remove("hidden");
+          } else {
+            banner.textContent = "";
+            banner.classList.add("hidden");
+          }
+        }
+        showPromptHint("");
         renderModal();
         const m = document.getElementById("avatarPickerModal");
         if (m) m.classList.remove("hidden");
+        if (pendingPrompt && !hasCustomName()) {
+          const input = document.getElementById("nicknameInput");
+          if (input) {
+            setTimeout(() => { try { input.focus(); } catch (_) {} }, 30);
+          }
+        }
       }
 
-      function closeModal() {
+      function closeModal(completed = false) {
         const m = document.getElementById("avatarPickerModal");
         if (m) m.classList.add("hidden");
+        const banner = document.getElementById("avatarPromptBanner");
+        if (banner) {
+          banner.textContent = "";
+          banner.classList.add("hidden");
+        }
+        showPromptHint("");
+        const cb = pendingPrompt;
+        pendingPrompt = null;
+        if (completed && cb && cb.onComplete) {
+          cb.onComplete();
+        } else if (!completed && cb && cb.onCancel) {
+          cb.onCancel();
+        }
       }
 
       function getInlineBadgeHtml(sizeClass = "h-7 w-7") {
@@ -311,7 +415,7 @@
         return `<span class="inline-flex ${sizeClass} shrink-0 overflow-hidden rounded-full border-2 border-[#1e0338] align-middle">${av.svg}</span>`;
       }
 
-      return { getCurrent, getSvgById, getNickname, setNickname, renderEverywhere, openModal, closeModal, getInlineBadgeHtml };
+      return { getCurrent, getSvgById, getNickname, hasCustomName, setNickname, renderEverywhere, openModal, closeModal, getInlineBadgeHtml };
     })();
 
 

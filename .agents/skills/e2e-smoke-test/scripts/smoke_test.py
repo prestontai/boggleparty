@@ -262,7 +262,17 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#btnStartGame")
             assert_in_viewport(page, "#btnStartGame", "lobby mobile")
             assert_no_overflow(page, "lobby mobile")
-            print(f"PASS [1/11]: Boot & Lobby (Dictionary: {dict_count:,} words, no overflow)")
+            boot_theme = page.evaluate(
+                """() => {
+                  const booting = document.documentElement.classList.contains("app-booting");
+                  const active = getSeasonalThemeForToday();
+                  const hasTheme = active === "classic" || document.body.classList.contains("theme-" + active);
+                  return { booting, active, hasTheme };
+                }"""
+            )
+            assert not boot_theme["booting"], "Expected app-booting class cleared after boot"
+            assert boot_theme["hasTheme"], f"Expected seasonal theme class applied: {boot_theme}"
+            print(f"PASS [1/11]: Boot & Lobby (Dictionary: {dict_count:,} words, theme='{boot_theme['active']}', no overflow)")
 
             # 2. Lobby Mode Controls (Party / Survival / Daily)
             page.click('#modeGroup [data-mode="daily"]')
@@ -270,6 +280,7 @@ def run_e2e_checks(base_url: str) -> None:
             assert_hidden(page, "#gridMinLenSection")
             assert_hidden(page, "#timerSection")
             assert_hidden(page, "#partyPlayersSection")
+            assert_hidden(page, "#survivalDiffSection")
             assert page.locator("#dailyWeekHistory > *").count() == 7, "Expected 7 entries in #dailyWeekHistory"
 
             page.click('#modeGroup [data-mode="survival"]')
@@ -277,12 +288,15 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#gridMinLenSection")
             assert_hidden(page, "#timerSection")
             assert_hidden(page, "#partyPlayersSection")
+            assert_visible(page, "#survivalDiffSection")
+            assert page.locator("#survivalDiffGroup button").count() == 3, "Expected 3 survival difficulty buttons"
 
             page.click('#modeGroup [data-mode="party"]')
             assert_hidden(page, "#dailySummaryPanel")
             assert_visible(page, "#gridMinLenSection")
             assert_visible(page, "#timerSection")
             assert_visible(page, "#partyPlayersSection")
+            assert_hidden(page, "#survivalDiffSection")
             print("PASS [2/11]: Lobby Mode Controls (Party / Survival / Daily)")
 
             # 3. Lobby Modals (Help, Profile/Avatar, Settings)
@@ -480,27 +494,64 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#screenLobby")
             print("PASS [6/11]: Scoreboard 3-Page Results, Path Tracing, Rematch & New Board")
 
-            # 7. Survival Mode Core Experience
+            # 7. Survival Mode Core Experience (Difficulty Tiers, Escalating Drain, Pre-Swap Warning)
             page.click('#modeGroup [data-mode="survival"]')
+            assert_visible(page, "#survivalDiffSection")
+            page.click('#survivalDiffGroup [data-surv-skill="pro"]')
             page.click("#btnStartGame")
             assert_visible(page, "#screenGame")
             assert_visible(page, "#survivalStrip")
             stage = (page.locator("#survivalStageText").text_content() or "").strip()
-            assert "Stage 1" in stage, f"Unexpected #survivalStageText: '{stage}'"
+            assert "Stage 1" in stage and "Hard" in stage, f"Unexpected #survivalStageText: '{stage}'"
             assert_hidden(page, "#partyFeedCard")
+            assert page.evaluate("() => State.config.survivalSkill === 'pro'"), "Expected survivalSkill='pro'"
             assert page.evaluate("() => State.activeGridSize === 6"), "Expected State.activeGridSize === 6 in Survival mode"
             assert page.locator(".poggle-tile").count() == 16, "Expected 16 active tiles in Survival Stage 1"
             assert page.locator(".poggle-slot-locked").count() == 20, "Expected 20 locked outer slots in Survival Stage 1"
             assert page.evaluate("() => getDeadTileIndices(State.solvedWords, 36, State.board).length === 0"), "Expected 0 dead tiles in Survival mode"
 
+            surv_math = page.evaluate(
+                """() => {
+                  const earlyDrain = getSurvivalDrainRate(10, 4);
+                  const lateDrain = getSurvivalDrainRate(150, 6);
+                  State.elapsedSec = 0;
+                  const earlyBoost = computeSurvivalWordBoost("cat");
+                  State.elapsedSec = 140;
+                  const lateBoost = computeSurvivalWordBoost("cat");
+                  State.elapsedSec = 0;
+                  return { earlyDrain, lateDrain, earlyBoost, lateBoost };
+                }"""
+            )
+            assert surv_math["lateDrain"] > surv_math["earlyDrain"], f"Expected drain to scale up: {surv_math}"
+            assert surv_math["lateBoost"] < surv_math["earlyBoost"], f"Expected boost to decay: {surv_math}"
+
             surv_word, surv_path = pick_solved_word(page)
             swipe_path(page, surv_path)
             assert page.evaluate("() => State.foundWords.length === 1"), f"Survival swipe failed for '{surv_word}'"
+
+            # Expand to Stage 3 (6x6), verify 3s blinking warning & clean swap
+            page.evaluate(
+                """() => {
+                  triggerSurvivalExpansion();
+                  triggerSurvivalExpansion();
+                  State.pendingSwapIndices = pickPendingSwapIndices(getSurvivalTier().swapCount);
+                  applyPendingSwapWarningVisuals();
+                  State.elapsedSec = State.nextSwapAt - 2;
+                  updateSurvivalStrip();
+                }"""
+            )
+            warn_cnt = page.locator(".poggle-tile.tile-swap-warn").count()
+            assert warn_cnt == 4, f"Expected 4 blinking pre-swap tiles on Hard, got {warn_cnt}"
+            page.evaluate("() => triggerSurvivalTileSwap()")
+            assert page.locator(".poggle-tile.tile-swap-warn").count() == 0, "Expected pre-swap warnings cleared after swap"
+            assert page.evaluate("() => getDeadTileIndices(State.solvedWords, 36, State.board).length === 0"), "Expected 0 dead tiles after swap"
+
             page.click("#btnEndNow")
             assert_visible(page, "#screenScoreboard")
+            assert "Hard" in (page.locator("#winnerSubline").text_content() or ""), "Expected Hard difficulty in Survival scoreboard subline"
             page.click("#btnBackLobby")
             assert_visible(page, "#screenLobby")
-            print(f"PASS [7/11]: Survival Mode Core Experience (Stage 1 4x4 in 6x6 frame, word='{surv_word}')")
+            print(f"PASS [7/11]: Survival Mode Core Experience (Hard tier, scaling drain, blinking swap warn={warn_cnt}, word='{surv_word}')")
 
             # 8. Daily Puzzle Core Experience
             page.click('#modeGroup [data-mode="daily"]')
@@ -664,7 +715,22 @@ def run_e2e_checks(base_url: str) -> None:
             page.click("#btnGameExit")
             assert_visible(page, "#screenLobby")
 
-            # Second independent browser context opening ?room=K7M4XP deep link
+            # Lobby Win Stars (unit check via controller)
+            stars_ok = page.evaluate(
+                """() => {
+                  LiveRoomController.recordRoundWinners("TEST99", 1, [{ id: "u1", total: 20 }, { id: "u2", total: 12 }]);
+                  LiveRoomController.recordRoundWinners("TEST99", 1, [{ id: "u1", total: 20 }, { id: "u2", total: 12 }]); // idempotent
+                  LiveRoomController.recordRoundWinners("TEST99", 2, [{ id: "u1", total: 15 }, { id: "u2", total: 15 }]); // tie awards both
+                  const s1 = LiveRoomController.getStars("u1");
+                  const s2 = LiveRoomController.getStars("u2");
+                  const html = LiveRoomController.renderStarBadgeHtml(s1);
+                  sessionStorage.removeItem("poggle_room_stars_TEST99");
+                  return s1 === 2 && s2 === 1 && html.includes("★2");
+                }"""
+            )
+            assert stars_ok, "Lobby win stars tracking/idempotency/tie check failed"
+
+            # Second independent browser context opening ?room=K7M4XP deep link (default nickname 'You')
             ctx_b = browser.new_context(viewport={"width": 390, "height": 844})
             ctx_b.route(
                 re.compile(r"^https?://fonts\.(googleapis|gstatic)\.com/"),
@@ -687,10 +753,20 @@ def run_e2e_checks(base_url: str) -> None:
                 assert_visible(page_b, "#partyPanelJoin")
                 prefilled = page_b.locator("#roomJoinInput").input_value()
                 assert prefilled == "K7M4XP", f"Expected #roomJoinInput prefilled with 'K7M4XP', got '{prefilled}'"
+                assert_visible(page_b, "#avatarPickerModal")
+                assert_visible(page_b, "#avatarPromptBanner")
+                page_b.fill("#nicknameInput", "You")
+                page_b.click("#btnSaveNickname")
+                assert_visible(page_b, "#avatarPickerModal")
+                assert_visible(page_b, "#avatarPromptHint")
+                page_b.fill("#nicknameInput", "GuestStar")
+                page_b.click("#btnSaveNickname")
+                assert_hidden(page_b, "#avatarPickerModal")
+                assert page_b.evaluate("() => AvatarStore.getNickname()") == "GuestStar", "Expected custom name saved after prompt"
                 assert_no_overflow(page_b, "party room deep link mobile")
             finally:
                 ctx_b.close()
-            print("PASS [11/11]: Live Play Multiplayer (LiveParty ready, no sign-in UI, QR 0°/90° decode, 0–3 deterministic bots, ?room= deep link)")
+            print("PASS [11/11]: Live Play Multiplayer (no sign-in UI, name prompt gate, win stars, QR 0°/90° decode, 0–3 bots, ?room= deep link)")
         finally:
             browser.close()
 
