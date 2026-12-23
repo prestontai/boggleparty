@@ -244,30 +244,101 @@ const LiveRoomController = (() => {
     }).join("");
   }
 
-  const OPEN_ROOMS_CACHE_TTL_MS = 60 * 1000;
+  const OPEN_ROOMS_CACHE_TTL_MS = 15 * 1000;
   let openRoomsCache = null; // { ts, rooms }
+  let unsubOpenRooms = null;
+  let openRoomsAgeTimer = null;
+  let latestOpenRooms = null;
 
-  async function loadOpenRooms() {
-    if (isInRoom()) return;
-    const seq = ++openRoomsFetchSeq;
-    const listEl = document.getElementById("openRoomsList");
-    const hasFreshCache = !!(openRoomsCache && (Date.now() - openRoomsCache.ts) < OPEN_ROOMS_CACHE_TTL_MS);
-    if (hasFreshCache) {
-      renderOpenRooms(openRoomsCache.rooms);
-    } else if (listEl) {
-      listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">Checking open rooms…</div>`;
+  function isJoinModalOpen() {
+    const modal = document.getElementById("partyRoomModal");
+    return !!(modal && !modal.classList.contains("hidden") && activeTab === "join" && !isInRoom());
+  }
+
+  function detachOpenRoomsListener() {
+    if (unsubOpenRooms) {
+      try { unsubOpenRooms(); } catch (_) {}
+      unsubOpenRooms = null;
     }
-    if (!window.LiveParty || typeof window.LiveParty.fetchOpenRooms !== "function") {
-      if (!hasFreshCache) renderOpenRooms([], "Open rooms available when online.");
+    if (openRoomsAgeTimer) {
+      clearInterval(openRoomsAgeTimer);
+      openRoomsAgeTimer = null;
+    }
+  }
+
+  function startOpenRoomsAgeTimer() {
+    if (openRoomsAgeTimer) clearInterval(openRoomsAgeTimer);
+    openRoomsAgeTimer = setInterval(() => {
+      if (!isJoinModalOpen() || !latestOpenRooms || !window.LiveParty || typeof window.LiveParty.sortAndFilterOpenRooms !== "function") {
+        return;
+      }
+      const nowMs = typeof window.LiveParty.getServerNowMs === "function" ? window.LiveParty.getServerNowMs() : Date.now();
+      const myUid = lpState.user && lpState.user.uid ? lpState.user.uid : "";
+      const fresh = window.LiveParty.sortAndFilterOpenRooms(latestOpenRooms, {
+        nowMs,
+        myTzOffsetMin: new Date().getTimezoneOffset(),
+        myUid
+      });
+      if (fresh.length !== latestOpenRooms.length) {
+        latestOpenRooms = fresh;
+        openRoomsCache = { ts: Date.now(), rooms: fresh };
+        renderOpenRooms(fresh);
+      }
+    }, 30000);
+  }
+
+  async function loadOpenRooms(forceRefresh = false) {
+    if (isInRoom()) {
+      detachOpenRoomsListener();
       return;
     }
-    const res = await window.LiveParty.fetchOpenRooms(30);
-    if (seq !== openRoomsFetchSeq) return;
-    if (res && res.ok) {
-      openRoomsCache = { ts: Date.now(), rooms: res.rooms || [] };
-      renderOpenRooms(openRoomsCache.rooms);
-    } else if (!hasFreshCache) {
-      renderOpenRooms([], (res && res.message) || "Could not load open rooms right now.");
+    const seq = ++openRoomsFetchSeq;
+    const listEl = document.getElementById("openRoomsList");
+    if (forceRefresh) {
+      openRoomsCache = null;
+      latestOpenRooms = null;
+      detachOpenRoomsListener();
+      if (listEl) {
+        listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">Refreshing open rooms…</div>`;
+      }
+    }
+    if (!window.LiveParty || typeof window.LiveParty.fetchOpenRooms !== "function") {
+      renderOpenRooms([], "Connecting to Live Play…");
+      return;
+    }
+    const hasFreshCache = !forceRefresh && !!(openRoomsCache && (Date.now() - openRoomsCache.ts) < OPEN_ROOMS_CACHE_TTL_MS);
+    if (!forceRefresh) {
+      if (hasFreshCache) {
+        renderOpenRooms(openRoomsCache.rooms);
+      } else if (listEl) {
+        listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">Checking open rooms…</div>`;
+      }
+    }
+
+    if (typeof window.LiveParty.subscribeOpenRooms === "function" && !unsubOpenRooms) {
+      unsubOpenRooms = window.LiveParty.subscribeOpenRooms((res) => {
+        if (!isJoinModalOpen()) return;
+        if (res && res.ok) {
+          latestOpenRooms = res.rooms || [];
+          openRoomsCache = { ts: Date.now(), rooms: latestOpenRooms };
+          renderOpenRooms(latestOpenRooms);
+        } else if (!openRoomsCache || forceRefresh) {
+          renderOpenRooms([], (res && res.message) || "Could not load open rooms right now.");
+        }
+      }, 30);
+      startOpenRoomsAgeTimer();
+    }
+
+    if (forceRefresh || typeof window.LiveParty.subscribeOpenRooms !== "function") {
+      const res = await window.LiveParty.fetchOpenRooms(30);
+      if (seq !== openRoomsFetchSeq) return;
+      if (res && res.ok) {
+        latestOpenRooms = res.rooms || [];
+        openRoomsCache = { ts: Date.now(), rooms: latestOpenRooms };
+        renderOpenRooms(latestOpenRooms);
+      } else if (!hasFreshCache) {
+        renderOpenRooms([], (res && res.message) || "Could not load open rooms right now.");
+      }
     }
   }
 
@@ -288,9 +359,10 @@ const LiveRoomController = (() => {
     if (pHost) pHost.classList.toggle("hidden", activeTab !== "host");
     if (pJoin) pJoin.classList.toggle("hidden", activeTab !== "join");
     if (activeTab === "host") {
+      detachOpenRoomsListener();
       renderUI();
     } else {
-      loadOpenRooms();
+      loadOpenRooms(false);
     }
   }
 
@@ -641,6 +713,12 @@ const LiveRoomController = (() => {
       }
     }
 
+    if (isInRoom()) {
+      detachOpenRoomsListener();
+    } else if (isJoinModalOpen() && !unsubOpenRooms && window.LiveParty && nextState.ready) {
+      loadOpenRooms(false);
+    }
+
     if (pendingRoomCode && nextState.ready && !isInRoom() && (nextState.user || !pendingJoinAttempted)) {
       const code = pendingRoomCode;
       pendingRoomCode = "";
@@ -873,6 +951,40 @@ const LiveRoomController = (() => {
     if (wasInGameOrBoard) showScreen("lobby");
   }
 
+  let pendingLeaveOpts = null;
+
+  function closeLeaveConfirm() {
+    pendingLeaveOpts = null;
+    const modal = document.getElementById("leaveRoomConfirmModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  function requestLeaveRoom(opts = {}) {
+    if (!isInRoom()) {
+      leaveCurrentRoom();
+      if (opts && opts.closePartyModal) closeModal();
+      return;
+    }
+    pendingLeaveOpts = opts || {};
+    const code = lpState.roomCode || "";
+    const humanCount = Math.max(
+      (lpState.players || []).length,
+      (lpState.room && Array.isArray(lpState.room.memberIds) ? lpState.room.memberIds.length : 1)
+    );
+    const msgEl = document.getElementById("leaveRoomConfirmMsg");
+    if (msgEl) {
+      if (isHost() && humanCount > 1) {
+        msgEl.textContent = `You're hosting Room ${code}. Leaving will pass host to the next player.`;
+      } else if (isHost()) {
+        msgEl.textContent = `Leaving will close Room ${code}.`;
+      } else {
+        msgEl.textContent = `Leave Room ${code} and return to solo lobby?`;
+      }
+    }
+    const modal = document.getElementById("leaveRoomConfirmModal");
+    if (modal) modal.classList.remove("hidden");
+  }
+
   function copyShareLink() {
     if (!window.LiveParty) return;
     const url = window.LiveParty.getShareUrl();
@@ -1017,8 +1129,8 @@ const LiveRoomController = (() => {
     const aStatus = document.getElementById("partyAuthStatus");
     if (aStatus && !lpState.initError && !lpState.authError) aStatus.classList.add("hidden");
     const targetTab = tab || (isInRoom() ? "host" : "join");
-    setTab(targetTab);
     modal.classList.remove("hidden");
+    setTab(targetTab);
     renderUI();
     if (window.LiveParty && !lpState.user && typeof window.LiveParty.ensureSession === "function") {
       window.LiveParty.ensureSession().catch(() => {});
@@ -1027,6 +1139,7 @@ const LiveRoomController = (() => {
 
   function closeModal() {
     stopScanner();
+    detachOpenRoomsListener();
     const modal = document.getElementById("partyRoomModal");
     if (modal) modal.classList.add("hidden");
   }
@@ -1155,16 +1268,29 @@ const LiveRoomController = (() => {
 
     bind("btnCopyRoomLink", copyShareLink);
     bind("btnNativeShareRoom", nativeShare);
-    bind("btnLeaveLiveRoom", () => { leaveCurrentRoom(); closeModal(); });
-    bind("btnPartyLeaveBanner", leaveCurrentRoom);
-    bind("menuBtnLeaveRoom", leaveCurrentRoom);
+    bind("btnLeaveLiveRoom", () => requestLeaveRoom({ closePartyModal: true }));
+    bind("btnPartyLeaveBanner", () => requestLeaveRoom());
+    bind("menuBtnLeaveRoom", () => requestLeaveRoom());
+    bind("btnCancelLeaveRoom", closeLeaveConfirm);
+    bind("btnConfirmLeaveRoom", async () => {
+      const opts = pendingLeaveOpts || {};
+      closeLeaveConfirm();
+      await leaveCurrentRoom();
+      if (opts.closePartyModal) closeModal();
+    });
+    const leaveConfirmModal = document.getElementById("leaveRoomConfirmModal");
+    if (leaveConfirmModal) {
+      leaveConfirmModal.addEventListener("click", (e) => {
+        if (e.target === leaveConfirmModal) closeLeaveConfirm();
+      });
+    }
 
     bind("btnStartQrScan", () => {
       if (scanning) stopScanner();
       else startScanner();
     });
     bind("btnStopQrScan", stopScanner);
-    bind("btnRefreshOpenRooms", loadOpenRooms);
+    bind("btnRefreshOpenRooms", () => loadOpenRooms(true));
 
     const openRoomsList = document.getElementById("openRoomsList");
     if (openRoomsList) {
@@ -1217,6 +1343,8 @@ const LiveRoomController = (() => {
     hostStartRound,
     hostReturnToLobby,
     leaveCurrentRoom,
+    requestLeaveRoom,
+    closeLeaveConfirm,
     consumeUrlParamsOnBoot,
     recordRoundWinners,
     getStars,

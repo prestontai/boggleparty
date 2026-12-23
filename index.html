@@ -705,7 +705,7 @@
           </div>
           <div id="avatarPromptHint" class="hidden mt-1.5 text-[11px] font-bold text-amber-300"></div>
         </div>
-        <div id="avatarPickerGrid" class="grid grid-cols-4 gap-2"></div>
+        <div id="avatarPickerGrid" class="grid grid-cols-3 gap-2"></div>
       </div>
     </div>
 
@@ -871,6 +871,19 @@
               <div id="partyShareFeedback" class="hidden text-center text-[11px] font-bold text-[#32f58c]"></div>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: CONFIRM LEAVE LIVE ROOM ================= -->
+    <div id="leaveRoomConfirmModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-3">
+      <div class="bp-card w-full max-w-xs rounded-3xl p-4 space-y-3 text-center">
+        <div class="text-2xl leading-none">🚪</div>
+        <h2 class="font-display text-lg font-black text-[#ffe600]">Leave Room?</h2>
+        <p id="leaveRoomConfirmMsg" class="text-xs font-bold text-purple-100 leading-snug">Are you sure you want to leave this Live Play room?</p>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="btnCancelLeaveRoom" type="button" class="seg-btn rounded-xl py-2.5 text-xs font-extrabold">Stay</button>
+          <button id="btnConfirmLeaveRoom" type="button" class="rounded-xl border-2 border-[#170838] bg-rose-600/90 py-2.5 text-xs font-extrabold text-white hover:bg-rose-500 active:scale-95 transition">Leave Room</button>
         </div>
       </div>
     </div>

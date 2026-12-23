@@ -2677,6 +2677,10 @@
       startRound(true);
     });
     function exitToLobby() {
+      if (State.isLiveRound && typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom() && !LiveRoomController.isHost()) {
+        LiveRoomController.requestLeaveRoom();
+        return;
+      }
       clearTimers();
       if (typeof newHighTimer !== "undefined" && newHighTimer) {
         clearTimeout(newHighTimer);
@@ -3048,7 +3052,7 @@
       if (!el) {
         el = document.createElement("div");
         el.id = "updateStatusToast";
-        el.className = "fixed bottom-5 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border-2 border-[#1e0338] px-4 py-2 text-xs font-extrabold shadow-xl transition-opacity duration-300";
+        el.className = "pointer-events-none fixed bottom-5 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border-2 border-[#1e0338] px-4 py-2 text-xs font-extrabold shadow-xl transition-opacity duration-300";
         document.body.appendChild(el);
       }
       el.style.background = isError ? "#ff2e93" : "#32f58c";
@@ -3155,10 +3159,21 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v79";
+    const APP_VERSION = "v80";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v80",
+        date: "Dec 23, 2026",
+        title: "Live Open Rooms Fix, Blooper Avatar & Polish",
+        items: [
+          "Fixed Open Rooms query ordering and added live real-time Open Rooms updates while browsing",
+          "Added confirmation prompt before leaving Live Play rooms",
+          "Added custom Blooper cat avatar in Profile & Avatar",
+          "Sponsored promo card on Almost Words now dismisses after tapping its action button"
+        ]
+      },
       {
         version: "v79",
         date: "Dec 23, 2026",
@@ -3468,6 +3483,12 @@
       const helpModalEl = document.getElementById("helpModal");
       if (helpModalEl && !helpModalEl.classList.contains("hidden")) {
         helpModalEl.classList.add("hidden");
+        armNavGuard();
+        return;
+      }
+      const leaveConfirmEl = document.getElementById("leaveRoomConfirmModal");
+      if (leaveConfirmEl && !leaveConfirmEl.classList.contains("hidden") && typeof LiveRoomController !== "undefined") {
+        LiveRoomController.closeLeaveConfirm();
         armNavGuard();
         return;
       }

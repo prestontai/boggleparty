@@ -12,7 +12,7 @@ Offline-capable, zero-build word game PWA with **84,040** words, **Party**, **Su
 - **84,040-Word Offline Dictionary & Zero Dead Letters:** Compressed prefix-encoded word bank (`data.js`) and trie solver (`engine.js`) ensure every tile on every board participates in at least one valid word.
 - **Tactile Controls & Feedback:** 8-way swipe with inscribed-circle hitboxes and rubber-band trail, tap-to-spell, full keyboard support (`Enter` submit, `Space` rotate `90°`, `Esc` clear), hints, pause/resume, wake lock, and seasonal themes.
 - **Built-in Audio & British Voiceovers:** Procedural Web Audio SFX (`Soft Keys` / `Creamy`), `Chord` / `Minimal` word chimes, and 12 embedded base64 British woman MP3 voiceover clips.
-- **Progression & Personalization:** `120` achievements across 6 categories (`Easy`, `Difficult`, `Grindy`, `Silly`, `Live Play`, `Daily`), `8` custom cartoon SVG avatars with custom nicknames (1–10 chars), and local lifetime stats/history stored in `localStorage` + `IndexedDB`.
+- **Progression & Personalization:** `120` achievements across 6 categories (`Easy`, `Difficult`, `Grindy`, `Silly`, `Live Play`, `Daily`), `9` avatars (8 cartoon SVG avatars + custom Blooper cat photo) with custom nicknames (1–10 chars), and local lifetime stats/history stored in `localStorage` + `IndexedDB`.
 
 ## Screenshots
 
@@ -41,8 +41,8 @@ Zero-build static PWA (no bundler or `npm` install needed; Tailwind CSS via CDN)
 | [engine.js](engine.js) | Dictionary trie loader, seeded RNG, board generator, dead-tile repair, and solver |
 | [data.js](data.js) | Compressed 84K word bank and common-word frequency list |
 | [audio.js](audio.js) | Web Audio SFX synthesizer and 12 embedded base64 British voiceover clips |
-| [avatars.js](avatars.js) | 8 cartoon SVG avatars, nickname persistence, live profile sync, and promo cards |
-| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v79"`, cross-origin API bypass) |
+| [avatars.js](avatars.js) | 9 avatars (8 cartoon SVG + Blooper photo), nickname persistence, live profile sync, and promo cards |
+| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v80"`, cross-origin API bypass) |
 | [manifest.json](manifest.json) | PWA web app manifest |
 | [firestore.rules](firestore.rules) | Cloud Firestore security rules for `/rooms`, `/players`, sealed `/submissions`, `/profiles`, and `/dailyScores` |
 

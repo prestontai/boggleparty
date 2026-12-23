@@ -318,6 +318,11 @@ def run_e2e_checks(base_url: str) -> None:
             # Reopen and click a non-active avatar (selecting an avatar also auto-closes modal, avatars.js:273)
             page.click("#btnOpenAvatarPicker")
             assert_visible(page, "#avatarPickerModal")
+            assert page.locator("#avatarPickerGrid [data-avatar-id]").count() == 9, "Expected 9 avatars in #avatarPickerGrid"
+            blooper_btn = page.locator('#avatarPickerGrid [data-avatar-id="blooper"]')
+            assert blooper_btn.count() == 1 and "Blooper" in (blooper_btn.text_content() or ""), "Expected Blooper avatar option"
+            assert blooper_btn.locator('img[src^="data:image/jpeg;base64,"]').count() == 1, "Expected embedded JPEG data URI for Blooper avatar"
+            assert_no_overflow(page, "avatar picker modal mobile")
             other_avatar = page.locator("#avatarPickerGrid [data-avatar-id]:not(.border-\\[\\#32f58c\\])").first
             assert other_avatar.count() == 1, "Expected at least one non-active avatar option"
             other_avatar.click()
@@ -474,6 +479,9 @@ def run_e2e_checks(base_url: str) -> None:
             page.click("#resultsTabAlmost")
             page.wait_for_timeout(350)
             assert "active" in (page.locator("#resultsTabAlmost").get_attribute("class") or ""), "Expected #resultsTabAlmost active"
+            assert_visible(page, "#resultsPromoCard [data-promo-cta]")
+            page.click("#resultsPromoCard [data-promo-cta]")
+            assert_hidden(page, "#resultsPromoCard")
             almost_btns = page.locator(".almost-word-btn")
             if almost_btns.count() > 0:
                 almost_btns.first.click()
@@ -805,13 +813,17 @@ def run_e2e_checks(base_url: str) -> None:
                 """() => {
                   return window.LiveParty.parseRoomInput("https://prestontai.github.io/poggleparty/?room=K7M4XP") === "K7M4XP"
                     && window.LiveParty.parseRoomInput("k7m4xp") === "K7M4XP"
-                    && window.LiveParty.parseRoomInput("bad") === null;
+                    && window.LiveParty.parseRoomInput("bad") === null
+                    && typeof window.LiveParty.subscribeOpenRooms === "function";
                 }"""
             )
             assert parse_ok, "window.LiveParty.parseRoomInput failed validation"
 
             for removed_sel in ("#btnGoogleSignIn", "#partyAuthPanel", "#btnPartySignOut", "#inputQrImage"):
                 assert page.locator(removed_sel).count() == 0, f"Expected removed element '{removed_sel}' to be absent"
+            assert page.locator("#leaveRoomConfirmModal").count() == 1, "Expected #leaveRoomConfirmModal in DOM"
+            assert_hidden(page, "#leaveRoomConfirmModal")
+            assert page.evaluate("() => typeof LiveRoomController.requestLeaveRoom === 'function'"), "Expected LiveRoomController.requestLeaveRoom"
 
             page.click("#btnOpenPartyRoom")
             assert_visible(page, "#partyRoomModal")

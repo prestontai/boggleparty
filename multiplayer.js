@@ -61,6 +61,7 @@ let app = null;
 let auth = null;
 let db = null;
 let authPromise = null;
+let initPromise = null;
 let unsubRoom = null;
 let unsubPlayers = null;
 let unsubSubmissions = null;
@@ -548,6 +549,9 @@ function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
 }
 
 async function ensureAnonymousSession() {
+  if (!auth && initPromise) {
+    try { await initPromise; } catch (_) {}
+  }
   if (!auth) {
     return { ok: false, message: "Live Play is still loading. Please try again." };
   }
@@ -1406,6 +1410,52 @@ function sortAndFilterOpenRooms(rooms, opts = {}) {
   return filtered;
 }
 
+function buildOpenRoomsQuery(cap, useOrderBy = true) {
+  const constraints = [
+    where("status", "==", "lobby"),
+    where("isPublic", "==", true)
+  ];
+  if (useOrderBy) constraints.push(orderBy("updatedAt", "desc"));
+  constraints.push(limit(cap));
+  return query(collection(db, "rooms"), ...constraints);
+}
+
+function extractRawRooms(snap) {
+  const raw = [];
+  snap.forEach((d) => {
+    const data = d.data() || {};
+    const updatedAtMs = (data.updatedAt && typeof data.updatedAt.toMillis === "function")
+      ? data.updatedAt.toMillis()
+      : ((data.createdAt && typeof data.createdAt.toMillis === "function")
+          ? data.createdAt.toMillis()
+          : 0);
+    raw.push({
+      ...data,
+      roomCode: typeof data.roomCode === "string" && data.roomCode ? data.roomCode : d.id,
+      updatedAtMs
+    });
+  });
+  return raw;
+}
+
+async function hydrateOpenRooms(raw) {
+  const filtered = sortAndFilterOpenRooms(raw, {
+    nowMs: getServerNowMs(),
+    myTzOffsetMin: new Date().getTimezoneOffset(),
+    myUid: auth && auth.currentUser ? auth.currentUser.uid : "",
+    maxAgeMs: OPEN_ROOM_MAX_AGE_MS
+  });
+  const hostProfiles = await fetchProfilesByUids(filtered.map((r) => r.hostUid));
+  return filtered.map((r) => {
+    const prof = r.hostUid ? hostProfiles.get(r.hostUid) : null;
+    return {
+      ...r,
+      hostName: sanitizeName((prof && prof.name) || "Host"),
+      hostAvatarId: sanitizeAvatarId((prof && prof.avatarId) || "shiba_pup")
+    };
+  });
+}
+
 async function fetchOpenRooms(maxRooms = 30) {
   const session = await ensureAnonymousSession();
   if (!session.ok || !auth || !auth.currentUser || !db) {
@@ -1415,50 +1465,98 @@ async function fetchOpenRooms(maxRooms = 30) {
       message: session.message || "Open rooms unavailable offline."
     };
   }
+  const cap = clampInt(maxRooms, 1, 30, 30);
   try {
-    const cap = clampInt(maxRooms, 1, 30, 30);
-    const q = query(
-      collection(db, "rooms"),
-      where("status", "==", "lobby"),
-      where("isPublic", "==", true),
-      limit(cap)
-    );
-    const snap = await getDocs(q);
-    const raw = [];
-    snap.forEach((d) => {
-      const data = d.data() || {};
-      const updatedAtMs = (data.updatedAt && typeof data.updatedAt.toMillis === "function")
-        ? data.updatedAt.toMillis()
-        : 0;
-      raw.push({
-        ...data,
-        roomCode: typeof data.roomCode === "string" && data.roomCode ? data.roomCode : d.id,
-        updatedAtMs
-      });
-    });
-    const filtered = sortAndFilterOpenRooms(raw, {
-      nowMs: getServerNowMs(),
-      myTzOffsetMin: new Date().getTimezoneOffset(),
-      myUid: auth.currentUser.uid,
-      maxAgeMs: OPEN_ROOM_MAX_AGE_MS
-    });
-    const hostProfiles = await fetchProfilesByUids(filtered.map((r) => r.hostUid));
-    const rooms = filtered.map((r) => {
-      const prof = r.hostUid ? hostProfiles.get(r.hostUid) : null;
-      return {
-        ...r,
-        hostName: sanitizeName((prof && prof.name) || "Host"),
-        hostAvatarId: sanitizeAvatarId((prof && prof.avatarId) || "shiba_pup")
-      };
-    });
+    let snap;
+    try {
+      snap = await getDocs(buildOpenRoomsQuery(cap, true));
+    } catch (err) {
+      if (err && err.code === "failed-precondition") {
+        snap = await getDocs(buildOpenRoomsQuery(cap, false));
+      } else {
+        throw err;
+      }
+    }
+    const raw = extractRawRooms(snap);
+    const rooms = await hydrateOpenRooms(raw);
     return { ok: true, rooms };
-  } catch (_) {
+  } catch (err) {
+    console.warn("Open rooms fetch failed:", (err && err.code) || err);
     return {
       ok: false,
       rooms: [],
       message: "Could not load open rooms right now."
     };
   }
+}
+
+function subscribeOpenRooms(onUpdate, maxRooms = 30) {
+  let cancelled = false;
+  let activeUnsub = null;
+  let snapSeq = 0;
+  let fallbackUsed = false;
+  const cap = clampInt(maxRooms, 1, 30, 30);
+  const safeNotify = (payload) => {
+    if (!cancelled && typeof onUpdate === "function") onUpdate(payload);
+  };
+
+  const attach = (useOrderBy) => {
+    if (cancelled || !db) return;
+    if (activeUnsub) {
+      try { activeUnsub(); } catch (_) {}
+      activeUnsub = null;
+    }
+    activeUnsub = onSnapshot(
+      buildOpenRoomsQuery(cap, useOrderBy),
+      async (snap) => {
+        if (cancelled) return;
+        if (snap.empty && snap.metadata && snap.metadata.fromCache) return;
+        const seq = ++snapSeq;
+        const raw = extractRawRooms(snap);
+        try {
+          const rooms = await hydrateOpenRooms(raw);
+          if (cancelled || seq !== snapSeq) return;
+          safeNotify({ ok: true, rooms, raw });
+        } catch (err) {
+          if (cancelled || seq !== snapSeq) return;
+          console.warn("Open rooms hydrate failed:", (err && err.code) || err);
+          safeNotify({ ok: false, rooms: [], message: "Could not load open rooms right now." });
+        }
+      },
+      (err) => {
+        if (cancelled) return;
+        if (!fallbackUsed && err && err.code === "failed-precondition") {
+          fallbackUsed = true;
+          attach(false);
+          return;
+        }
+        console.warn("Open rooms stream error:", (err && err.code) || err);
+        safeNotify({ ok: false, rooms: [], message: "Could not load open rooms right now." });
+      }
+    );
+  };
+
+  (async () => {
+    const session = await ensureAnonymousSession();
+    if (cancelled) return;
+    if (!session.ok || !auth || !auth.currentUser || !db) {
+      safeNotify({
+        ok: false,
+        rooms: [],
+        message: session.message || "Open rooms unavailable offline."
+      });
+      return;
+    }
+    attach(true);
+  })();
+
+  return () => {
+    cancelled = true;
+    if (activeUnsub) {
+      try { activeUnsub(); } catch (_) {}
+      activeUnsub = null;
+    }
+  };
 }
 
 window.LiveParty = {
@@ -1485,6 +1583,7 @@ window.LiveParty = {
   returnToRoomLobby,
   sortAndFilterOpenRooms,
   fetchOpenRooms,
+  subscribeOpenRooms,
   rankDailyEntries,
   resolveDailyEntriesWithProfiles,
   submitDailyScore,
@@ -1526,4 +1625,4 @@ async function init() {
   }
 }
 
-init();
+initPromise = init();
