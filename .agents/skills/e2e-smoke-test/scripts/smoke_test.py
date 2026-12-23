@@ -466,6 +466,9 @@ def run_e2e_checks(base_url: str) -> None:
             assert "animation-delay:260ms" in card0_style and "animation-delay:0ms" in card2_style, (
                 f"Expected bottom-up stagger delays (260ms -> 0ms), got card0='{card0_style}', card2='{card2_style}'"
             )
+            assert_visible(page, "#newAchBanner")
+            page.click("#newAchBanner")
+            assert_hidden(page, "#newAchBanner")
             assert "SmokeTest" in (page.locator("#podiumGrid").text_content() or ""), "Expected 'SmokeTest' in podium"
 
             page.click("#resultsTabAlmost")

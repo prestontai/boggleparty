@@ -255,6 +255,13 @@
           if (scoreRevealRaf || scoreRevealDelayTimer) cancelScoreReveal(true);
         }, true);
       }
+      const newAchBannerEl = document.getElementById("newAchBanner");
+      if (newAchBannerEl) {
+        newAchBannerEl.addEventListener("click", () => {
+          newAchBannerEl.classList.add("hidden");
+          if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
+        });
+      }
       if (!vp) return;
       let startX = 0, startY = 0, tracking = false;
       vp.addEventListener("touchstart", (e) => {
@@ -2470,7 +2477,9 @@
         const achBanner = document.getElementById("newAchBanner");
         if (achBanner) {
           if (newlyUnlocked.length) {
-            achBanner.textContent = `🏅 Achievement${newlyUnlocked.length > 1 ? "s" : ""} Unlocked: ` + newlyUnlocked.map(a => `${a.icon} ${a.title}`).join(" · ");
+            const achListText = `🏅 Achievement${newlyUnlocked.length > 1 ? "s" : ""} Unlocked: `
+              + newlyUnlocked.map(a => `${a.icon} ${a.title}`).join(" · ");
+            achBanner.innerHTML = `<span class="flex items-center justify-between gap-2"><span class="min-w-0">${escapeHtml(achListText)}</span><span class="shrink-0 opacity-80" aria-hidden="true">✕</span></span>`;
             achBanner.classList.remove("hidden");
           } else {
             achBanner.classList.add("hidden");
@@ -3146,10 +3155,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v78";
+    const APP_VERSION = "v79";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v79",
+        date: "Dec 23, 2026",
+        title: "Dismissible Results Achievements Banner",
+        items: [
+          "Tap the unlocked achievements banner on the results screen to dismiss it"
+        ]
+      },
       {
         version: "v78",
         date: "Dec 23, 2026",
