@@ -1,0 +1,569 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: rooms
+// Document ID: {roomCode} — 6-character unambiguous uppercase code
+//              (^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$)
+// Fields (15 total, PII-free):
+//   - roomCode: string (required, immutable, matches document ID)
+//   - hostUid: string (required, 1-128 chars, must be in memberIds)
+//   - memberIds: list<string> (required, 1-8 unique UIDs, FIFO order preserved)
+//   - status: string (required, enum: 'lobby' | 'playing' | 'finished')
+//   - boardNum: int (required, 0-999, strictly +1 on every new/rematch round)
+//   - roundSeed: string (required, ^[a-zA-Z0-9|_:-]{0,64}$; non-empty when playing)
+//   - roundStartAt: timestamp (required, equals request.time on entry to playing)
+//   - finishedAt: timestamp (required, <= request.time on create, equals request.time on playing->finished)
+//   - gridSize: int (required, enum: 4 | 5 | 6; immutable during playing/finished)
+//   - minLen: int (required, enum: 3 | 4 | 5; immutable during playing/finished)
+//   - timerSec: int (required, enum: 30 | 60 | 90 | 120 | 180; immutable during playing/finished)
+//   - botCount: int (required, 0-3, memberIds.size() + botCount <= 8; immutable during playing/finished)
+//   - botSkill: string (required, enum: 'casual' | 'sharp' | 'pro'; immutable during playing/finished)
+//   - createdAt: timestamp (required, immutable, equals request.time on create)
+//   - updatedAt: timestamp (required, equals request.time on create/update)
+//
+// Subcollection: rooms/{roomCode}/players
+// Document ID: {playerUid} — authenticated player's UID
+// Fields (8 total, PII-free; no plaintext words stored here):
+//   - uid: string (required, immutable, matches document ID, 1-128 chars)
+//   - name: string (required, printable ASCII 1-10 chars excluding HTML/control/bidi, non-blank)
+//   - avatarId: string (required, ^[a-zA-Z0-9_-]{1,32}$)
+//   - roundNum: int (required, 0-999, <= parent room.boardNum)
+//   - liveScore: int (required, 0-99999, <= liveWordCount * 24)
+//   - liveWordCount: int (required, 0-400)
+//   - submittedRound: int (required, 0-999, write-once per boardNum, atomically coupled to submissions/{playerUid})
+//   - updatedAt: timestamp (required, equals request.time on create/update)
+//
+// Subcollection: rooms/{roomCode}/submissions
+// Document ID: {playerUid} — authenticated player's UID (sealed until caller submits or window closes)
+// Fields (6 total, PII-free):
+//   - uid: string (required, immutable, matches document ID, 1-128 chars)
+//   - boardNum: int (required, 1-999, matches parent room.boardNum, strictly monotonic per write)
+//   - wordsCsv: string (required, 0-10000 chars, lowercase ASCII words >= room.minLen, <= 24 chars, unique, <= 400)
+//   - wordCount: int (required, 0-400, equals wordsCsv word count)
+//   - score: int (required, 0-99999, <= wordCount * 24)
+//   - updatedAt: timestamp (required, equals request.time on create/update)
+//
+// Security note (Live Play — client-direct Firestore, no server-side adjudication):
+//   Because Live Play uses client-direct Firestore with no Cloud Functions /
+//   Admin SDK, board-path legality, dictionary membership, and liveScore
+//   calculation remain client-trusted (live in-game roster scores can be
+//   inflated up to liveWordCount * 24; playing -> finished and playing -> lobby
+//   require >= 2s elapsed, while finished -> lobby is immediate so hosts can
+//   return to the lobby cleanly). Sealing plaintext wordsCsv in
+//   /submissions/{playerUid} blocks word-sniping during the post-round window
+//   without adding commit-reveal latency; honest clients recompute final
+//   standings from dictionary- and path-verified words.
+//
+// ===============================================================
+// Access Matrix
+// ===============================================================
+// /rooms/{roomCode}
+//   - get:    Authenticated user when room does not exist yet, is in 'lobby', or caller is in memberIds
+//   - list:   Authenticated user whose UID is in resource.data.memberIds (no global enumeration)
+//   - create: Authenticated creator as sole member & host in 'lobby' (boardNum == 0, valid schema)
+//   - update: Exactly one of 4 narrow branches (all require isValidRoom & updatedAt == request.time):
+//               (1) Host strict state-machine transition:
+//                     - lobby -> lobby: rules/bots editable; boardNum/roundSeed/roundStartAt/finishedAt locked
+//                     - lobby|finished -> playing: boardNum +1 (>=1), roundSeed non-empty,
+//                       >=2 total slots, roundStartAt == request.time, rules/bots/finishedAt locked
+//                     - playing -> finished: finishedAt == request.time, >= 2s elapsed since roundStartAt,
+//                       boardNum/roundSeed/roundStartAt/rules/bots all locked
+//                     - playing -> lobby: >= 2s elapsed since roundStartAt, round metadata/rules locked
+//                     - finished -> lobby: immediate, round metadata/rules locked
+//                     (lobby->finished, playing->playing, and finished->finished are denied)
+//               (2) Host leave handoff (FIFO removeAll([self]); hostUid == remaining[0])
+//               (3) Guest self-join in 'lobby' (memberIds.size() + botCount < 8; FIFO concat([self]))
+//               (4) Non-host self-leave (FIFO removeAll([self]))
+//   - delete: Host only when sole remaining member (memberIds == [request.auth.uid])
+//
+// /rooms/{roomCode}/players/{playerUid}
+//   - get/list: Authenticated members of the parent room only (isRoomMember)
+//   - create:   Owner only & parent room member, zeroed stats
+//   - update:   Owner only & parent room member, uid immutable, valid schema, updatedAt == request.time,
+//               and exactly one of 4 branches:
+//                 (1) Profile-only update (name, avatarId, updatedAt)
+//                 (2) Clean round reset for a new boardNum (submittedRound < room.boardNum)
+//                 (3) Live score update during active round (submittedRound < room.boardNum,
+//                     within timerSec + 15s of roundStartAt)
+//                 (4) Write-once final submit marker (atomically coupled via existsAfter/getAfter to
+//                     /submissions/{playerUid} within isSubmitWindowOpen)
+//   - delete:   Owner (when room gone, no longer a member, or sole host) OR
+//               parent room host cleaning up an orphan doc no longer in memberIds.
+//
+// /rooms/{roomCode}/submissions/{playerUid}
+//   - get:      Parent room member who owns the doc, has submitted for current boardNum, or after window closes
+//   - list:     Parent room member who has submitted for current boardNum, or after window closes (query-safe)
+//   - create:   Owner only & parent room member, valid schema for room.minLen, within isSubmitWindowOpen,
+//               atomically coupled via existsAfter/getAfter to /players/{playerUid}.submittedRound == boardNum
+//   - update:   Same as create, plus uid immutable & resource.data.boardNum < room.boardNum (write-once per boardNum)
+//   - delete:   Owner when room no longer exists, OR sole host deleting self atomically with room deletion,
+//               OR host cleaning up a non-member orphan doc in 'lobby' or as sole remaining member.
+//
+// Default: Deny all other paths.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------
+    // Helper Functions
+    // ---------------------------------------------------------------
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function roomExists(roomCode) {
+      return exists(/databases/$(database)/documents/rooms/$(roomCode));
+    }
+
+    function roomData(roomCode) {
+      return get(/databases/$(database)/documents/rooms/$(roomCode)).data;
+    }
+
+    function isRoomMember(roomCode) {
+      return isAuthenticated()
+        && roomExists(roomCode)
+        && request.auth.uid in roomData(roomCode).memberIds;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isSubmitWindowOpen(room) {
+      return (
+        room.status == 'finished'
+        && request.time >= room.finishedAt
+        && request.time <= room.finishedAt + duration.value(15, 's')
+        && request.time <= room.roundStartAt + duration.value(room.timerSec + 25, 's')
+      ) || (
+        room.status == 'playing'
+        && request.time >= room.roundStartAt + duration.value(room.timerSec + 1, 's')
+        && request.time <= room.roundStartAt + duration.value(room.timerSec + 25, 's')
+      );
+    }
+
+    function isSubmitWindowClosed(room) {
+      return room.status == 'lobby'
+        || (
+          room.status == 'finished'
+          && (
+            request.time > room.finishedAt + duration.value(15, 's')
+            || request.time > room.roundStartAt + duration.value(room.timerSec + 25, 's')
+          )
+        )
+        || (
+          room.status == 'playing'
+          && request.time > room.roundStartAt + duration.value(room.timerSec + 25, 's')
+        );
+    }
+
+    function hasSubmittedCurrentRound(roomCode) {
+      return roomData(roomCode).boardNum >= 1
+        && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid))
+        && get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.submittedRound == roomData(roomCode).boardNum;
+    }
+
+    function isValidWordsCsvForMinLen(wordsCsv, minLen) {
+      return wordsCsv == ''
+        || (minLen == 3 && wordsCsv.matches('^[a-z]{3,24}(,[a-z]{3,24})*$'))
+        || (minLen == 4 && wordsCsv.matches('^[a-z]{4,24}(,[a-z]{4,24})*$'))
+        || (minLen == 5 && wordsCsv.matches('^[a-z]{5,24}(,[a-z]{5,24})*$'));
+    }
+
+    function isValidRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode', 'hostUid', 'memberIds', 'status', 'boardNum',
+          'roundSeed', 'roundStartAt', 'finishedAt', 'gridSize', 'minLen',
+          'timerSec', 'botCount', 'botSkill', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode', 'hostUid', 'memberIds', 'status', 'boardNum',
+          'roundSeed', 'roundStartAt', 'finishedAt', 'gridSize', 'minLen',
+          'timerSec', 'botCount', 'botSkill', 'createdAt', 'updatedAt'
+        ])
+        && roomCode.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$')
+        && data.roomCode is string
+        && data.roomCode == roomCode
+        && data.hostUid is string
+        && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+        && data.memberIds is list
+        && data.memberIds.size() >= 1 && data.memberIds.size() <= 8
+        && data.memberIds.toSet().size() == data.memberIds.size()
+        && data.hostUid in data.memberIds
+        && data.status is string
+        && data.status in ['lobby', 'playing', 'finished']
+        && data.boardNum is int
+        && data.boardNum >= 0 && data.boardNum <= 999
+        && data.roundSeed is string
+        && data.roundSeed.matches('^[a-zA-Z0-9|_:-]{0,64}$')
+        && data.roundStartAt is timestamp
+        && data.finishedAt is timestamp
+        && data.gridSize is int
+        && data.gridSize in [4, 5, 6]
+        && data.minLen is int
+        && data.minLen in [3, 4, 5]
+        && data.timerSec is int
+        && data.timerSec in [30, 60, 90, 120, 180]
+        && data.botCount is int
+        && data.botCount >= 0 && data.botCount <= 3
+        && data.memberIds.size() + data.botCount <= 8
+        && data.botSkill is string
+        && data.botSkill in ['casual', 'sharp', 'pro']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'avatarId', 'roundNum', 'liveScore',
+          'liveWordCount', 'submittedRound', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'avatarId', 'roundNum', 'liveScore',
+          'liveWordCount', 'submittedRound', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.name is string
+        && data.name.matches('^[ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]{1,10}$')
+        && data.name.trim().size() >= 1
+        && data.avatarId is string
+        && data.avatarId.matches('^[a-zA-Z0-9_-]{1,32}$')
+        && data.roundNum is int
+        && data.roundNum >= 0 && data.roundNum <= 999
+        && data.liveScore is int
+        && data.liveScore >= 0 && data.liveScore <= 99999
+        && data.liveWordCount is int
+        && data.liveWordCount >= 0 && data.liveWordCount <= 400
+        && data.liveScore <= data.liveWordCount * 24
+        && data.submittedRound is int
+        && data.submittedRound >= 0 && data.submittedRound <= 999
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubmission(data, minLen) {
+      return data.keys().hasAll([
+          'uid', 'boardNum', 'wordsCsv', 'wordCount', 'score', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'boardNum', 'wordsCsv', 'wordCount', 'score', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.boardNum is int
+        && data.boardNum >= 1 && data.boardNum <= 999
+        && data.wordCount is int
+        && data.wordCount >= 0 && data.wordCount <= 400
+        && data.score is int
+        && data.score >= 0 && data.score <= 99999
+        && data.score <= data.wordCount * 24
+        && data.wordsCsv is string
+        && data.wordsCsv.size() <= 10000
+        && data.wordsCsv.size() <= data.wordCount * 25
+        && isValidWordsCsvForMinLen(data.wordsCsv, minLen)
+        && (
+          (data.wordsCsv == '' && data.wordCount == 0 && data.score == 0)
+          || (
+            data.wordsCsv.size() > 0
+            && data.wordsCsv.split(',').size() == data.wordCount
+            && data.wordsCsv.split(',').toSet().size() == data.wordCount
+          )
+        )
+        && data.updatedAt is timestamp;
+    }
+
+    function isHostNormalUpdate() {
+      return resource.data.hostUid == request.auth.uid
+        && areImmutableFieldsUnchanged(['roomCode', 'hostUid', 'memberIds', 'createdAt'])
+        && (
+          // lobby -> lobby: rules/bots editable; round state locked
+          (
+            resource.data.status == 'lobby'
+            && request.resource.data.status == 'lobby'
+            && areImmutableFieldsUnchanged(['boardNum', 'roundSeed', 'roundStartAt', 'finishedAt'])
+          )
+          // lobby|finished -> playing: strictly increment boardNum, fresh server timestamp, >=2 slots, rules locked
+          || (
+            (resource.data.status == 'lobby' || resource.data.status == 'finished')
+            && request.resource.data.status == 'playing'
+            && areImmutableFieldsUnchanged(['gridSize', 'minLen', 'timerSec', 'botCount', 'botSkill', 'finishedAt'])
+            && request.resource.data.boardNum == resource.data.boardNum + 1
+            && request.resource.data.boardNum >= 1
+            && request.resource.data.roundSeed.size() >= 1
+            && request.resource.data.memberIds.size() + request.resource.data.botCount >= 2
+            && request.resource.data.roundStartAt == request.time
+          )
+          // playing -> finished: stamp finishedAt, require >=2s elapsed, lock all round metadata and rules
+          || (
+            resource.data.status == 'playing'
+            && request.resource.data.status == 'finished'
+            && areImmutableFieldsUnchanged([
+              'boardNum', 'roundSeed', 'roundStartAt',
+              'gridSize', 'minLen', 'timerSec', 'botCount', 'botSkill'
+            ])
+            && request.resource.data.finishedAt == request.time
+            && request.time >= resource.data.roundStartAt + duration.value(2, 's')
+          )
+          // playing -> lobby: require >=2s elapsed, lock round sequence, timestamps & rules
+          || (
+            resource.data.status == 'playing'
+            && request.resource.data.status == 'lobby'
+            && areImmutableFieldsUnchanged([
+              'boardNum', 'roundSeed', 'roundStartAt', 'finishedAt',
+              'gridSize', 'minLen', 'timerSec', 'botCount', 'botSkill'
+            ])
+            && request.time >= resource.data.roundStartAt + duration.value(2, 's')
+          )
+          // finished -> lobby: immediate so host can return to lobby cleanly
+          || (
+            resource.data.status == 'finished'
+            && request.resource.data.status == 'lobby'
+            && areImmutableFieldsUnchanged([
+              'boardNum', 'roundSeed', 'roundStartAt', 'finishedAt',
+              'gridSize', 'minLen', 'timerSec', 'botCount', 'botSkill'
+            ])
+          )
+        );
+    }
+
+    function isHostLeaveHandoff() {
+      return resource.data.hostUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hostUid', 'memberIds', 'updatedAt'])
+        && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
+        && request.resource.data.memberIds == resource.data.memberIds.removeAll([request.auth.uid])
+        && request.resource.data.hostUid == request.resource.data.memberIds[0];
+    }
+
+    function isGuestSelfJoin() {
+      return !(request.auth.uid in resource.data.memberIds)
+        && resource.data.status == 'lobby'
+        && resource.data.memberIds.size() + resource.data.botCount < 8
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+        && request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid]);
+    }
+
+    function isNonHostSelfLeave() {
+      return (request.auth.uid in resource.data.memberIds)
+        && resource.data.hostUid != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+        && request.resource.data.memberIds == resource.data.memberIds.removeAll([request.auth.uid]);
+    }
+
+    function isPlayerProfileUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'avatarId', 'updatedAt']);
+    }
+
+    function isPlayerCleanRoundReset(roomCode) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'avatarId', 'roundNum', 'liveScore', 'liveWordCount', 'submittedRound', 'updatedAt'
+        ])
+        && resource.data.submittedRound < roomData(roomCode).boardNum
+        && request.resource.data.liveScore == 0
+        && request.resource.data.liveWordCount == 0
+        && request.resource.data.submittedRound == 0
+        && (
+          (roomData(roomCode).status == 'lobby' && request.resource.data.roundNum <= roomData(roomCode).boardNum)
+          || (roomData(roomCode).status == 'playing' && request.resource.data.roundNum == roomData(roomCode).boardNum)
+        );
+    }
+
+    function isPlayerLiveScoreUpdate(roomCode) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'roundNum', 'liveScore', 'liveWordCount', 'updatedAt'
+        ])
+        && roomData(roomCode).status == 'playing'
+        && request.resource.data.roundNum == roomData(roomCode).boardNum
+        && resource.data.submittedRound < roomData(roomCode).boardNum
+        && request.resource.data.submittedRound < roomData(roomCode).boardNum
+        && request.time <= roomData(roomCode).roundStartAt + duration.value(roomData(roomCode).timerSec + 15, 's');
+    }
+
+    function isPlayerFinalWordSubmit(roomCode, playerUid) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'roundNum', 'liveScore', 'liveWordCount', 'submittedRound', 'updatedAt'
+        ])
+        && resource.data.submittedRound < roomData(roomCode).boardNum
+        && request.resource.data.roundNum == roomData(roomCode).boardNum
+        && request.resource.data.submittedRound == roomData(roomCode).boardNum
+        && isSubmitWindowOpen(roomData(roomCode))
+        && existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/submissions/$(playerUid))
+        && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/submissions/$(playerUid)).data.boardNum == roomData(roomCode).boardNum
+        && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/submissions/$(playerUid)).data.wordCount == request.resource.data.liveWordCount
+        && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/submissions/$(playerUid)).data.score == request.resource.data.liveScore;
+    }
+
+    function canDeletePlayerDoc(roomCode, playerUid) {
+      return (
+        isOwner(playerUid)
+        && (
+          !roomExists(roomCode)
+          || !(request.auth.uid in roomData(roomCode).memberIds)
+          || (
+            roomData(roomCode).hostUid == request.auth.uid
+            && roomData(roomCode).memberIds == [request.auth.uid]
+            && !existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+          )
+        )
+      )
+      || (
+        isAuthenticated()
+        && roomExists(roomCode)
+        && roomData(roomCode).hostUid == request.auth.uid
+        && !(playerUid in roomData(roomCode).memberIds)
+      );
+    }
+
+    function canDeleteSubmissionDoc(roomCode, playerUid) {
+      return (
+        isOwner(playerUid)
+        && !roomExists(roomCode)
+      )
+      || (
+        isAuthenticated()
+        && roomExists(roomCode)
+        && roomData(roomCode).hostUid == request.auth.uid
+        && (
+          (
+            playerUid == request.auth.uid
+            && roomData(roomCode).memberIds == [request.auth.uid]
+            && !existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+          )
+          || (
+            !(playerUid in roomData(roomCode).memberIds)
+            && (
+              roomData(roomCode).status == 'lobby'
+              || roomData(roomCode).memberIds == [request.auth.uid]
+            )
+          )
+        )
+      );
+    }
+
+    // ---------------------------------------------------------------
+    // Rules
+    // ---------------------------------------------------------------
+
+    match /rooms/{roomCode} {
+      allow get: if isAuthenticated()
+        && (
+          resource == null
+          || resource.data.status == 'lobby'
+          || request.auth.uid in resource.data.memberIds
+        );
+
+      allow list: if isAuthenticated()
+        && request.auth.uid in resource.data.memberIds;
+
+      allow create: if isAuthenticated()
+        && isValidRoom(request.resource.data, roomCode)
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.memberIds == [request.auth.uid]
+        && request.resource.data.status == 'lobby'
+        && request.resource.data.boardNum == 0
+        && request.resource.data.roundSeed == ''
+        && request.resource.data.roundStartAt <= request.time
+        && request.resource.data.finishedAt <= request.time
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isAuthenticated()
+        && isValidRoom(request.resource.data, roomCode)
+        && request.resource.data.updatedAt == request.time
+        && (
+          isHostNormalUpdate()
+          || isHostLeaveHandoff()
+          || isGuestSelfJoin()
+          || isNonHostSelfLeave()
+        );
+
+      allow delete: if isAuthenticated()
+        && resource.data.hostUid == request.auth.uid
+        && resource.data.memberIds == [request.auth.uid];
+
+      match /players/{playerUid} {
+        allow get, list: if isRoomMember(roomCode);
+
+        allow create: if isOwner(playerUid)
+          && isRoomMember(roomCode)
+          && isValidPlayer(request.resource.data)
+          && request.resource.data.uid == playerUid
+          && request.resource.data.roundNum == 0
+          && request.resource.data.liveScore == 0
+          && request.resource.data.liveWordCount == 0
+          && request.resource.data.submittedRound == 0
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if isOwner(playerUid)
+          && isRoomMember(roomCode)
+          && isValidPlayer(request.resource.data)
+          && areImmutableFieldsUnchanged(['uid'])
+          && request.resource.data.updatedAt == request.time
+          && (
+            isPlayerProfileUpdate()
+            || isPlayerCleanRoundReset(roomCode)
+            || isPlayerLiveScoreUpdate(roomCode)
+            || isPlayerFinalWordSubmit(roomCode, playerUid)
+          );
+
+        allow delete: if canDeletePlayerDoc(roomCode, playerUid);
+      }
+
+      match /submissions/{playerUid} {
+        allow get: if isRoomMember(roomCode)
+          && (
+            request.auth.uid == playerUid
+            || hasSubmittedCurrentRound(roomCode)
+            || isSubmitWindowClosed(roomData(roomCode))
+          );
+
+        allow list: if isRoomMember(roomCode)
+          && (
+            hasSubmittedCurrentRound(roomCode)
+            || isSubmitWindowClosed(roomData(roomCode))
+          );
+
+        allow create: if isOwner(playerUid)
+          && isRoomMember(roomCode)
+          && isValidSubmission(request.resource.data, roomData(roomCode).minLen)
+          && request.resource.data.uid == playerUid
+          && request.resource.data.boardNum == roomData(roomCode).boardNum
+          && request.resource.data.updatedAt == request.time
+          && isSubmitWindowOpen(roomData(roomCode))
+          && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(playerUid))
+          && get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(playerUid)).data.submittedRound < roomData(roomCode).boardNum
+          && existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(playerUid))
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(playerUid)).data.submittedRound == roomData(roomCode).boardNum
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(playerUid)).data.liveWordCount == request.resource.data.wordCount
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(playerUid)).data.liveScore == request.resource.data.score;
+
+        allow update: if isOwner(playerUid)
+          && isRoomMember(roomCode)
+          && isValidSubmission(request.resource.data, roomData(roomCode).minLen)
+          && areImmutableFieldsUnchanged(['uid'])
+          && resource.data.boardNum < roomData(roomCode).boardNum
+          && request.resource.data.boardNum == roomData(roomCode).boardNum
+          && request.resource.data.updatedAt == request.time
+          && isSubmitWindowOpen(roomData(roomCode))
+          && existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(playerUid))
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(playerUid)).data.submittedRound == roomData(roomCode).boardNum
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(playerUid)).data.liveWordCount == request.resource.data.wordCount
+          && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/players/$(playerUid)).data.liveScore == request.resource.data.score;
+
+        allow delete: if canDeleteSubmissionDoc(roomCode, playerUid);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

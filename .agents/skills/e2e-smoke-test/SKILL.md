@@ -26,7 +26,7 @@ shuts it down when finished. To run against an already-running dev server:
 python3 .agents/skills/e2e-smoke-test/scripts/smoke_test.py --url http://127.0.0.1:8000
 ```
 
-Expected result: exit code `0`, `3/3` static checks passing, `10/10` E2E
+Expected result: exit code `0`, `3/3` static checks passing, `11/11` E2E
 scenarios passing, `0` page/console errors, and `0` failed local requests.
 
 ## What the Smoke Test Verifies
@@ -35,9 +35,9 @@ scenarios passing, `0` page/console errors, and `0` failed local requests.
 
 | Check | Coverage |
 | :--- | :--- |
-| JS syntax | `node --check` on every root `*.js` file (`app.js`, `audio.js`, `avatars.js`, `data.js`, `engine.js`, `sw.js`) |
+| JS syntax | `node --check` on every root `*.js` file (`app.js`, `audio.js`, `avatars.js`, `data.js`, `engine.js`, `live-room.js`, `multiplayer.js`, `qr.js`, `storage.js`, `sw.js`) |
 | PWA manifest | `manifest.json` parses cleanly and defines `name`, `short_name`, `start_url`, `display`, and non-empty `icons` |
-| Service worker parity | Every local `./` script, stylesheet, and manifest in `index.html` appears in `sw.js` `CORE_ASSETS`, and every `CORE_ASSETS` file exists on disk |
+| Service worker parity | Every local `./` script, stylesheet, and manifest in `index.html` appears in `sw.js` `CORE_ASSETS` and `app.js` `MODULAR_ASSETS`, every entry exists on disk, and `sw.js` bypasses non-allowlisted cross-origin APIs |
 
 ### Phase B — Headless Chromium E2E Scenarios
 
@@ -47,12 +47,13 @@ scenarios passing, `0` page/console errors, and `0` failed local requests.
 | 2 | Lobby Mode Controls | Switching `Party`, `Survival`, and `Daily` toggles the right panels (including 7-day history in Daily) |
 | 3 | Lobby Modals | Help (`#helpModal`), Profile/Avatar (`#avatarPickerModal` nickname save + avatar pick), and Settings (`#settingsModal` SFX/chime toggles, sound/voice toggles, patch notes) |
 | 4 | Achievements (`#screenAchievements`) | 80 total cards, 20 cards under each filter (`easy`, `difficult`, `grindy`, `silly`), back navigation |
-| 5 | Party Gameplay (`#screenGame`) | 4×4 board with 16 tiles, 3-player roster, 0 dead tiles, swipe valid word, duplicate word warning, keyboard word submission, `Escape` clear, 90° clockwise rotation, hint, pause/resume overlay, in-game menu |
+| 5 | Party Gameplay (`#screenGame`) | 4×4 board with 16 tiles, 3-player roster, 0 dead tiles, swipe valid word, duplicate word warning, keyboard word submission, `Escape` clear, typing in mid-game modal input doesn't hijack board, 90° clockwise rotation, hint, pause/resume overlay, in-game menu |
 | 6 | Scoreboard (`#screenScoreboard`) | 3-page tabs (`Results`, `Almost`, `Missed`), podium with nickname, mini-board path tracing, `Rematch` reusing exact board, `New Board`, exit to lobby |
 | 7 | Survival Mode | Stage 1 renders 16 active tiles + 20 locked outer slots inside 6×6 grid, 0 dead tiles, swipe submission, round completion |
 | 8 | Daily Puzzle | Deterministic seeded 4×4 board matches `createSeededRng("poggle_daily_" + dateKey)`, swipe submission, round completion |
-| 9 | Stats & Persistence (`#screenStats`) | Full page reload keeps saved nickname and match history; `party`, `survival`, `daily`, and `all` filters each return recorded rounds |
+| 9 | Stats & Persistence (`#screenStats`) | Full page reload keeps saved nickname and match history; JSON export/import buttons absent; `party`, `survival`, `daily`, and `all` filters each return recorded rounds |
 | 10 | Desktop & Large Boards | 1280×800 viewport with 5×5 (25 tiles) and 6×6 (36 tiles) Party boards, 0 dead tiles, no horizontal overflow |
+| 11 | Online Live Party Rooms | `window.LiveParty` initializes and parses `?room=` / bare room codes; `#btnOpenPartyRoom` opens `#partyRoomModal` Google Sign-In auth gate with no overflow (390×844); QR SVG `0°` & `90°` decode round-trip for `?room=K7M4XP`; deterministic `buildBotsForRound` (3-bot cap); second context deep link `?room=K7M4XP` strips URL param and opens auth prompt naming `K7M4XP` |
 
 ## Manual / Visual Checks (for UI, CSS, or Audio Changes)
 
@@ -64,12 +65,12 @@ When modifying layout, styling, animations, or audio cues, also check:
 
 ## Service Worker Cache Checklist
 
-Whenever editing `index.html`, `styles.css`, `app.js`, `engine.js`, `audio.js`,
-`avatars.js`, `data.js`, or `manifest.json`:
+Whenever editing `index.html`, `styles.css`, `app.js`, `storage.js`, `live-room.js`, `multiplayer.js`, `qr.js`, `engine.js`, `audio.js`,
+`avatars.js`, `data.js`, `manifest.json`, or `firebase-applet-config.json`:
 
-1. Bump `CACHE_NAME` in `sw.js` (e.g. `poggle-party-pwa-v62` → `v63`).
+1. Bump `CACHE_NAME` in `sw.js` (e.g. `poggle-party-pwa-v64` → `v65`) and `APP_VERSION` in `app.js`.
 2. Confirm any newly added local script/stylesheet/asset is listed in `sw.js`
-   `CORE_ASSETS` (also enforced by Static Check 3).
+   `CORE_ASSETS` and `app.js` `MODULAR_ASSETS` (enforced by Static Check 3).
 
 ## Troubleshooting
 

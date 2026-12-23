@@ -11,7 +11,7 @@
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@600;700&family=Nunito:wght@600;700;800;900&family=Inter:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800;900&family=Inter:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body class="antialiased selection:bg-red-600 selection:text-white">
@@ -27,6 +27,12 @@
       </button>
 
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <!-- Live Play Button (QR / Link Multiplayer) -->
+        <button id="btnOpenPartyRoom" title="Live Play (QR / Link)" aria-label="Live Play" class="flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/20 transition">
+          <span>👥</span>
+          <span id="headerPartyLabel" class="hidden sm:inline whitespace-nowrap">Live Play</span>
+        </button>
+
         <!-- Settings Button (holds Sound, Voice, Chime & Refresh Cache) -->
         <button id="btnOpenSettings" title="Settings" aria-label="Settings" class="relative flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/20 transition">
           <span>⚙️</span>
@@ -52,6 +58,19 @@
             <span id="lobbyAvatarPreview" class="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center overflow-hidden rounded-full bg-[#1e3545]"></span>
             <span id="lobbyAvatarLabel" class="max-w-[76px] truncate text-[11px] font-extrabold text-[#ffe600]">You</span>
           </button>
+        </div>
+
+        <!-- Compact Live Party Room Banner (hidden when solo) -->
+        <div id="partyRoomBanner" class="hidden party-room-banner mb-1.5 flex shrink-0 items-center justify-between gap-1.5 rounded-2xl px-2.5 py-1.5 text-[11px]">
+          <div class="flex min-w-0 items-center gap-1.5">
+            <span class="shrink-0">👥</span>
+            <span id="partyBannerCode" class="font-mono font-black tracking-wider text-[#32f58c] truncate">------</span>
+            <span id="partyBannerCount" class="shrink-0 rounded-lg bg-black/30 px-1.5 py-0.5 font-black tabular-nums text-[#ffe600]">1/8</span>
+          </div>
+          <div class="flex shrink-0 items-center gap-1">
+            <button id="btnPartyOpenQr" type="button" class="rounded-lg border border-white/20 bg-white/10 px-2 py-0.5 font-extrabold text-white hover:bg-white/20">QR</button>
+            <button id="btnPartyLeaveBanner" type="button" class="rounded-lg border border-rose-400/40 bg-rose-600/75 px-2 py-0.5 font-extrabold text-white hover:bg-rose-500">Leave</button>
+          </div>
         </div>
 
         <div class="lobby-controls flex flex-1 min-h-0 flex-col justify-evenly gap-2 sm:gap-3">
@@ -144,6 +163,34 @@
                 <button data-skill="casual" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">Easy</button>
                 <button data-skill="sharp" class="seg-btn active rounded-xl py-3 text-xs sm:text-sm font-extrabold">Med</button>
                 <button data-skill="pro" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">Hard</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Room Roster & Optional Bots (shown only when inside a Live Party Room) -->
+          <div id="liveRoomPanel" class="hidden space-y-2 rounded-2xl border-2 border-[#32f58c]/40 bg-black/25 p-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-[#32f58c]">Players in Room</span>
+              <span id="liveRoomStatusNote" class="text-[10px] font-bold text-purple-200/85">Up to 8 total</span>
+            </div>
+            <div id="liveRoomRoster" class="flex flex-wrap gap-1.5"></div>
+            <div id="liveRoomBotControls" class="grid grid-cols-2 gap-2 pt-1 border-t border-white/10">
+              <div>
+                <label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-200">Bots (0–3)</label>
+                <div class="grid grid-cols-4 gap-1" id="liveBotCountGroup">
+                  <button data-live-bots="0" class="seg-btn active rounded-lg py-1.5 text-xs font-extrabold">0</button>
+                  <button data-live-bots="1" class="seg-btn rounded-lg py-1.5 text-xs font-extrabold">1</button>
+                  <button data-live-bots="2" class="seg-btn rounded-lg py-1.5 text-xs font-extrabold">2</button>
+                  <button data-live-bots="3" class="seg-btn rounded-lg py-1.5 text-xs font-extrabold">3</button>
+                </div>
+              </div>
+              <div id="liveBotSkillWrap" class="opacity-40 pointer-events-none">
+                <label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-200">Bot Skill</label>
+                <div class="grid grid-cols-3 gap-1" id="liveBotSkillGroup">
+                  <button data-live-skill="casual" class="seg-btn rounded-lg py-1.5 text-[11px] font-extrabold">Easy</button>
+                  <button data-live-skill="sharp" class="seg-btn active rounded-lg py-1.5 text-[11px] font-extrabold">Med</button>
+                  <button data-live-skill="pro" class="seg-btn rounded-lg py-1.5 text-[11px] font-extrabold">Hard</button>
+                </div>
               </div>
             </div>
           </div>
@@ -261,12 +308,18 @@
               <p class="text-xs text-purple-200">Board hidden while clock is paused.</p>
               <button id="btnResumeOverlay" class="bp-cta font-display rounded-2xl px-7 py-3 text-base font-bold">▶ RESUME</button>
             </div>
+            <!-- Synchronized Live Round Countdown Overlay -->
+            <div id="roundCountdownOverlay" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-2xl bg-[#260347]/95 backdrop-blur-md p-6 text-center">
+              <div id="countdownRoomLabel" class="text-xs font-extrabold uppercase tracking-widest text-[#32f58c]">Room ------ · Board #1</div>
+              <div id="countdownNumber" class="font-display text-7xl font-black text-[#ffe600] drop-shadow-lg tabular-nums">3</div>
+              <p class="text-xs font-bold text-purple-200">Get ready — everyone starts together!</p>
+            </div>
           </div>
         </div>
 
         <!-- Bottom Quick-Action Pills -->
         <div class="flex w-full shrink-0 flex-col gap-1.5 px-1.5 pb-1">
-          <div class="grid w-full grid-cols-4 gap-2">
+          <div id="gameActionBar" class="grid w-full grid-cols-4 gap-2">
             <button id="btnPause" title="Pause / Resume Round" class="pp-pill-btn flex items-center justify-center gap-1 rounded-full py-2.5 text-sm font-extrabold active:scale-95">⏸ Pause</button>
             <button id="btnRotate" title="Rotate Board 90° (Space)" class="pp-pill-btn flex items-center justify-center gap-1 rounded-full py-2.5 text-sm font-extrabold active:scale-95">↻ 90°</button>
             <button id="btnHint" title="Show Hint Path" class="pp-pill-btn flex items-center justify-center gap-1 rounded-full py-2.5 text-sm font-extrabold text-[#ffe600] active:scale-95">💡 Hint</button>
@@ -276,7 +329,7 @@
       </div>
     </section>
 
-    <!-- ================= SCREEN 3: SCOREBOARD (ZERO-SCROLL SWIPEABLE 2-PAGE RESULTS) ================= -->
+    <!-- ================= SCREEN 3: SCOREBOARD (ZERO-SCROLL SWIPEABLE 3-PAGE RESULTS) ================= -->
     <section id="screenScoreboard" class="hidden mx-auto flex h-full w-full max-w-3xl flex-1 min-h-0 flex-col justify-between gap-2 overflow-hidden">
       <!-- Top Segmented Switcher (Tap or Swipe Left/Right across 3 Pages) -->
       <div class="flex shrink-0 items-center justify-between gap-2">
@@ -305,6 +358,9 @@
 
               <!-- Newly Unlocked Achievements Banner (hidden unless earned this round) -->
               <div id="newAchBanner" class="hidden mt-2 shrink-0 rounded-xl border-2 border-[#170838] bg-[#ffe600] px-3 py-1.5 text-[11px] font-black text-[#170838] shadow-[0_2px_0_#170838]"></div>
+
+              <!-- Live Room Score Sync Banner (shown briefly while friends submit final words) -->
+              <div id="liveSyncWaitBanner" class="hidden mt-2 shrink-0 rounded-xl border border-cyan-300/40 bg-cyan-500/20 px-3 py-1.5 text-center text-[11px] font-extrabold text-cyan-100">Syncing players' words for 2× Unique bonus…</div>
 
               <!-- Podium Cards (compact 2-col grid on mobile, internal scroll only if a player expands words) -->
               <div id="podiumGrid" class="mt-2.5 flex flex-1 min-h-0 flex-col gap-2 overflow-y-auto pr-0.5 pb-1 md:grid md:grid-cols-2 md:content-start"></div>
@@ -361,7 +417,7 @@
         </div>
       </div>
 
-      <!-- Pinned Bottom Actions (Always Visible on Both Results Pages) -->
+      <!-- Pinned Bottom Actions (Always Visible on All 3 Results Pages) -->
       <div class="grid shrink-0 grid-cols-3 gap-2 pb-1">
         <button id="btnPlayAgain" class="bp-cta font-display rounded-2xl px-3 py-2.5 text-sm font-bold">
           New Board
@@ -384,9 +440,6 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button id="btnStatsBack" class="bp-cta font-display rounded-xl px-4 py-2 text-xs font-bold">Back to Lobby</button>
-            <button id="btnExportBackup" class="rounded-xl border-2 border-[#170838] bg-[#2a166b] px-3 py-2 text-xs font-extrabold text-cyan-200 hover:bg-[#3b1f91] transition">Export JSON</button>
-            <label for="inputImportBackup" class="cursor-pointer rounded-xl border-2 border-[#170838] bg-[#2a166b] px-3 py-2 text-xs font-extrabold text-emerald-200 hover:bg-[#3b1f91] transition">Import JSON</label>
-            <input id="inputImportBackup" type="file" accept="application/json,.json" class="hidden" />
             <button id="btnClearHistory" class="rounded-xl border-2 border-[#170838] bg-rose-600/80 px-3 py-2 text-xs font-extrabold text-white hover:bg-rose-500 transition">Clear</button>
           </div>
         </div>
@@ -442,7 +495,7 @@
           <div>
             <div class="text-xs font-extrabold uppercase tracking-widest text-[#32f58c]">Trophy Room</div>
             <h2 class="mt-0.5 text-2xl font-black text-white">Achievements</h2>
-            <p id="achSummarySub" class="mt-0.5 text-xs text-slate-300">0 of 12 unlocked</p>
+            <p id="achSummarySub" class="mt-0.5 text-xs text-slate-300">0 of 80 unlocked</p>
           </div>
           <button id="btnAchBack" class="bp-cta font-display rounded-xl px-4 py-2 text-xs font-bold">Back to Lobby</button>
         </div>
@@ -579,6 +632,10 @@
               <button data-chime-mode="minimal" class="seg-btn rounded-xl py-1.5 text-xs font-extrabold">✨ Minimal</button>
             </div>
           </div>
+          <div id="menuLiveRoomInfo" class="hidden rounded-xl border border-[#32f58c]/50 bg-[#0c7e40]/25 p-2 text-center space-y-1.5">
+            <div id="menuLiveRoomLabel" class="text-[11px] font-extrabold text-[#32f58c]">👥 Room ------ · Board #1</div>
+            <button id="menuBtnLeaveRoom" type="button" class="w-full rounded-lg border border-rose-400/40 bg-rose-600/75 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-500">Leave Party Room</button>
+          </div>
           <button id="menuBtnEnd" class="mt-1 rounded-xl border-2 border-[#1e0338] bg-rose-600/90 py-2.5 text-sm font-extrabold text-white hover:bg-rose-500">🏁 End Round</button>
           <button id="menuBtnLobby" class="rounded-xl border border-white/15 bg-white/10 py-2 text-xs font-extrabold text-purple-100 hover:bg-white/20">🏠 Quit to Lobby</button>
         </div>
@@ -661,7 +718,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v58</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v64</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>
@@ -678,11 +735,127 @@
       </div>
     </div>
 
+    <!-- ================= MODAL: LIVE PARTY ROOMS (ONLINE QR & LINK) ================= -->
+    <div id="partyRoomModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3">
+      <div class="bp-card w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-4 space-y-3">
+        <div class="flex items-center justify-between border-b border-white/10 pb-2">
+          <div>
+            <h2 class="font-display text-lg font-black text-[#ffe600]">👥 Live Play</h2>
+            <p class="text-[11px] font-semibold text-purple-200/80">Wi-Fi &amp; cellular · 2–8 players + up to 3 bots</p>
+          </div>
+          <button id="btnClosePartyRoom" type="button" class="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-extrabold text-white hover:bg-white/20">✕</button>
+        </div>
+
+        <!-- Signed-Out Auth Gate -->
+        <div id="partyAuthPanel" class="space-y-3">
+          <div class="rounded-2xl border border-white/15 bg-black/25 p-4 text-center space-y-3">
+            <div class="text-3xl leading-none">🌐</div>
+            <p class="text-xs font-bold text-white leading-relaxed">
+              Sign in with Google to host or join a live Party Room over Wi-Fi or cellular — synced countdown, live scores, and real <b>2× Unique</b> word bonuses.
+            </p>
+            <button id="btnGoogleSignIn" type="button" class="bp-cta font-display w-full rounded-2xl px-4 py-3 text-sm font-bold">
+              Sign in with Google
+            </button>
+            <div id="partyBrowserAuthWrap" class="hidden">
+              <a id="linkOpenBrowserAuth" href="#" target="_blank" rel="noopener noreferrer" class="inline-block rounded-xl border border-cyan-300/50 bg-cyan-500/20 px-3.5 py-2 text-xs font-extrabold text-cyan-100 hover:bg-cyan-500/30">
+                Open in Browser to Sign In
+              </a>
+            </div>
+            <div id="partyAuthStatus" class="hidden text-[11px] font-bold text-amber-300"></div>
+          </div>
+        </div>
+
+        <!-- Signed-In Room Controls -->
+        <div id="partySignedInPanel" class="hidden space-y-3">
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-black/25 px-3 py-1.5 text-[11px]">
+            <span id="partyUserLabel" class="truncate font-bold text-purple-100">Signed in</span>
+            <button id="btnPartySignOut" type="button" class="shrink-0 font-extrabold text-rose-300 hover:text-rose-200">Sign out</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-[#170838] bg-[#240544]/90 p-1">
+            <button id="partyTabHost" type="button" class="seg-btn active rounded-xl py-1.5 text-xs font-extrabold">Host / Room</button>
+            <button id="partyTabJoin" type="button" class="seg-btn rounded-xl py-1.5 text-xs font-extrabold">Scan / Join</button>
+          </div>
+
+          <!-- TAB 1: HOST / ACTIVE ROOM -->
+          <div id="partyPanelHost" class="space-y-3">
+            <div id="partyHostIntro" class="rounded-2xl border border-white/15 bg-black/25 p-3.5 text-center space-y-2.5">
+              <div class="text-2xl leading-none">🎉</div>
+              <p class="text-xs font-bold text-white leading-relaxed">
+                Create a live Party Room and show the QR code so friends on Wi-Fi or cellular can scan right into your Lobby.
+              </p>
+              <button id="btnCreateLiveRoom" type="button" class="bp-cta font-display w-full rounded-2xl px-4 py-3 text-sm font-bold">
+                🎉 Create Live Play Room
+              </button>
+            </div>
+
+            <div id="partyActiveRoom" class="hidden space-y-3">
+              <div class="flex flex-col items-center gap-2 rounded-2xl border border-white/15 bg-black/25 p-3">
+                <div id="roomQrContainer" class="overflow-hidden rounded-xl bg-white p-1.5 shadow-lg"></div>
+                <div class="text-center">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-purple-200/80">Room Code</div>
+                  <div id="roomCodeDisplay" class="font-mono text-2xl font-black tracking-[0.18em] text-[#32f58c]">------</div>
+                </div>
+                <div id="roomModalRoster" class="flex flex-wrap justify-center gap-1.5"></div>
+                <div id="roomRulesSummary" class="text-[11px] font-bold text-slate-200 text-center">Party · 4×4 · 90s · 3+</div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <button id="btnCopyRoomLink" type="button" class="seg-btn rounded-xl py-2 text-xs font-extrabold text-cyan-200">📋 Copy Link</button>
+                <button id="btnNativeShareRoom" type="button" class="hidden seg-btn rounded-xl py-2 text-xs font-extrabold text-[#ffe600]">📤 Share</button>
+                <button id="btnLeaveLiveRoom" type="button" class="col-span-2 rounded-xl border-2 border-[#170838] bg-rose-600/85 py-2 text-xs font-extrabold text-white hover:bg-rose-500">🚪 Leave Room</button>
+              </div>
+              <div id="partyShareFeedback" class="hidden text-center text-[11px] font-bold text-[#32f58c]"></div>
+            </div>
+          </div>
+
+          <!-- TAB 2: SCAN / JOIN -->
+          <div id="partyPanelJoin" class="hidden space-y-3">
+            <div class="space-y-2 rounded-2xl border border-white/15 bg-black/25 p-3">
+              <div class="grid grid-cols-2 gap-2">
+                <button id="btnStartQrScan" type="button" class="bp-cta font-display rounded-xl py-2.5 px-2 text-xs font-bold">📷 Scan Camera</button>
+                <label for="inputQrImage" class="seg-btn flex cursor-pointer items-center justify-center rounded-xl py-2.5 px-2 text-xs font-extrabold text-cyan-200">🖼️ QR Image</label>
+                <input id="inputQrImage" type="file" accept="image/*" class="hidden" />
+              </div>
+
+              <div id="qrScannerBox" class="hidden space-y-2 pt-1">
+                <div class="qr-viewfinder">
+                  <video id="qrVideo" playsinline muted autoplay class="h-full w-full object-cover"></video>
+                  <div class="qr-corner tl"></div>
+                  <div class="qr-corner tr"></div>
+                  <div class="qr-corner bl"></div>
+                  <div class="qr-corner br"></div>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span id="qrScanStatus" class="text-[11px] font-bold text-slate-200 truncate">Point camera at a Room QR…</span>
+                  <button id="btnStopQrScan" type="button" class="shrink-0 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-white/20">Stop</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-2 rounded-2xl border border-white/15 bg-black/25 p-3">
+              <label for="roomJoinInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-purple-200">Or Enter Room Code / Paste Link</label>
+              <div class="flex items-center gap-2">
+                <input id="roomJoinInput" type="text" autocomplete="off" spellcheck="false" placeholder="Room code (e.g. K7M4XP) or link" class="min-w-0 flex-1 rounded-xl border-2 border-white/20 bg-[#1c0638] px-3 py-2 text-xs font-bold text-white placeholder-white/40 focus:border-[#32f58c] focus:outline-none" />
+                <button id="btnJoinLiveRoom" type="button" class="bp-cta font-display shrink-0 rounded-xl px-4 py-2 text-xs font-bold">Join</button>
+              </div>
+            </div>
+
+            <div id="roomJoinStatus" class="hidden text-center text-[11px] font-bold text-amber-300"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
   </main>
   <script src="./data.js"></script>
   <script src="./audio.js"></script>
   <script src="./avatars.js"></script>
+  <script src="./qr.js"></script>
   <script src="./engine.js"></script>
+  <script src="./storage.js"></script>
+  <script src="./live-room.js"></script>
   <script src="./app.js"></script>
+  <script type="module" src="./multiplayer.js"></script>
 </body>
 </html>

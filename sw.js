@@ -1,19 +1,31 @@
 // Poggle Party Offline Service Worker (Modular PWA + GitHub Pages + Airplane/Captive-Portal Proof)
-const CACHE_NAME = "poggle-party-pwa-v62";
+const CACHE_NAME = "poggle-party-pwa-v64";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
+  "./firebase-applet-config.json",
   "./styles.css",
   "./data.js",
   "./audio.js",
   "./avatars.js",
+  "./qr.js",
   "./engine.js",
-  "./app.js"
+  "./storage.js",
+  "./live-room.js",
+  "./app.js",
+  "./multiplayer.js"
 ];
 const CDN_PRECACHE = [
   "https://cdn.tailwindcss.com/3.4.17"
 ];
+
+function isCacheableExternalRequest(url) {
+  if (url.hostname === "cdn.tailwindcss.com") return true;
+  if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") return true;
+  if (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/")) return true;
+  return false;
+}
 
 async function isValidAppHtml(resp) {
   if (!resp || !resp.ok || resp.redirected || resp.type !== "basic") return false;
@@ -88,6 +100,15 @@ self.addEventListener("fetch", (event) => {
   if (event.request.cache === "only-if-cached" && event.request.mode !== "same-origin") return;
   const url = new URL(event.request.url);
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
+
+  // Bypass service worker for all non-allowlisted cross-origin APIs (Firestore, Firebase Auth, Google OAuth, Gemini)
+  const isSameOrigin = url.origin === self.location.origin;
+  if (!isSameOrigin && !isCacheableExternalRequest(url)) return;
+
+  // Always bypass cache for cache-busted asset checks (?v=...) and runtime Firebase config
+  if (isSameOrigin && (url.searchParams.has("v") || url.pathname.endsWith("/firebase-applet-config.json"))) {
+    return;
+  }
 
   if (event.request.mode === "navigate") {
     event.respondWith((async () => {

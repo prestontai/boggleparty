@@ -3,15 +3,15 @@
     // =========================================================================
     // Hidden backend bot archetypes (never displayed on frontend)
     const BOT_PROFILES = [
-      { id: "bot1", name: "Maya", avatar: "🦊", color: "text-pink-300", specialty: "short_sprinter" },
-      { id: "bot2", name: "Devon", avatar: "🦉", color: "text-cyan-300", specialty: "long_hunter" },
-      { id: "bot3", name: "Kai", avatar: "🐙", color: "text-emerald-300", specialty: "quirky_letters" }
+      { id: "bot1", name: "Maya", avatar: "🦊", specialty: "short_sprinter" },
+      { id: "bot2", name: "Devon", avatar: "🦉", specialty: "long_hunter" },
+      { id: "bot3", name: "Kai", avatar: "🐙", specialty: "quirky_letters" }
     ];
 
     const State = {
       screen: "lobby", // lobby | game | scoreboard
       config: {
-        mode: "party", // party | survival
+        mode: "party", // party | survival | daily
         gridSize: 4,
         timerSec: 90,
         minLen: 3,
@@ -22,10 +22,11 @@
       solvedWords: new Map(), // word -> path[]
       foundWords: [], // [{ word, pts }]
       foundSet: new Set(),
-      bots: [], // [{ id, name, avatar, words: Set, planned: [{t, word}], lastEvent }]
+      bots: [], // [{ id, name, avatar, words: Set, planned: [{t, word}] }]
       selectedPath: [],
       tileEls: [],
       isSwiping: false,
+      activePointerId: null,
       pointerMovedTiles: false,
       activeGridSize: 4,
       survivalStage: 4,
@@ -35,7 +36,6 @@
       isPaused: false,
       dailyDateKey: "",
       elapsedSec: 0,
-      survivalExpandCount: 0,
       nextSwapAt: 0,
       timerInterval: null,
       hintTimeouts: [],
@@ -49,7 +49,12 @@
       usedKeyboardThisRound: false,
       lastValidWordAt: 0,
       typedBuffer: "",
-      invalidLockUntil: 0
+      invalidLockUntil: 0,
+      liveRoomCode: "",
+      liveRoundNum: 0,
+      isLiveRound: false,
+      inCountdown: false,
+      roundRecorded: false
     };
 
     // =========================================================================
@@ -85,7 +90,6 @@
       winnerSubline: document.getElementById("winnerSubline"),
       podiumGrid: document.getElementById("podiumGrid"),
       scoreboardStatsLine: document.getElementById("scoreboardStatsLine"),
-      panelMissedWords: document.getElementById("panelMissedWords"),
       missedWordsList: document.getElementById("missedWordsList"),
       miniBoardGrid: document.getElementById("miniBoardGrid"),
       miniBoardTitle: document.getElementById("miniBoardTitle"),
@@ -162,9 +166,15 @@
       const appHdr = document.getElementById("appHeader");
       if (appHdr) appHdr.classList.toggle("hidden", name === "game");
       if (name === "lobby") {
+        if (typeof pendingSwReload !== "undefined" && pendingSwReload) {
+          pendingSwReload = false;
+          window.location.reload();
+          return;
+        }
         if (typeof HistoryStore !== "undefined") HistoryStore.renderLobbyStrip();
         if (typeof AchievementsStore !== "undefined") AchievementsStore.renderDockCount();
         if (typeof DailyStore !== "undefined") DailyStore.renderLobbyBadge();
+        if (typeof LiveRoomController !== "undefined") LiveRoomController.renderUI();
       }
       // Always snap immediately to the top so the board / scoreboard is centered in view
       window.scrollTo({ top: 0, left: 0, behavior: "instant" });
@@ -184,9 +194,13 @@
     // =========================================================================
     // 7. ROUND LIFECYCLE
     // =========================================================================
-    function buildBotsForRound() {
+    function buildBotsForRound(rng = Math.random, botCountOverride = null) {
       State.bots = [];
-      if (State.config.mode !== "party" || State.config.playerCount <= 1) return;
+      if (State.config.mode !== "party") return;
+      const numBots = botCountOverride !== null
+        ? Math.max(0, Math.min(3, Number(botCountOverride) || 0))
+        : Math.max(0, State.config.playerCount - 1);
+      if (numBots <= 0) return;
       const allWords = Array.from(State.solvedWords.keys());
       if (!allWords.length) return;
 
@@ -232,11 +246,11 @@
       // Subtle hidden specialty pool so bots play with distinct word-finding styles
       const specialties = ["short_sprinter", "long_hunter", "quirky_letters", "suffix_chainer"];
       for (let i = specialties.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(rng() * (i + 1));
         [specialties[i], specialties[j]] = [specialties[j], specialties[i]];
       }
 
-      for (let i = 0; i < State.config.playerCount - 1; i++) {
+      for (let i = 0; i < numBots; i++) {
         const prof = BOT_PROFILES[i];
         const spec = prof.specialty || specialties[i % specialties.length];
 
@@ -252,7 +266,7 @@
         const maxHumanOnBoard = Math.max(1, Math.floor(allWords.length * tierCfg.maxBoardShare * minLenShareMult));
         const targetCount = Math.min(
           maxHumanOnBoard,
-          Math.max(effMinCap, Math.round(baseTarget * volMult * boardFriction * (0.86 + Math.random() * 0.28)))
+          Math.max(effMinCap, Math.round(baseTarget * volMult * boardFriction * (0.86 + rng() * 0.28)))
         );
 
         // Score every word on the board by this bot's hidden specialty + difficulty tier
@@ -307,7 +321,7 @@
         while (picked.length < targetCount && pool.length > 0) {
           let totalW = 0;
           for (let k = 0; k < pool.length; k++) totalW += pool[k].weight;
-          let r = Math.random() * totalW;
+          let r = rng() * totalW;
           let chosenIdx = pool.length - 1;
           for (let k = 0; k < pool.length; k++) {
             r -= pool[k].weight;
@@ -318,7 +332,7 @@
           pool.splice(chosenIdx, 1);
 
           // Suffix-chainer / short-sprinter occasionally grabs a morphological sibling right away
-          if ((spec === "suffix_chainer" || spec === "short_sprinter") && picked.length < targetCount && Math.random() < 0.35) {
+          if ((spec === "suffix_chainer" || spec === "short_sprinter") && picked.length < targetCount && rng() < 0.35) {
             const sibIdx = pool.findIndex(p => p.w === word + "s" || p.w === word + "ed" || p.w === word + "ing");
             if (sibIdx !== -1) {
               picked.push(pool[sibIdx].w);
@@ -328,7 +342,7 @@
         }
 
         const planned = picked.map(word => ({
-          t: Math.floor(3 + Math.pow(Math.random(), 1.32) * Math.max(5, State.config.timerSec - 5)),
+          t: Math.floor(3 + Math.pow(rng(), 1.32) * Math.max(5, State.config.timerSec - 5)),
           word
         })).sort((a, b) => a.t - b.t);
 
@@ -336,10 +350,8 @@
           id: prof.id,
           name: prof.name,
           avatar: prof.avatar,
-          color: prof.color,
           words: new Set(),
-          planned,
-          lastWordLen: null
+          planned
         });
       }
     }
@@ -371,14 +383,12 @@
       State.board = res.board;
       State.survivalStage = res.nextStage;
       State.solvedWords = res.solved;
-      State.survivalExpandCount++;
       if (State.survivalStage === 6) {
         State.nextSwapAt = State.elapsedSec + 12;
       }
       clearSelection();
       renderBoard(res.newIndices);
       AudioEngine.boardExpand();
-      VoiceoverEngine.speak("Board expanded!", true);
       HapticsEngine.trigger("valid");
       setFeedback(`Board expanded to ${State.survivalStage}×${State.survivalStage}!`, "good");
       updateSurvivalStrip();
@@ -386,7 +396,7 @@
 
     function triggerSurvivalTileSwap() {
       const protectedSet = new Set(State.selectedPath);
-      const res = swapRandomTilesInPlace(State.board, State.activeGridSize, State.config.minLen, protectedSet, 3);
+      const res = swapRandomTilesInPlace(State.board, State.activeGridSize, State.activeMinLen, protectedSet, 3);
       State.board = res.board;
       State.solvedWords = res.solved;
       State.nextSwapAt = State.elapsedSec + 12;
@@ -396,142 +406,6 @@
       setFeedback(`3 letters swapped on the 6×6 grid!`, "warn");
       updateSurvivalStrip();
     }
-
-    const DailyStore = (() => {
-      const KEY = "poggle_daily_meta_v1";
-      function load() {
-        try {
-          const raw = localStorage.getItem(KEY) || localStorage.getItem("boggle_daily_meta_v1");
-          return raw ? JSON.parse(raw) : { streak: 0, bestStreak: 0, lastDate: "", days: {} };
-        } catch (_) {
-          return { streak: 0, bestStreak: 0, lastDate: "", days: {} };
-        }
-      }
-      function save(data) {
-        try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (_) {}
-      }
-      function prevDayKey(dateKey) {
-        const [y, m, d] = dateKey.split("-").map(Number);
-        const dt = new Date(y, m - 1, d);
-        dt.setDate(dt.getDate() - 1);
-        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-      }
-      function recordCompletion(dateKey, score, words, longest) {
-        const data = load();
-        const isFirstToday = !data.days[dateKey];
-        if (isFirstToday) {
-          data.days[dateKey] = { firstScore: score, bestScore: score, words, longest };
-          if (data.lastDate === prevDayKey(dateKey)) {
-            data.streak = (data.streak || 0) + 1;
-          } else if (data.lastDate !== dateKey) {
-            data.streak = 1;
-          }
-          data.lastDate = dateKey;
-          data.bestStreak = Math.max(data.bestStreak || 0, data.streak);
-        } else {
-          data.days[dateKey].bestScore = Math.max(data.days[dateKey].bestScore || 0, score);
-        }
-        save(data);
-        renderLobbyBadge();
-        return { isFirstToday, streak: data.streak, firstScore: data.days[dateKey].firstScore };
-      }
-      function formatDayShort(dateKey) {
-        const [y, m, d] = dateKey.split("-").map(Number);
-        const dt = new Date(y, m - 1, d);
-        const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dt.getDay()];
-        return { wd, md: `${m}/${d}` };
-      }
-
-      function getPast7DateKeys() {
-        const keys = [];
-        const now = new Date();
-        for (let offset = 6; offset >= 0; offset--) {
-          const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
-          keys.push(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`);
-        }
-        return keys;
-      }
-
-      function renderLobbyBadge() {
-        const data = load();
-        const today = getTodayDateKey();
-        const badge = document.getElementById("dailyStreakBadge");
-        const sub = document.getElementById("dailyStatusSub");
-        if (badge) {
-          if (data.streak > 0) {
-            badge.textContent = `🔥${data.streak}`;
-            badge.classList.remove("hidden");
-          } else {
-            badge.classList.add("hidden");
-          }
-        }
-        if (sub) {
-          sub.textContent = data.days[today]
-            ? `Done today (${data.days[today].firstScore} pts)`
-            : `${today} · 4×4 · 90s`;
-        }
-
-        // Render Daily Panel + Past 7 Days Scores
-        const panelDate = document.getElementById("dailyPanelDate");
-        const panelStreak = document.getElementById("dailyPanelStreak");
-        const panelToday = document.getElementById("dailyPanelTodayStatus");
-        const weekGrid = document.getElementById("dailyWeekHistory");
-        const weekAvg = document.getElementById("dailyWeekAvg");
-        const startBtn = document.getElementById("btnStartGame");
-
-        if (panelDate) {
-          const info = formatDayShort(today);
-          panelDate.textContent = `Daily Puzzle · ${info.wd} ${info.md}`;
-        }
-        if (panelStreak) {
-          panelStreak.textContent = `🔥 ${data.streak || 0}-Day Streak`;
-        }
-        const todayRec = data.days[today];
-        if (panelToday) {
-          panelToday.innerHTML = todayRec
-            ? `<span class="text-[#32f58c]">✓ Completed today:</span> <b>${todayRec.firstScore} pts</b> (${todayRec.words} words)${todayRec.bestScore > todayRec.firstScore ? ` · Best replay: ${todayRec.bestScore}` : ""}`
-            : `Ready to play today's official 90s board!`;
-        }
-        if (startBtn && State.config.mode === "daily") {
-          startBtn.textContent = todayRec ? "REPLAY DAILY" : "PLAY DAILY PUZZLE";
-        }
-
-        if (weekGrid) {
-          const keys = getPast7DateKeys();
-          let playedCount = 0;
-          let scoreSum = 0;
-          weekGrid.innerHTML = keys.map(k => {
-            const rec = data.days[k];
-            const isToday = k === today;
-            const { wd, md } = formatDayShort(k);
-            if (rec) {
-              playedCount++;
-              scoreSum += Number(rec.firstScore || 0);
-            }
-            return `
-              <div class="flex flex-col items-center justify-center rounded-xl border py-1.5 px-0.5 text-center ${
-                isToday
-                  ? "border-[#ffe600] bg-[#ffe600]/15"
-                  : rec
-                    ? "border-[#32f58c]/45 bg-[#32f58c]/15"
-                    : "border-white/10 bg-white/5 opacity-65"
-              }">
-                <span class="text-[9px] font-extrabold uppercase ${isToday ? "text-[#ffe600]" : "text-white/75"}">${isToday ? "Today" : wd}</span>
-                <span class="mt-0.5 text-xs font-black leading-none ${rec ? "text-[#32f58c]" : "text-white/40"}">${rec ? rec.firstScore : "—"}</span>
-                <span class="mt-0.5 text-[8px] font-semibold text-white/60">${rec ? `${rec.words}w` : md}</span>
-              </div>
-            `;
-          }).join("");
-
-          if (weekAvg) {
-            weekAvg.textContent = playedCount > 0
-              ? `${playedCount}/7 played · Avg ${Math.round(scoreSum / playedCount)} pts`
-              : "No daily rounds yet";
-          }
-        }
-      }
-      return { load, recordCompletion, renderLobbyBadge };
-    })();
 
     // Screen Wake Lock Manager (keeps phone screen awake during active rounds; auto-releases on pause/end/lobby)
     const WakeLockManager = (() => {
@@ -556,7 +430,7 @@
     })();
 
     function setPaused(paused) {
-      if (State.screen !== "game") return;
+      if (State.screen !== "game" || State.isLiveRound) return;
       const next = !!paused;
       const changed = next !== State.isPaused;
       State.isPaused = next;
@@ -573,24 +447,48 @@
       }
     }
 
-    function startRound(reuseBoard = false) {
+    function startRound(reuseBoard = false, liveOpts = null) {
       clearTimers();
+      if (newHighTimer) { clearTimeout(newHighTimer); newHighTimer = null; }
+      if (boostTimer) { clearTimeout(boostTimer); boostTimer = null; }
       State.isPaused = false;
+      State.inCountdown = false;
+      State.isSwiping = false;
+      State.activePointerId = null;
+      State.roundRecorded = false;
       WakeLockManager.acquire();
       const ov = document.getElementById("pauseOverlay");
+      const cdOv = document.getElementById("roundCountdownOverlay");
       const pBtn = document.getElementById("btnPause");
       if (ov) ov.classList.add("hidden");
+      if (cdOv) cdOv.classList.add("hidden");
       if (pBtn) pBtn.textContent = "⏸ Pause";
 
-      const isDaily = State.config.mode === "daily";
-      const isSurvival = State.config.mode === "survival";
+      const isLive = !!liveOpts;
+      const isDaily = !isLive && State.config.mode === "daily";
+      const isSurvival = !isLive && State.config.mode === "survival";
+
+      if (isLive) {
+        State.config.mode = "party";
+        State.config.gridSize = liveOpts.gridSize;
+        State.config.minLen = liveOpts.minLen;
+        State.config.timerSec = liveOpts.timerSec;
+        State.config.botSkill = liveOpts.botSkill;
+        State.isLiveRound = true;
+        State.liveRoomCode = liveOpts.roomCode;
+        State.liveRoundNum = liveOpts.boardNum;
+      } else {
+        State.isLiveRound = false;
+        State.liveRoomCode = "";
+        State.liveRoundNum = 0;
+      }
+
       State.dailyDateKey = isDaily ? getTodayDateKey() : "";
       State.activeGridSize = isDaily ? 4 : (isSurvival ? 6 : State.config.gridSize);
       State.survivalStage = isSurvival ? 4 : State.activeGridSize;
       const effectiveMinLen = isDaily ? 3 : State.config.minLen;
       State.activeMinLen = effectiveMinLen;
       State.elapsedSec = 0;
-      State.survivalExpandCount = 0;
       State.nextSwapAt = 0;
 
       if (isDaily) {
@@ -600,6 +498,11 @@
         State.solvedWords = generated.solved;
       } else if (isSurvival) {
         const generated = createCenteredSurvivalBoard(effectiveMinLen);
+        State.board = generated.board;
+        State.solvedWords = generated.solved;
+      } else if (isLive) {
+        const rng = createSeededRng("poggle_live_v1|" + liveOpts.roundSeed);
+        const generated = generateBalancedBoard(State.activeGridSize, effectiveMinLen, rng);
         State.board = generated.board;
         State.solvedWords = generated.solved;
       } else if (!reuseBoard || !State.board.length || State.board.length !== State.activeGridSize * State.activeGridSize) {
@@ -626,14 +529,25 @@
       State.invalidLockUntil = 0;
       State.maxTime = isDaily ? 90 : (State.config.mode === "survival" ? 30 : State.config.timerSec);
       State.timeLeft = State.maxTime;
-      buildBotsForRound();
+      if (isLive) {
+        const botRng = createSeededRng("poggle_live_bots_v1|" + liveOpts.roundSeed);
+        buildBotsForRound(botRng, liveOpts.botCount);
+      } else {
+        buildBotsForRound();
+      }
 
       showScreen("game");
       renderBoard();
       renderPartyRoster();
       updateHUD();
       updateSurvivalStrip();
-      setFeedback("Swipe letters to make a word…", "neutral");
+      if (typeof LiveRoomController !== "undefined") LiveRoomController.renderUI();
+      setFeedback(
+        isLive
+          ? `Room ${liveOpts.roomCode} · Board #${liveOpts.boardNum} — swipe letters…`
+          : "Swipe letters to make a word…",
+        "neutral"
+      );
 
       els.boardWrap.classList.remove("board-rattle");
       void els.boardWrap.offsetWidth;
@@ -642,68 +556,115 @@
       AudioEngine.unlock();
       VoiceoverEngine.unlock();
       VoiceoverEngine.resetRound();
-      AudioEngine.boardShuffle();
-      setTimeout(() => {
-        AudioEngine.roundStart();
-        VoiceoverEngine.triggerCue("round_start");
-      }, 180);
-      HapticsEngine.trigger("select");
 
-      State.timerInterval = setInterval(() => {
-        if (State.isPaused) return;
-        State.elapsedSec++;
-        State.timeLeft--;
+      const beginActiveClock = () => {
+        State.inCountdown = false;
+        if (cdOv) cdOv.classList.add("hidden");
+        AudioEngine.boardShuffle();
+        const startAudioT = setTimeout(() => {
+          AudioEngine.roundStart();
+          VoiceoverEngine.triggerCue("round_start");
+        }, 180);
+        State.hintTimeouts.push(startAudioT);
+        HapticsEngine.trigger("select");
 
-        // Survival mode: expand 4x4 -> 5x5 -> 6x6 from center out, then swap random letters every 12s
-        if (State.config.mode === "survival" && State.timeLeft > 0) {
-          if (State.survivalStage === 4 && (State.elapsedSec >= 25 || State.foundWords.length >= 8)) {
-            triggerSurvivalExpansion();
-          } else if (State.survivalStage === 5 && (State.elapsedSec >= 55 || State.foundWords.length >= 18)) {
-            triggerSurvivalExpansion();
-          } else if (State.survivalStage === 6 && State.elapsedSec >= State.nextSwapAt) {
-            triggerSurvivalTileSwap();
+        State.timerInterval = setInterval(() => {
+          if (State.isPaused || State.inCountdown) return;
+          State.elapsedSec++;
+          if (isLive && liveOpts.revealAtMs && typeof window.LiveParty !== "undefined") {
+            const elapsedReal = Math.floor((window.LiveParty.getServerNowMs() - liveOpts.revealAtMs) / 1000);
+            State.elapsedSec = Math.max(0, elapsedReal);
+            State.timeLeft = Math.max(0, State.maxTime - State.elapsedSec);
+          } else {
+            State.timeLeft--;
           }
-          updateSurvivalStrip();
-        }
 
-        // Advance bots
-        if (State.bots.length) {
-          let botUpdated = false;
-          State.bots.forEach(bot => {
-            while (bot.planned.length && bot.planned[0].t <= State.elapsedSec) {
-              const item = bot.planned.shift();
-              bot.words.add(item.word);
-              bot.lastWordLen = item.word.length;
-              botUpdated = true;
+          // Survival mode: expand 4x4 -> 5x5 -> 6x6 from center out, then swap random letters every 12s
+          if (State.config.mode === "survival" && State.timeLeft > 0) {
+            if (State.survivalStage === 4 && (State.elapsedSec >= 25 || State.foundWords.length >= 8)) {
+              triggerSurvivalExpansion();
+            } else if (State.survivalStage === 5 && (State.elapsedSec >= 55 || State.foundWords.length >= 18)) {
+              triggerSurvivalExpansion();
+            } else if (State.survivalStage === 6 && State.elapsedSec >= State.nextSwapAt) {
+              triggerSurvivalTileSwap();
             }
-          });
-          if (botUpdated) renderPartyRoster();
-        }
+            updateSurvivalStrip();
+          }
 
-        updateHUD();
+          // Advance deterministic bots
+          if (State.bots.length) {
+            let botUpdated = false;
+            State.bots.forEach(bot => {
+              while (bot.planned.length && bot.planned[0].t <= State.elapsedSec) {
+                const item = bot.planned.shift();
+                bot.words.add(item.word);
+                botUpdated = true;
+              }
+            });
+            if (botUpdated) renderPartyRoster();
+          }
 
-        if (State.timeLeft === 30 && State.maxTime > 30) {
-          VoiceoverEngine.triggerCue("thirty_sec");
+          updateHUD();
+
+          if (State.timeLeft <= 30 && State.maxTime > 30) {
+            VoiceoverEngine.triggerCue("thirty_sec");
+          }
+          if (State.timeLeft <= 10 && State.timeLeft > 0) {
+            VoiceoverEngine.triggerCue("ten_sec");
+          }
+          if (State.timeLeft > 0 && State.timeLeft <= 10) {
+            AudioEngine.tickUrgent(State.timeLeft);
+            HapticsEngine.trigger("tick");
+          }
+          if (State.timeLeft <= 0) {
+            endRound();
+          }
+        }, 1000);
+      };
+
+      // Synchronized 3-2-1 countdown for Live Party Rooms
+      if (isLive && liveOpts.revealAtMs && typeof window.LiveParty !== "undefined") {
+        const remMs = liveOpts.revealAtMs - window.LiveParty.getServerNowMs();
+        if (remMs > 150) {
+          State.inCountdown = true;
+          const lbl = document.getElementById("countdownRoomLabel");
+          const num = document.getElementById("countdownNumber");
+          if (lbl) lbl.textContent = `Room ${liveOpts.roomCode} · Board #${liveOpts.boardNum}`;
+          if (cdOv) cdOv.classList.remove("hidden");
+          const stepCountdown = () => {
+            if (State.screen !== "game" || !State.isLiveRound) return;
+            const left = liveOpts.revealAtMs - window.LiveParty.getServerNowMs();
+            if (left <= 0) {
+              beginActiveClock();
+              return;
+            }
+            const sec = Math.max(1, Math.ceil(left / 1000));
+            if (num) num.textContent = String(sec);
+            const t = setTimeout(stepCountdown, 120);
+            State.hintTimeouts.push(t);
+          };
+          stepCountdown();
+          return;
         }
-        if (State.timeLeft === 10) {
-          VoiceoverEngine.triggerCue("ten_sec");
-        }
-        if (State.timeLeft > 0 && State.timeLeft <= 10) {
-          AudioEngine.tickUrgent(State.timeLeft);
-          HapticsEngine.trigger("tick");
-        }
-        if (State.timeLeft <= 0) {
-          endRound();
-        }
-      }, 1000);
+      }
+      beginActiveClock();
     }
 
-    function endRound() {
+    function endRound(skipRemoteFinish = false) {
       clearTimers();
+      State.inCountdown = false;
+      const cdOv = document.getElementById("roundCountdownOverlay");
+      if (cdOv) cdOv.classList.add("hidden");
       WakeLockManager.release();
       AudioEngine.roundEnd();
       VoiceoverEngine.triggerCue("times_up");
       HapticsEngine.trigger("roundEnd");
+
+      if (State.isLiveRound && typeof LiveRoomController !== "undefined") {
+        const myBasePts = State.foundWords.reduce((s, item) => s + item.pts, 0);
+        LiveRoomController.onRoundFinished(State.liveRoundNum, Array.from(State.foundSet), myBasePts, skipRemoteFinish);
+      }
+
       renderScoreboard();
       showScreen("scoreboard");
     }
@@ -740,7 +701,7 @@
     }
 
     function rotateBoardClockwise() {
-      if (State.screen !== "game" || State.isPaused) return;
+      if (State.screen !== "game" || State.isPaused || State.inCountdown) return;
       const n = State.activeGridSize;
       const next = new Array(n * n);
       for (let r = 0; r < n; r++) {
@@ -749,7 +710,7 @@
         }
       }
       State.board = next;
-      State.solvedWords = solveBoard(State.board, n, State.config.minLen);
+      State.solvedWords = solveBoard(State.board, n, State.activeMinLen);
       clearSelection();
       renderBoard();
       State.rotatesThisRound++;
@@ -808,7 +769,7 @@
       // Update live word preview
       const word = path.map(i => State.board[i]).join("");
       els.liveWordText.textContent = word;
-      if (word.length >= State.config.minLen) {
+      if (word.length >= State.activeMinLen) {
         els.liveWordPts.textContent = `+${basePoints(word)}`;
         els.liveWordPts.classList.remove("hidden");
       } else {
@@ -832,7 +793,7 @@
 
     function setFeedback(msg, tone = "neutral") {
       els.feedbackToast.textContent = msg;
-      els.feedbackToast.className = "text-xs font-bold " + (
+      els.feedbackToast.className = "truncate text-xs font-bold " + (
         tone === "good" ? "text-emerald-400" :
         tone === "warn" ? "text-amber-300" :
         tone === "bad" ? "text-rose-400" : "text-slate-400"
@@ -877,7 +838,7 @@
         return;
       }
 
-      if (!Dictionary.has(word)) {
+      if (!Dictionary.isReady() || !Dictionary.has(word)) {
         State.invalidsThisRound++;
         State.invalidLockUntil = Date.now() + 150;
         AudioEngine.wordInvalid();
@@ -894,6 +855,10 @@
       const pts = basePoints(word);
       State.foundSet.add(word);
       State.foundWords.unshift({ word, pts });
+      if (State.isLiveRound && typeof LiveRoomController !== "undefined") {
+        const liveTotal = State.foundWords.reduce((s, item) => s + item.pts, 0);
+        LiveRoomController.onValidWord(State.liveRoundNum, liveTotal, State.foundWords.length);
+      }
 
       flashTiles(usedPath, "valid", 85, 400);
 
@@ -906,7 +871,8 @@
         boostText = ` · +${boost}s!`;
         els.hudTimeBoost.textContent = `+${boost}s`;
         els.hudTimeBoost.classList.remove("hidden");
-        setTimeout(() => els.hudTimeBoost.classList.add("hidden"), 900);
+        if (boostTimer) clearTimeout(boostTimer);
+        boostTimer = setTimeout(() => { els.hudTimeBoost.classList.add("hidden"); boostTimer = null; }, 900);
       }
 
       const nowMs = Date.now();
@@ -1003,7 +969,7 @@
       if (w.length >= State.activeMinLen && State.foundSet.has(w)) {
         return;
       }
-      if (w.length >= State.activeMinLen && Dictionary.has(w)) {
+      if (w.length >= State.activeMinLen && Dictionary.isReady() && Dictionary.has(w)) {
         HapticsEngine.trigger("realWordPreview");
       } else {
         HapticsEngine.trigger(fallbackKind);
@@ -1042,7 +1008,7 @@
     }
 
     els.boardGrid.addEventListener("pointerdown", (e) => {
-      if (State.screen !== "game" || State.isPaused || Date.now() < State.invalidLockUntil) return;
+      if (State.isSwiping || State.screen !== "game" || State.isPaused || State.inCountdown || Date.now() < State.invalidLockUntil) return;
       captureSwipeGeometry();
       const idx = tileFromPoint(e.clientX, e.clientY, false, -1);
       if (idx === -1) {
@@ -1054,6 +1020,7 @@
 
       // Always start a fresh swipe — never hold or stick tiles from a prior tap
       State.isSwiping = true;
+      State.activePointerId = e.pointerId;
       State.pointerMovedTiles = false;
       State.typedBuffer = "";
       State.selectedPath = [idx];
@@ -1064,7 +1031,7 @@
     });
 
     window.addEventListener("pointermove", (e) => {
-      if (!State.isSwiping || State.screen !== "game") return;
+      if (!State.isSwiping || State.screen !== "game" || (State.activePointerId !== null && e.pointerId !== State.activePointerId)) return;
       const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : null;
       let changed = false;
       if (events && events.length > 0) {
@@ -1080,9 +1047,11 @@
       }
     });
 
-    function finishSwipeGesture() {
+    function finishSwipeGesture(e) {
       if (!State.isSwiping) return;
+      if (e && State.activePointerId !== null && e.pointerId !== State.activePointerId) return;
       State.isSwiping = false;
+      State.activePointerId = null;
       swipeGeometry = null;
       swipePointerRel = null;
       if (State.pointerMovedTiles && State.selectedPath.length >= 2) {
@@ -1097,13 +1066,15 @@
     window.addEventListener("pointercancel", finishSwipeGesture);
 
     // Keyboard Support (type to find path on board)
-    function findPathForPrefix(prefix) {
+    function findPathForPrefix(prefix, maxSteps = 0) {
       const target = prefix.toLowerCase();
       if (!target) return [];
       const size = State.activeGridSize;
       const visited = new Uint8Array(size * size);
+      let steps = 0;
 
       function dfs(idx, pos, path) {
+        if (maxSteps > 0 && ++steps > maxSteps) return null;
         if (!State.board[idx]) return null;
         const tileText = State.board[idx].toLowerCase();
         if (!target.startsWith(tileText, pos)) return null;
@@ -1121,6 +1092,11 @@
               if (!visited[nIdx]) {
                 const res = dfs(nIdx, nextPos, path);
                 if (res) return res;
+                if (maxSteps > 0 && steps > maxSteps) {
+                  visited[idx] = 0;
+                  path.pop();
+                  return null;
+                }
               }
             }
           }
@@ -1131,6 +1107,7 @@
       }
 
       for (let i = 0; i < size * size; i++) {
+        if (maxSteps > 0 && steps > maxSteps) break;
         const res = dfs(i, 0, []);
         if (res) return res;
       }
@@ -1157,10 +1134,11 @@
         }
       }
 
-      if (State.screen !== "game" || State.isPaused) return;
+      if (isTextInput) return;
+      if (State.screen !== "game" || State.isPaused || State.inCountdown) return;
       if (e.key === "Enter") {
         e.preventDefault();
-        if (State.typedBuffer.length >= State.config.minLen) State.usedKeyboardThisRound = true;
+        if (State.typedBuffer.length >= State.activeMinLen) State.usedKeyboardThisRound = true;
         submitCurrentWord();
       } else if (e.key === "Escape") {
         clearSelection();
@@ -1207,7 +1185,7 @@
     // 9. HINT ANIMATOR (LIGHTBULB)
     // =========================================================================
     function showHint() {
-      if (State.screen !== "game" || State.isPaused) return;
+      if (State.screen !== "game" || State.isPaused || State.inCountdown) return;
       State.hintTimeouts.forEach(t => clearTimeout(t));
       State.hintTimeouts = [];
 
@@ -1249,13 +1227,6 @@
     // =========================================================================
     // 10. HUD, WORD BANK & PARTY ROSTER RENDERING
     // =========================================================================
-    function formatTime(sec) {
-      const s = Math.max(0, sec);
-      const m = Math.floor(s / 60);
-      const r = s % 60;
-      return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-    }
-
     function updateHUD() {
       els.hudTimer.textContent = formatTime(State.timeLeft);
       const pct = Math.max(0, Math.min(100, (State.timeLeft / Math.max(1, State.maxTime)) * 100));
@@ -1263,36 +1234,43 @@
 
       if (State.timeLeft <= 10) {
         els.timerBox.classList.add("timer-urgent");
-        els.hudTimer.className = "font-display text-2xl font-bold tracking-wider text-rose-300 tabular-nums leading-none";
+        els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-rose-300 tabular-nums leading-none";
       } else if (State.timeLeft <= 20) {
         els.timerBox.classList.remove("timer-urgent");
-        els.hudTimer.className = "font-display text-2xl font-bold tracking-wider text-[#ffe600] tabular-nums leading-none";
+        els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-[#ffe600] tabular-nums leading-none";
       } else {
         els.timerBox.classList.remove("timer-urgent");
-        els.hudTimer.className = "font-display text-2xl font-bold tracking-wider text-white tabular-nums leading-none";
+        els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-white tabular-nums leading-none";
       }
 
 
     }
 
     function renderPartyRoster() {
-      if (State.config.mode !== "party" || State.bots.length === 0) {
+      const liveHumanPlayers = (State.isLiveRound && typeof LiveRoomController !== "undefined")
+        ? LiveRoomController.getLiveRosterEntries()
+        : [];
+      if (State.config.mode !== "party" || (State.bots.length === 0 && liveHumanPlayers.length === 0)) {
         els.partyFeedCard.classList.add("hidden");
         return;
       }
       els.partyFeedCard.classList.remove("hidden");
 
+      const computeBotPts = (bot) => {
+        let pts = 0;
+        bot.words.forEach(w => { pts += basePoints(w); });
+        return pts;
+      };
+      const botEntries = State.bots.map(bot => ({ name: bot.name, avatar: bot.avatar, pts: computeBotPts(bot), isYou: false }));
       const youPts = State.foundWords.reduce((s, item) => s + item.pts, 0);
-      const entries = [
-        { name: AvatarStore.getNickname(), avatar: "🎮", pts: youPts, isYou: true },
-        ...State.bots.map(bot => {
-          let pts = 0;
-          bot.words.forEach(w => { pts += basePoints(w); });
-          return { name: bot.name, avatar: bot.avatar, pts, isYou: false };
-        })
-      ];
+      const entries = liveHumanPlayers.length
+        ? [...liveHumanPlayers.map(p => p.isYou ? { ...p, pts: youPts } : p), ...botEntries]
+        : [{ name: AvatarStore.getNickname(), avatar: "🎮", pts: youPts, isYou: true }, ...botEntries];
       entries.sort((a, b) => b.pts - a.pts || (b.isYou ? 1 : 0) - (a.isYou ? 1 : 0));
       const topPts = entries.length ? entries[0].pts : 0;
+      els.partyRoster.className = entries.length > 4
+        ? "grid grid-cols-4 gap-1.5 w-full"
+        : "grid grid-flow-col auto-cols-fr gap-1.5 w-full";
 
       els.partyRoster.innerHTML = entries.map((p, idx) => {
         const crown = idx === 0 && topPts > 0 ? "👑" : "";
@@ -1303,7 +1281,7 @@
           <div class="flex min-w-0 items-center justify-between gap-1 rounded-full border ${style} px-2 py-1 text-[11px] font-extrabold shadow-sm">
             <span class="flex min-w-0 items-center gap-1 truncate">
               <span class="shrink-0">${crown || p.avatar}</span>
-              <span class="truncate">${p.name}</span>
+              <span class="truncate">${escapeHtml(p.name)}</span>
             </span>
             <span class="shrink-0 tabular-nums font-black ${p.isYou ? "text-[#32f58c]" : "text-[#ffe600]"}">${p.pts}</span>
           </div>
@@ -1311,652 +1289,23 @@
       }).join("");
     }
 
-    // =========================================================================
-    // 10B. SCORE HISTORY & LIFETIME STATS STORE (DUAL localStorage + IndexedDB + JSON BACKUP)
-    // =========================================================================
-    const HistoryStore = (() => {
-      const STORAGE_KEY = "poggle_party_history_v1";
-      const LEGACY_STORAGE_KEY = "boggle_party_history_v1";
-      const IDB_NAME = "poggle_party_offline_stats_db";
-      const IDB_STORE = "kv";
-      let cache = [];
-      let filterMode = "all";
-      let clearArmed = false;
-      let clearArmTimer = null;
-      let storageModeLabel = "Checking offline storage…";
-
-      function openStatsDb() {
-        return new Promise((resolve) => {
-          try {
-            if (!window.indexedDB) return resolve(null);
-            const req = indexedDB.open(IDB_NAME, 1);
-            req.onupgradeneeded = () => {
-              const db = req.result;
-              if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
-            };
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => resolve(null);
-          } catch (_) { resolve(null); }
-        });
-      }
-
-      async function idbGet(key) {
-        const db = await openStatsDb();
-        if (!db) return null;
-        return new Promise((resolve) => {
-          try {
-            const tx = db.transaction(IDB_STORE, "readonly");
-            const req = tx.objectStore(IDB_STORE).get(key);
-            req.onsuccess = () => resolve(req.result || null);
-            req.onerror = () => resolve(null);
-          } catch (_) { resolve(null); }
-        });
-      }
-
-      async function idbSet(key, val) {
-        const db = await openStatsDb();
-        if (!db) return false;
-        return new Promise((resolve) => {
-          try {
-            const tx = db.transaction(IDB_STORE, "readwrite");
-            tx.objectStore(IDB_STORE).put(val, key);
-            tx.oncomplete = () => resolve(true);
-            tx.onerror = () => resolve(false);
-          } catch (_) { resolve(false); }
-        });
-      }
-
-      function readLocal() {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY) || (typeof LEGACY_STORAGE_KEY !== "undefined" ? localStorage.getItem(LEGACY_STORAGE_KEY) : null);
-          const arr = raw ? JSON.parse(raw) : [];
-          return Array.isArray(arr) ? arr : [];
-        } catch (_) {
-          return [];
-        }
-      }
-
-      function writeLocal(entries) {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(entries.slice(0, 50)));
-          return true;
-        } catch (_) {
-          return false;
-        }
-      }
-
-      async function init() {
-        // Request persistent storage on mobile Chrome so data isn't evicted
-        let persisted = false;
-        try {
-          if (navigator.storage && navigator.storage.persist) {
-            persisted = await navigator.storage.persist();
-          }
-        } catch (_) {}
-
-        const localArr = readLocal();
-        const idbArr = await idbGet(STORAGE_KEY);
-        const merged = Array.isArray(idbArr) && idbArr.length >= localArr.length ? idbArr : localArr;
-        cache = merged.slice(0, 50);
-
-        // Mirror both ways if available
-        const localOk = writeLocal(cache);
-        const idbOk = await idbSet(STORAGE_KEY, cache);
-
-        const proto = (window.location && window.location.protocol) || "";
-        if (proto === "content:" || (!localOk && !idbOk)) {
-          storageModeLabel = "⚠️ Opened from a temporary Android file URI (content://) — browser storage may reset. Use Export/Import JSON or open from an https:// host (e.g., GitHub Pages / Netlify) + Add to Home Screen.";
-        } else if (proto === "file:") {
-          storageModeLabel = `✅ Local file storage active (${idbOk ? "IndexedDB" : "localStorage"}) — keep the file in the same folder on your phone, or use Export JSON for backup.`;
-        } else {
-          storageModeLabel = `✅ Offline storage active (${localOk && idbOk ? "IndexedDB + localStorage" : idbOk ? "IndexedDB" : "localStorage"}${persisted ? " · persistent lock granted" : ""}).`;
-        }
-
-        renderLobbyStrip();
-        updateHealthBanner();
-      }
-
-      function updateHealthBanner() {
-        const el = document.getElementById("storageHealthBar");
-        if (el) el.textContent = storageModeLabel;
-      }
-
-      function load() {
-        if (!cache.length) {
-          const localArr = readLocal();
-          if (localArr.length) cache = localArr;
-        }
-        return cache;
-      }
-
-      function save(entries) {
-        cache = entries.slice(0, 50);
-        writeLocal(cache);
-        idbSet(STORAGE_KEY, cache);
-      }
-
-      function record(entry) {
-        const list = load().slice();
-        list.unshift(entry);
-        save(list);
-        renderLobbyStrip();
-      }
-
-      function exportBackup() {
-        const payload = {
-          app: "poggle_party_clone",
-          exportedAt: new Date().toISOString(),
-          history: load()
-        };
-        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `poggle-party-stats-${new Date().toISOString().slice(0, 10)}.json`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
-      }
-
-      async function importBackup(file) {
-        if (!file) return;
-        try {
-          const text = await file.text();
-          const parsed = JSON.parse(text);
-          const incoming = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.history) ? parsed.history : null);
-          if (!incoming) return;
-          // Merge by timestamp to avoid duplicates
-          const existing = load();
-          const seen = new Set(existing.map(x => x.ts));
-          const merged = [...existing];
-          incoming.forEach(item => {
-            if (item && typeof item.score === "number" && !seen.has(item.ts)) {
-              merged.push(item);
-              seen.add(item.ts);
-            }
-          });
-          merged.sort((a, b) => (b.ts || 0) - (a.ts || 0));
-          save(merged);
-          renderLobbyStrip();
-          renderStatsScreen();
-          const el = document.getElementById("storageHealthBar");
-          if (el) el.textContent = `✅ Imported ${incoming.length} round(s) into your history!`;
-        } catch (_) {
-          const el = document.getElementById("storageHealthBar");
-          if (el) el.textContent = "⚠️ Could not read that JSON backup file.";
-        }
-      }
-
-      function computeSummary(list) {
-        let highScore = null;
-        let longestWord = "";
-        let longestMeta = "";
-        let mostWords = 0;
-        let mostWordsMeta = "";
-        let mpGames = 0;
-        let mpWins = 0;
-        let bestSurvivalSec = 0;
-
-        list.forEach(item => {
-          if (!highScore || item.score > highScore.score) highScore = item;
-          if (item.longest && item.longest.length > longestWord.length) {
-            longestWord = item.longest;
-            longestMeta = `${item.longest.length} letters · ${item.gridSize}×${item.gridSize}`;
-          }
-          if (item.wordCount > mostWords) {
-            mostWords = item.wordCount;
-            mostWordsMeta = `${item.gridSize}×${item.gridSize} ${item.mode === "survival" ? "Survival" : item.durationSec + "s"}`;
-          }
-          if (item.mode === "party" && item.playerCount > 1) {
-            mpGames++;
-            if (item.rank === 1) mpWins++;
-          }
-          if (item.mode === "survival" && item.durationSec > bestSurvivalSec) {
-            bestSurvivalSec = item.durationSec;
-          }
-        });
-        return { highScore, longestWord, longestMeta, mostWords, mostWordsMeta, mpGames, mpWins, bestSurvivalSec, total: list.length };
-      }
-
-      function renderLobbyStrip() {
-        const list = load();
-        const dockBest = document.getElementById("dockBestScore");
-        if (!dockBest) return;
-        if (!list.length) {
-          dockBest.textContent = "Best: —";
-          return;
-        }
-        const s = computeSummary(list);
-        dockBest.textContent = s.highScore ? `Best: ${s.highScore.score}` : "Best: —";
-      }
-
-      function renderStatsScreen() {
-        updateHealthBanner();
-        const list = load();
-        const s = computeSummary(list);
-
-        document.getElementById("statHighScore").textContent = s.highScore ? `${s.highScore.score}` : "—";
-        document.getElementById("statHighScoreMeta").textContent = s.highScore
-          ? `${s.highScore.gridSize}×${s.highScore.gridSize} · ${s.highScore.mode === "survival" ? "Survival" : s.highScore.durationSec + "s"}`
-          : "No rounds yet";
-
-        document.getElementById("statLongestWord").textContent = s.longestWord || "—";
-        document.getElementById("statLongestMeta").textContent = s.longestMeta || "Play a round!";
-
-        document.getElementById("statMostWords").textContent = s.mostWords ? String(s.mostWords) : "—";
-        document.getElementById("statMostWordsMeta").textContent = s.mostWordsMeta || "Single round";
-
-        document.getElementById("statWinSummary").textContent = s.mpGames > 0 ? `${s.mpWins}/${s.mpGames} W` : String(s.total);
-        document.getElementById("statBestSurvival").textContent = s.bestSurvivalSec > 0
-          ? `Best survival: ${formatTime(s.bestSurvivalSec)}`
-          : `${s.total} total round${s.total === 1 ? "" : "s"}`;
-
-        const filtered = filterMode === "all" ? list : list.filter(x => x.mode === filterMode);
-        document.getElementById("historyCountLabel").textContent = `${filtered.length} round${filtered.length === 1 ? "" : "s"} shown`;
-
-        const box = document.getElementById("historyListContainer");
-        if (!filtered.length) {
-          box.innerHTML = `<div class="rounded-2xl border border-white/10 bg-[#170b42]/70 p-6 text-center text-xs text-slate-300">No completed rounds yet in this category. Finish a game to log your scores and longest words!</div>`;
-          return;
-        }
-
-        box.innerHTML = filtered.map(item => {
-          const dt = new Date(item.ts);
-          const dateStr = isNaN(dt.getTime()) ? "" : dt.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " + dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-          const modeLabel = item.mode === "daily"
-            ? `Daily · 90s`
-            : item.mode === "survival"
-              ? `Survival · ${formatTime(item.durationSec)}`
-              : `Party · ${item.durationSec}s`;
-          const badge = item.mode === "party" && item.playerCount > 1
-            ? (item.rank === 1
-                ? `<span class="rounded-lg border-2 border-[#170838] bg-[#ffe600] px-2 py-0.5 text-[10px] font-black text-[#170838]">🏆 #1/${item.playerCount}</span>`
-                : `<span class="rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-200">#${item.rank}/${item.playerCount}</span>`)
-            : `<span class="rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">${item.mode === "daily" ? "📅 Daily" : (item.mode === "survival" ? "⏱️ Survival" : "Solo")}</span>`;
-
-          return `
-            <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#170838] bg-[#2a166b]/85 px-3.5 py-2.5 text-xs">
-              <div class="space-y-0.5">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  ${badge}
-                  <span class="font-extrabold text-white">${item.gridSize}×${item.gridSize} · ${modeLabel}</span>
-                  <span class="text-[11px] text-slate-300">· ${dateStr}</span>
-                </div>
-                <div class="text-[11px] text-slate-200">
-                  Words: <b>${item.wordCount}</b>${item.uniqueCount ? ` (${item.uniqueCount} unique 2×)` : ""} · Longest: <b class="uppercase text-[#32f58c]">${item.longest || "—"}</b>
-                </div>
-              </div>
-              <div class="text-right">
-                <div class="font-display text-xl font-black text-[#ffe600] leading-none">${item.score}</div>
-                <div class="text-[10px] font-bold uppercase text-slate-300">pts</div>
-              </div>
-            </div>
-          `;
-        }).join("");
-      }
-
-      function setFilter(f) {
-        filterMode = f;
-        renderStatsScreen();
-      }
-
-      function handleClearClick(btn) {
-        if (!clearArmed) {
-          clearArmed = true;
-          btn.textContent = "Confirm Clear?";
-          clearArmTimer = setTimeout(() => {
-            clearArmed = false;
-            btn.textContent = "Clear";
-          }, 3500);
-          return;
-        }
-        clearArmed = false;
-        if (clearArmTimer) clearTimeout(clearArmTimer);
-        btn.textContent = "Clear";
-        cache = [];
-        try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
-        idbSet(STORAGE_KEY, []);
-        renderLobbyStrip();
-        renderStatsScreen();
-      }
-
-      return { init, record, renderLobbyStrip, renderStatsScreen, setFilter, handleClearClick, exportBackup, importBackup };
-    })();
-
-    // =========================================================================
-    // 10B-2. ACHIEVEMENTS & TROPHY ROOM STORE (80 MILESTONES: 20 PER CATEGORY)
-    // =========================================================================
-    const AchievementsStore = (() => {
-      const STORAGE_KEY = "poggle_party_achievements_v1";
-      const LEGACY_STORAGE_KEY = "boggle_party_achievements_v1";
-      let activeFilter = "all";
-
-      const CAT_META = {
-        easy:      { label: "Easy",      cls: "bg-emerald-500/20 text-emerald-300 border-emerald-400/30" },
-        difficult: { label: "Difficult", cls: "bg-rose-500/20 text-rose-300 border-rose-400/30" },
-        grindy:    { label: "Grindy",    cls: "bg-amber-500/20 text-amber-300 border-amber-400/30" },
-        silly:     { label: "Silly",     cls: "bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/30" }
-      };
-
-      const DEFS = [
-        // ---- EASY (20) ----
-        { id: "first_round",   cat: "easy", icon: "🎬", title: "First Round",        desc: "Complete your very first game",                     target: 1,   metric: p => p.roundsPlayed },
-        { id: "first_five",    cat: "easy", icon: "🖐️", title: "High Five Words",    desc: "Find 5+ words in a single round",                   target: 5,   metric: p => p.bestWordsInRound },
-        { id: "warm_up_10",    cat: "easy", icon: "✍️", title: "Warming Up",         desc: "Find 10+ words in a single round",                  target: 10,  metric: p => p.bestWordsInRound },
-        { id: "solo_play",     cat: "easy", icon: "🎧", title: "Solo Explorer",      desc: "Complete a 1-player Solo round",                    target: 1,   metric: p => p.soloRounds },
-        { id: "party_win",     cat: "easy", icon: "👑", title: "Party Champion",     desc: "Finish #1 against bots in Party Mode",              target: 1,   metric: p => p.partyWins },
-        { id: "easy_win",      cat: "easy", icon: "🧸", title: "Easy Peasy",         desc: "Finish #1 on Easy bot difficulty",                  target: 1,   metric: p => p.easyWins },
-        { id: "fresh_angle",   cat: "easy", icon: "🔄", title: "Fresh Perspective",  desc: "Rotate the board 90° during a round",               target: 1,   metric: p => p.totalRotates },
-        { id: "little_nudge",  cat: "easy", icon: "💡", title: "Little Nudge",       desc: "Use a lightbulb hint during a round",               target: 1,   metric: p => p.totalHints },
-        { id: "daily_1",       cat: "easy", icon: "📅", title: "Day One",            desc: "Complete your first Daily Puzzle",                  target: 1,   metric: p => p.bestDailyStreak },
-        { id: "surv_start",    cat: "easy", icon: "⏳", title: "Survival Starter",   desc: "Play your first Survival Mode round",               target: 1,   metric: p => p.survivalRounds },
-        { id: "word_5",        cat: "easy", icon: "🔤", title: "Five-Letter Fan",    desc: "Find a 5+ letter word in any round",                target: 5,   metric: p => p.longestWordLen },
-        { id: "word_6",        cat: "easy", icon: "📏", title: "Wordsmith",          desc: "Find a 6+ letter word in any round",                target: 6,   metric: p => p.longestWordLen },
-        { id: "unique_3",      cat: "easy", icon: "✨", title: "Double Trouble",     desc: "Score 3+ unique (2×) words in one Party round",     target: 3,   metric: p => p.bestUniqueInRound },
-        { id: "streak_3_e",    cat: "easy", icon: "💨", title: "Speedy Trio",        desc: "Hit a 3+ word rapid streak (≤0.75s gaps)",          target: 3,   metric: p => p.bestStreak },
-        { id: "score_25",      cat: "easy", icon: "🪙", title: "Quarter Score",      desc: "Score 25+ points in a single round",                target: 25,  metric: p => p.bestScore },
-        { id: "score_50",      cat: "easy", icon: "🥈", title: "Half Century",       desc: "Score 50+ points in a single round",                target: 50,  metric: p => p.bestScore },
-        { id: "blitz_30",      cat: "easy", icon: "⚡", title: "Quick Sprint",       desc: "Finish a 30-second Party blitz round",              target: 1,   metric: p => p.blitzRounds },
-        { id: "grid_5x5",      cat: "easy", icon: "🟦", title: "Big Board Beginner", desc: "Complete a round on a 5×5 grid",                    target: 1,   metric: p => (p.gridsPlayed || []).includes(5) ? 1 : 0 },
-        { id: "grid_6x6",      cat: "easy", icon: "🟪", title: "Super Grid Sampler", desc: "Complete a round on a 6×6 grid",                    target: 1,   metric: p => (p.gridsPlayed || []).includes(6) ? 1 : 0 },
-        { id: "clean_round",   cat: "easy", icon: "🧼", title: "Clean Sweep",        desc: "Finish a round (5+ words) with 0 invalid guesses",  target: 1,   metric: p => p.cleanRounds },
-
-        // ---- DIFFICULT (20) ----
-        { id: "hard_slayer",   cat: "difficult", icon: "🔥", title: "Hard Bot Slayer",    desc: "Beat Hard bots in a Party Mode round",              target: 1,   metric: p => p.hardWins },
-        { id: "full_house_hd", cat: "difficult", icon: "🏆", title: "Full House Crusher", desc: "Win a 4-player Party round on Hard difficulty",     target: 1,   metric: p => p.hard4pWins },
-        { id: "med_4p_win",    cat: "difficult", icon: "🎯", title: "Medium Master",      desc: "Win a 4-player Party round on Medium difficulty",   target: 1,   metric: p => p.med4pWins },
-        { id: "word_8",        cat: "difficult", icon: "💎", title: "Lexicon Legend",     desc: "Find an 8+ letter word in any round",               target: 8,   metric: p => p.longestWordLen },
-        { id: "word_9",        cat: "difficult", icon: "🦖", title: "9-Letter Monster",   desc: "Find a 9+ letter word in any round",                target: 9,   metric: p => p.longestWordLen },
-        { id: "word_10",       cat: "difficult", icon: "👑", title: "10-Letter Titan",    desc: "Find a 10-letter word in any round",                target: 10,  metric: p => p.longestWordLen },
-        { id: "speed_5",       cat: "difficult", icon: "⚡", title: "Speed Demon",        desc: "Hit a 5+ word rapid streak (≤0.75s gaps)",          target: 5,   metric: p => p.bestStreak },
-        { id: "speed_7",       cat: "difficult", icon: "🚀", title: "Untouchable Blur",   desc: "Hit a 7+ word rapid streak (≤0.75s gaps)",          target: 7,   metric: p => p.bestStreak },
-        { id: "unique_15",     cat: "difficult", icon: "🌟", title: "Unique Genius",      desc: "Score 15+ unique (2×) words in one Party round",    target: 15,  metric: p => p.bestUniqueInRound },
-        { id: "score_200",     cat: "difficult", icon: "💯", title: "Double Century",     desc: "Score 200+ points in a single round",               target: 200, metric: p => p.bestScore },
-        { id: "score_300",     cat: "difficult", icon: "🌠", title: "Triple Century",     desc: "Score 300+ points in a single round",               target: 300, metric: p => p.bestScore },
-        { id: "words_50",      cat: "difficult", icon: "⚙️", title: "Word Machine",       desc: "Find 50+ words in a single round",                  target: 50,  metric: p => p.bestWordsInRound },
-        { id: "words_75",      cat: "difficult", icon: "🌋", title: "Seventy-Five Club",  desc: "Find 75+ words in a single round",                  target: 75,  metric: p => p.bestWordsInRound },
-        { id: "sharpshooter",  cat: "difficult", icon: "🏹", title: "Sharpshooter",       desc: "Find 20+ words in a round with 0 invalid guesses",  target: 1,   metric: p => p.sharpshooterRounds },
-        { id: "no_hint_hard",  cat: "difficult", icon: "🧠", title: "No Hints Needed",    desc: "Beat Hard bots without using a single hint",        target: 1,   metric: p => p.hardNoHintWins },
-        { id: "blitz_boss",    cat: "difficult", icon: "🏎️", title: "Blitz Boss",         desc: "Score 30+ points in a 30-second round",             target: 30,  metric: p => p.bestBlitzScore },
-        { id: "strict_4_win",  cat: "difficult", icon: "🔒", title: "Strictly Four",      desc: "Win a Party round with 4+ min word length",         target: 1,   metric: p => p.min4Wins },
-        { id: "strict_5_win",  cat: "difficult", icon: "🗝️", title: "Five-Letter Purist", desc: "Win a Party round with 5+ min word length",         target: 1,   metric: p => p.min5Wins },
-        { id: "surv_120",      cat: "difficult", icon: "🛡️", title: "Two-Min Survivor",   desc: "Survive 2+ minutes (120s) in Survival Mode",        target: 120, metric: p => p.bestSurvivalSec },
-        { id: "blowout_40",    cat: "difficult", icon: "🥊", title: "Uncontested",        desc: "Win a Party round by 40+ points over 2nd place",    target: 40,  metric: p => p.bestWinMargin },
-
-        // ---- GRINDY (20) ----
-        { id: "collector_250",  cat: "grindy", icon: "📚", title: "Word Collector",       desc: "Find 250 total words across all rounds",            target: 250,   metric: p => p.totalWords },
-        { id: "collector_1k",   cat: "grindy", icon: "🏛️", title: "Walking Dictionary",   desc: "Find 1,000 total words across all rounds",          target: 1000,  metric: p => p.totalWords },
-        { id: "collector_2500", cat: "grindy", icon: "🐉", title: "Grand Lexicographer",  desc: "Find 2,500 total words across all rounds",          target: 2500,  metric: p => p.totalWords },
-        { id: "collector_5k",   cat: "grindy", icon: "🌌", title: "Five Thousand Club",   desc: "Find 5,000 total words across all rounds",          target: 5000,  metric: p => p.totalWords },
-        { id: "collector_10k",  cat: "grindy", icon: "👑", title: "Ten Thousand Titan",   desc: "Find 10,000 total words across all rounds",         target: 10000, metric: p => p.totalWords },
-        { id: "pts_1k",         cat: "grindy", icon: "💰", title: "Point Hoarder",        desc: "Earn 1,000 lifetime points across all rounds",      target: 1000,  metric: p => p.totalPoints },
-        { id: "pts_5k",         cat: "grindy", icon: "🏦", title: "Score Tycoon",         desc: "Earn 5,000 lifetime points across all rounds",      target: 5000,  metric: p => p.totalPoints },
-        { id: "pts_15k",        cat: "grindy", icon: "💎", title: "Point Mogul",          desc: "Earn 15,000 lifetime points across all rounds",     target: 15000, metric: p => p.totalPoints },
-        { id: "rounds_25",      cat: "grindy", icon: "🎟️", title: "Party Regular",        desc: "Complete 25 total rounds",                          target: 25,    metric: p => p.roundsPlayed },
-        { id: "rounds_50",      cat: "grindy", icon: "🎉", title: "Fifty Rounds Deep",    desc: "Complete 50 total rounds",                          target: 50,    metric: p => p.roundsPlayed },
-        { id: "rounds_100",     cat: "grindy", icon: "🎪", title: "Life of the Party",    desc: "Complete 100 total rounds",                         target: 100,   metric: p => p.roundsPlayed },
-        { id: "rounds_250",     cat: "grindy", icon: "🏆", title: "Quarter-Thousand",     desc: "Complete 250 total rounds",                         target: 250,   metric: p => p.roundsPlayed },
-        { id: "grid_master",    cat: "grindy", icon: "📐", title: "Grid Master",          desc: "Play on all 3 grid sizes (4×4, 5×5, 6×6)",          target: 3,     metric: p => (p.gridsPlayed || []).length },
-        { id: "daily_7",        cat: "grindy", icon: "🗓️", title: "Daily Devotee",        desc: "Reach a 7-day Daily Puzzle streak",                 target: 7,     metric: p => p.bestDailyStreak },
-        { id: "daily_30",       cat: "grindy", icon: "📆", title: "Daily Month",          desc: "Reach a 30-day Daily Puzzle streak",                target: 30,    metric: p => p.bestDailyStreak },
-        { id: "wins_10",        cat: "grindy", icon: "🥇", title: "Ten-Time Champ",       desc: "Win 10 Party Mode rounds against bots",             target: 10,    metric: p => p.partyWins },
-        { id: "wins_25",        cat: "grindy", icon: "🏅", title: "Twenty-Five Wins",     desc: "Win 25 Party Mode rounds against bots",             target: 25,    metric: p => p.partyWins },
-        { id: "wins_50",        cat: "grindy", icon: "👑", title: "Fifty-Time Legend",    desc: "Win 50 Party Mode rounds against bots",             target: 50,    metric: p => p.partyWins },
-        { id: "hard_vet_10",    cat: "grindy", icon: "⚔️", title: "Hard Mode Veteran",    desc: "Beat Hard bots 10 times",                           target: 10,    metric: p => p.hardWins },
-        { id: "long_arch_50",   cat: "grindy", icon: "📜", title: "Long-Word Archivist",  desc: "Find 50 total words of 6+ letters across rounds",   target: 50,    metric: p => p.totalLongWords },
-
-        // ---- SILLY (20) ----
-        { id: "dizzy_5",        cat: "silly", icon: "🌀", title: "Dizzy Spells",         desc: "Rotate the board 5+ times in a single round",       target: 5,  metric: p => p.maxRotatesInRound },
-        { id: "butterfingers",  cat: "silly", icon: "🙈", title: "Butterfingers",        desc: "Submit 8+ invalid words in a single round",         target: 8,  metric: p => p.maxInvalidsInRound },
-        { id: "broken_record",  cat: "silly", icon: "🦜", title: "Broken Record",        desc: "Try submitting an already-found word 3+ times",     target: 3,  metric: p => p.maxDupesInRound },
-        { id: "qu_word",        cat: "silly", icon: "🧀", title: "Qu-te Little Word",    desc: "Find any valid word containing QU",                 target: 1,  metric: p => p.foundQuWords },
-        { id: "rare_letter",    cat: "silly", icon: "🔤", title: "Scrabble Flex",        desc: "Find a word containing X, Z, or J",                 target: 1,  metric: p => p.foundRareLetterWords },
-        { id: "minimalist",     cat: "silly", icon: "🐌", title: "Minimalist",           desc: "Finish a round with 1 to 3 words (hey, it counts)", target: 1,  metric: p => p.minimalistRounds },
-        { id: "zero_zen",       cat: "silly", icon: "🧘", title: "Zero-Point Zen",       desc: "Finish a round with 0 words (just vibing)",         target: 1,  metric: p => p.zeroWordRounds },
-        { id: "survivor_6x6",   cat: "silly", icon: "⏱️", title: "Max Survivor",         desc: "Expand all the way to 6×6 in Survival Mode",        target: 1,  metric: p => p.survivalMaxGrid ? 1 : 0 },
-        { id: "night_owl",      cat: "silly", icon: "🦉", title: "Night Owl",            desc: "Finish a round between midnight and 5 AM",          target: 1,  metric: p => p.nightOwlRounds },
-        { id: "early_bird",     cat: "silly", icon: "🐦", title: "Early Bird",           desc: "Finish a round between 5 AM and 8 AM",              target: 1,  metric: p => p.earlyBirdRounds },
-        { id: "lunch_poggle",   cat: "silly", icon: "🥪", title: "Lunch Break Poggle",   desc: "Finish a round between 12 PM and 2 PM",             target: 1,  metric: p => p.lunchRounds },
-        { id: "palindrome",     cat: "silly", icon: "🪞", title: "Palindrome Party",     desc: "Find a palindrome word (reads same backwards!)",    target: 1,  metric: p => p.foundPalindromes },
-        { id: "vowel_overload", cat: "silly", icon: "🫧", title: "Vowel Overload",       desc: "Find a single word containing 4+ vowels",           target: 1,  metric: p => p.foundVowelHeavy },
-        { id: "double_letters", cat: "silly", icon: "👯", title: "Seeing Double",        desc: "Find a word with consecutive double letters",       target: 1,  metric: p => p.foundDoubleLetters },
-        { id: "same_letter_3",  cat: "silly", icon: "🅰️", title: "Alliteration Fan",     desc: "Find 4+ words starting with the same letter",       target: 4,  metric: p => p.maxSameStartInRound },
-        { id: "pluralizer",     cat: "silly", icon: "🐑", title: "Pluralizer",           desc: "Find both a word and its -s plural in one round",   target: 1,  metric: p => p.foundPluralPairs },
-        { id: "pause_fan",      cat: "silly", icon: "⏸️", title: "Hold That Thought",    desc: "Pause the game 3+ times in a single round",         target: 3,  metric: p => p.maxPausesInRound },
-        { id: "hint_addict",    cat: "silly", icon: "🔦", title: "Lamp Lover",           desc: "Tap the lightbulb hint 5+ times in one round",      target: 5,  metric: p => p.maxHintsInRound },
-        { id: "kbd_warrior",    cat: "silly", icon: "⌨️", title: "Keyboard Warrior",     desc: "Submit a valid word by typing on a keyboard",       target: 1,  metric: p => p.keyboardRounds },
-        { id: "close_call",     cat: "silly", icon: "😅", title: "By a Whisker",         desc: "Win a Party round by 3 points or fewer",            target: 1,  metric: p => p.closeCallWins }
-      ];
-
-      function defaultData() {
-        return {
-          unlocked: {},
-          progress: {
-            roundsPlayed: 0,
-            soloRounds: 0,
-            survivalRounds: 0,
-            blitzRounds: 0,
-            partyWins: 0,
-            easyWins: 0,
-            med4pWins: 0,
-            hardWins: 0,
-            hard4pWins: 0,
-            hardNoHintWins: 0,
-            min4Wins: 0,
-            min5Wins: 0,
-            closeCallWins: 0,
-            cleanRounds: 0,
-            sharpshooterRounds: 0,
-            longestWordLen: 0,
-            bestStreak: 0,
-            bestUniqueInRound: 0,
-            bestScore: 0,
-            bestBlitzScore: 0,
-            bestWinMargin: 0,
-            bestSurvivalSec: 0,
-            bestWordsInRound: 0,
-            gridsPlayed: [],
-            survivalMaxGrid: false,
-            bestDailyStreak: 0,
-            totalWords: 0,
-            totalPoints: 0,
-            totalLongWords: 0,
-            totalRotates: 0,
-            totalHints: 0,
-            maxRotatesInRound: 0,
-            maxHintsInRound: 0,
-            maxPausesInRound: 0,
-            maxInvalidsInRound: 0,
-            maxDupesInRound: 0,
-            maxSameStartInRound: 0,
-            foundQuWords: 0,
-            foundRareLetterWords: 0,
-            foundPalindromes: 0,
-            foundVowelHeavy: 0,
-            foundDoubleLetters: 0,
-            foundPluralPairs: 0,
-            minimalistRounds: 0,
-            zeroWordRounds: 0,
-            nightOwlRounds: 0,
-            earlyBirdRounds: 0,
-            lunchRounds: 0,
-            keyboardRounds: 0
-          }
-        };
-      }
-
-      function load() {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY) || (typeof LEGACY_STORAGE_KEY !== "undefined" ? localStorage.getItem(LEGACY_STORAGE_KEY) : null);
-          if (!raw) return defaultData();
-          const parsed = JSON.parse(raw);
-          return {
-            unlocked: parsed.unlocked || {},
-            progress: { ...defaultData().progress, ...(parsed.progress || {}) }
-          };
-        } catch (_) {
-          return defaultData();
-        }
-      }
-
-      function save(data) {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (_) {}
-      }
-
-      function evaluateRound(ctx) {
-        const data = load();
-        const p = data.progress;
-        p.roundsPlayed++;
-        if (ctx.playerCount === 1 && ctx.mode === "party") p.soloRounds++;
-        if (ctx.mode === "survival") {
-          p.survivalRounds++;
-          p.bestSurvivalSec = Math.max(p.bestSurvivalSec, ctx.durationSec);
-        }
-        if (ctx.mode === "party" && ctx.durationSec === 30) {
-          p.blitzRounds++;
-          p.bestBlitzScore = Math.max(p.bestBlitzScore, ctx.score);
-        }
-
-        p.totalWords += ctx.wordCount;
-        p.totalPoints += ctx.score;
-        p.totalLongWords += ctx.longWordsCount;
-        p.bestScore = Math.max(p.bestScore, ctx.score);
-        p.bestWordsInRound = Math.max(p.bestWordsInRound, ctx.wordCount);
-        p.longestWordLen = Math.max(p.longestWordLen, ctx.longestLen);
-        p.bestStreak = Math.max(p.bestStreak, ctx.maxStreak);
-        p.bestUniqueInRound = Math.max(p.bestUniqueInRound, ctx.uniqueCount);
-        if (!p.gridsPlayed.includes(ctx.gridSize)) p.gridsPlayed.push(ctx.gridSize);
-
-        if (ctx.isPartyWin) {
-          p.partyWins++;
-          if (ctx.botSkill === "casual") p.easyWins++;
-          if (ctx.botSkill === "sharp" && ctx.playerCount >= 4) p.med4pWins++;
-          if (ctx.minLen === 4) p.min4Wins++;
-          if (ctx.minLen >= 5) p.min5Wins++;
-          if (ctx.winMargin > 0) p.bestWinMargin = Math.max(p.bestWinMargin, ctx.winMargin);
-          if (ctx.winMargin >= 0 && ctx.winMargin <= 3) p.closeCallWins++;
-        }
-        if (ctx.beatHardBots) {
-          p.hardWins++;
-          if (ctx.playerCount >= 4) p.hard4pWins++;
-          if (ctx.hints === 0) p.hardNoHintWins++;
-        }
-        if (ctx.mode === "survival" && ctx.gridSize >= 6) p.survivalMaxGrid = true;
-        if (ctx.dailyStreak) p.bestDailyStreak = Math.max(p.bestDailyStreak, ctx.dailyStreak);
-
-        if (ctx.wordCount >= 5 && ctx.invalids === 0) p.cleanRounds++;
-        if (ctx.wordCount >= 20 && ctx.invalids === 0) p.sharpshooterRounds++;
-
-        p.totalRotates += ctx.rotates;
-        p.totalHints += ctx.hints;
-        p.maxRotatesInRound = Math.max(p.maxRotatesInRound, ctx.rotates);
-        p.maxHintsInRound = Math.max(p.maxHintsInRound, ctx.hints);
-        p.maxPausesInRound = Math.max(p.maxPausesInRound, ctx.pauses);
-        p.maxInvalidsInRound = Math.max(p.maxInvalidsInRound, ctx.invalids);
-        p.maxDupesInRound = Math.max(p.maxDupesInRound, ctx.dupes);
-        p.maxSameStartInRound = Math.max(p.maxSameStartInRound, ctx.maxSameStart);
-
-        if (ctx.foundQu) p.foundQuWords++;
-        if (ctx.foundRare) p.foundRareLetterWords++;
-        if (ctx.foundPalindrome) p.foundPalindromes++;
-        if (ctx.foundVowelHeavy) p.foundVowelHeavy++;
-        if (ctx.foundDoubleLetter) p.foundDoubleLetters++;
-        if (ctx.foundPluralPair) p.foundPluralPairs++;
-        if (ctx.wordCount >= 1 && ctx.wordCount <= 3) p.minimalistRounds++;
-        if (ctx.wordCount === 0) p.zeroWordRounds++;
-        if (ctx.usedKeyboard) p.keyboardRounds++;
-
-        const hr = new Date().getHours();
-        if (hr >= 0 && hr < 5) p.nightOwlRounds++;
-        if (hr >= 5 && hr < 8) p.earlyBirdRounds++;
-        if (hr >= 12 && hr < 14) p.lunchRounds++;
-
-        const newlyUnlocked = [];
-        DEFS.forEach(def => {
-          if (!data.unlocked[def.id] && def.metric(p) >= def.target) {
-            data.unlocked[def.id] = Date.now();
-            newlyUnlocked.push(def);
-          }
-        });
-
-        save(data);
-        renderDockCount();
-        return newlyUnlocked;
-      }
-
-      function renderDockCount() {
-        const data = load();
-        const count = Object.keys(data.unlocked).length;
-        const el = document.getElementById("dockAchCount");
-        if (el) el.textContent = `${count} / ${DEFS.length}`;
-      }
-
-      function setFilter(cat) {
-        activeFilter = cat;
-        renderScreen();
-      }
-
-      function renderScreen() {
-        const data = load();
-        const p = data.progress;
-        const unlockedCount = Object.keys(data.unlocked).length;
-
-        const sub = document.getElementById("achSummarySub");
-        if (sub) sub.textContent = `${unlockedCount} of ${DEFS.length} unlocked`;
-        const bar = document.getElementById("achOverallBar");
-        if (bar) bar.style.width = `${Math.round((unlockedCount / DEFS.length) * 100)}%`;
-
-        const grid = document.getElementById("achievementsGrid");
-        if (!grid) return;
-
-        const list = activeFilter === "all" ? DEFS : DEFS.filter(d => d.cat === activeFilter);
-        const sorted = list.slice().sort((a, b) => (data.unlocked[b.id] ? 1 : 0) - (data.unlocked[a.id] ? 1 : 0));
-
-        grid.innerHTML = sorted.map(def => {
-          const isUnlocked = !!data.unlocked[def.id];
-          const cur = Math.min(def.target, def.metric(p));
-          const pct = Math.min(100, Math.round((cur / def.target) * 100));
-          const cm = CAT_META[def.cat];
-          return `
-            <div class="rounded-2xl border-2 ${isUnlocked ? "border-[#32f58c] bg-gradient-to-br from-[#2a166b] to-[#1b3a5c] shadow-[0_4px_0_#170838]" : "border-[#170838] bg-[#170b42]/80 opacity-85"} p-3">
-              <div class="flex items-start justify-between gap-2">
-                <div class="flex items-center gap-2.5 min-w-0">
-                  <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#170838] ${isUnlocked ? "bg-[#ffe600]" : "bg-[#2a166b] grayscale"} text-lg">${def.icon}</span>
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                      <span class="text-xs sm:text-sm font-black ${isUnlocked ? "text-white" : "text-slate-300"}">${def.title}</span>
-                      <span class="rounded border px-1.5 py-0.2 text-[9px] font-bold uppercase ${cm.cls}">${cm.label}</span>
-                    </div>
-                    <div class="text-[11px] text-slate-300 leading-snug mt-0.5">${def.desc}</div>
-                  </div>
-                </div>
-                ${isUnlocked
-                  ? '<span class="shrink-0 rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">✓</span>'
-                  : `<span class="shrink-0 text-[10px] font-extrabold text-slate-400">${cur}/${def.target}</span>`
-                }
-              </div>
-              <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/30">
-                <div class="h-full rounded-full ${isUnlocked ? "bg-[#32f58c]" : "bg-[#ff2e93]"}" style="width:${pct}%"></div>
-              </div>
-            </div>
-          `;
-        }).join("");
-      }
-
-      return { load, evaluateRound, renderDockCount, renderScreen, setFilter };
-    })();
+    // DailyStore, HistoryStore, AchievementsStore, escapeHtml & formatTime extracted to storage.js
 
     // =========================================================================
     // 10C. HARD-BOT VICTORY CELEBRATION (OFFLINE 60FPS CONFETTI & STARBURST)
     // =========================================================================
     let celebrationRaf = null;
+    let celebrationTimers = [];
+    let newHighTimer = null;
+    let boostTimer = null;
 
     function stopCelebration() {
       if (celebrationRaf) {
         cancelAnimationFrame(celebrationRaf);
         celebrationRaf = null;
       }
+      celebrationTimers.forEach(t => clearTimeout(t));
+      celebrationTimers = [];
       const c = document.getElementById("celebrationCanvas");
       if (c) c.classList.add("hidden");
     }
@@ -1997,12 +1346,12 @@
 
       // Three staggered celebratory bursts across the screen
       addBurst(canvas.width * 0.5, canvas.height * 0.28, 70);
-      setTimeout(() => {
+      celebrationTimers.push(setTimeout(() => {
         if (!canvas.classList.contains("hidden")) addBurst(canvas.width * 0.25, canvas.height * 0.35, 45);
-      }, 320);
-      setTimeout(() => {
+      }, 320));
+      celebrationTimers.push(setTimeout(() => {
         if (!canvas.classList.contains("hidden")) addBurst(canvas.width * 0.75, canvas.height * 0.35, 45);
-      }, 620);
+      }, 620));
 
       const startAt = performance.now();
       function tick(now) {
@@ -2054,11 +1403,19 @@
     // =========================================================================
     // 11. POGGLE PARTY SCOREBOARD (2x UNIQUE WORD SCORING)
     // =========================================================================
-    function renderScoreboard() {
-      const players = [
-        { id: "you", name: AvatarStore.getNickname(), avatar: AvatarStore.getInlineBadgeHtml("h-7 w-7"), isYou: true, words: Array.from(State.foundSet) },
-        ...State.bots.map(b => ({ id: b.id, name: b.name, avatar: b.avatar, isYou: false, words: Array.from(b.words) }))
-      ];
+    function renderScoreboard(isLiveRefresh = false) {
+      const isLiveRound = !!(State.isLiveRound && State.config.mode === "party" && typeof LiveRoomController !== "undefined");
+      const liveHumanPlayers = isLiveRound ? LiveRoomController.getScoreboardPlayers() : [];
+      const hasLiveSelf = liveHumanPlayers.some(p => p.isYou);
+      const players = isLiveRound && hasLiveSelf
+        ? [
+            ...liveHumanPlayers,
+            ...State.bots.map(b => ({ id: b.id, name: b.name, avatar: b.avatar, isYou: false, isHuman: false, words: Array.from(b.words) }))
+          ]
+        : [
+            { id: "you", name: AvatarStore.getNickname(), avatar: AvatarStore.getInlineBadgeHtml("h-7 w-7"), isYou: true, isHuman: true, words: Array.from(State.foundSet) },
+            ...State.bots.map(b => ({ id: b.id, name: b.name, avatar: b.avatar, isYou: false, isHuman: false, words: Array.from(b.words) }))
+          ];
 
       const isMultiplayer = players.length > 1;
       const wordCounts = new Map();
@@ -2082,13 +1439,16 @@
 
         p.total = total;
         p.uniqueCount = uniqueCount;
-        p.sharedCount = p.words.length - uniqueCount;
         p.longest = longest;
       });
 
       players.sort((a, b) => b.total - a.total || b.words.length - a.words.length);
       const top = players[0];
-      const beatHardBots = isMultiplayer && top.isYou && State.config.botSkill === "pro";
+      const hasBots = State.bots.length > 0;
+      const waiting = isLiveRound && LiveRoomController.isWaitingForSubmissions();
+      const dictReady = typeof Dictionary !== "undefined" && Dictionary.isReady();
+      const shouldRecord = !State.roundRecorded && (!isLiveRound || (!waiting && dictReady));
+      const beatHardBots = shouldRecord && hasBots && isMultiplayer && top.isYou && State.config.botSkill === "pro";
       const prevHardWins = (typeof AchievementsStore !== "undefined" && AchievementsStore.load)
         ? (AchievementsStore.load().progress.hardWins || 0)
         : 0;
@@ -2106,7 +1466,7 @@
         } else if (beatHardBots) {
           hardBadgeEl.textContent = `🏆 Hard Mode Defeated (Win #${nextHardWinNum})`;
           hardBadgeEl.classList.remove("hidden");
-        } else {
+        } else if (!isLiveRefresh) {
           hardBadgeEl.classList.add("hidden");
         }
       }
@@ -2117,11 +1477,37 @@
       }
 
       const yourPlace = players.findIndex(p => p.isYou) + 1;
-      const youPlayer = players.find(p => p.isYou);
+      const youPlayer = players.find(p => p.isYou) || players[0];
 
       let dailyMeta = null;
-      if (State.config.mode === "daily" && youPlayer) {
+      if (shouldRecord && State.config.mode === "daily" && youPlayer) {
         dailyMeta = DailyStore.recordCompletion(State.dailyDateKey, youPlayer.total, youPlayer.words.length, youPlayer.longest || "");
+      }
+
+      const waitBanner = document.getElementById("liveSyncWaitBanner");
+      if (waitBanner) {
+        const hasPendingPeers = isLiveRound && players.some(p => p.isPending);
+        if (waiting) {
+          waitBanner.textContent = !dictReady
+            ? "Loading dictionary…"
+            : "Syncing final words with room…";
+          waitBanner.classList.remove("hidden");
+        } else if (isLiveRound && !dictReady) {
+          waitBanner.textContent = "Dictionary still loading — peer words unavailable.";
+          waitBanner.classList.remove("hidden");
+        } else if (hasPendingPeers) {
+          waitBanner.textContent = "Some players didn't finish syncing — standings reflect received words.";
+          waitBanner.classList.remove("hidden");
+        } else {
+          waitBanner.classList.add("hidden");
+        }
+      }
+
+      if (typeof LiveRoomController !== "undefined") {
+        LiveRoomController.updateScoreboardButtons(isLiveRound);
+      } else {
+        const playAgainBtn = document.getElementById("btnPlayAgain");
+        if (playAgainBtn) { playAgainBtn.textContent = "New Board"; playAgainBtn.disabled = false; }
       }
 
       els.winnerHeadline.textContent = State.config.mode === "daily"
@@ -2135,7 +1521,9 @@
         ? `${State.dailyDateKey} · 4×4 Daily Board · 🔥 ${dailyMeta ? dailyMeta.streak : 1}-Day Streak${dailyMeta && !dailyMeta.isFirstToday ? ` (Official 1st try: ${dailyMeta.firstScore} pts)` : ""}`
         : State.config.mode === "survival"
           ? `Survival Mode · Survived ${formatTime(State.elapsedSec)} · Ended on ${State.survivalStage}×${State.survivalStage} Grid · Min ${State.config.minLen} Letters`
-          : `${State.activeGridSize}×${State.activeGridSize} Grid · ${State.config.timerSec}s Party Round · Min ${State.config.minLen} Letters${isMultiplayer ? ` · ${botDiffLabel} Bots` : ""}`;
+          : isLiveRound
+            ? `Room ${State.liveRoomCode} · Board #${State.liveRoundNum} · ${State.activeGridSize}×${State.activeGridSize} · ${State.config.timerSec}s · Min ${State.config.minLen} Letters`
+            : `${State.activeGridSize}×${State.activeGridSize} Grid · ${State.config.timerSec}s Party Round · Min ${State.config.minLen} Letters${isMultiplayer ? ` · ${botDiffLabel} Bots` : ""}`;
 
       // Podium Cards: Highlight YOU distinctly + tap any card to expand/collapse that player's words!
       els.podiumGrid.innerHTML = players.map((p, idx) => {
@@ -2144,6 +1532,14 @@
               ? "bg-gradient-to-b from-[#ff2e93] to-[#b91168] ring-[3px] ring-[#32f58c] shadow-[0_0_24px_rgba(50,245,140,0.45)]"
               : "bg-gradient-to-b from-[#1f4d7a] to-[#1a2b6b] ring-[3px] ring-[#32f58c] shadow-[0_0_22px_rgba(50,245,140,0.4)]")
           : "bg-gradient-to-b from-[#3b1b8c] to-[#23105c] opacity-95";
+        const badgeHtml = p.isYou
+          ? '<span class="rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">YOU</span>'
+          : (p.isHuman
+              ? (p.isHost
+                  ? '<span class="rounded-md bg-[#ffe600]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#ffe600]">Host</span>'
+                  : '<span class="rounded-md bg-cyan-400/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-200">Player</span>')
+              : `<span class="rounded-md bg-white/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-200">${botDiffLabel} Bot</span>`);
+        const pendingTag = p.isPending ? ' <span class="text-amber-300 text-[10px]">(syncing…)</span>' : "";
         return `
         <div class="podium-card shrink-0 rounded-2xl ${cardStyle} overflow-hidden">
           <button type="button" data-podium-toggle="${idx}" aria-expanded="false" class="w-full p-2.5 sm:p-3 text-left hover:brightness-105 active:brightness-95 transition">
@@ -2152,11 +1548,11 @@
                 <span class="text-xl shrink-0">${p.avatar}</span>
                 <div class="min-w-0">
                   <div class="flex items-center gap-1.5 text-sm font-black text-white flex-wrap">
-                    <span class="truncate">${p.name}</span>
-                    ${p.isYou ? '<span class="rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">YOU</span>' : `<span class="rounded-md bg-white/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-200">${botDiffLabel} Bot</span>`}
+                    <span class="truncate">${escapeHtml(p.name)}</span>
+                    ${badgeHtml}
                     ${idx === 0 ? '<span title="1st Place">👑</span>' : ""}
                   </div>
-                  <div class="text-[11px] font-bold ${p.isYou ? "text-[#32f58c]" : "text-slate-300"}">#${idx + 1} · ${p.words.length} words</div>
+                  <div class="text-[11px] font-bold ${p.isYou ? "text-[#32f58c]" : "text-slate-300"}">#${idx + 1} · ${p.words.length} words${pendingTag}</div>
                 </div>
               </div>
               <div class="text-right shrink-0">
@@ -2167,7 +1563,7 @@
             <div class="mt-2.5 flex items-center justify-between gap-2 border-t border-white/15 pt-2 text-[11px] text-slate-200">
               <span>${isMultiplayer ? `2× Unique: <b>${p.uniqueCount}</b>` : `Base Scoring`}</span>
               <span class="flex items-center gap-2">
-                <span>Best: <b class="uppercase text-[#32f58c]">${p.longest || "—"}</b></span>
+                <span>Best: <b class="uppercase text-[#32f58c]">${escapeHtml(p.longest || "—")}</b></span>
                 <span data-podium-chev="${idx}" class="inline-block text-xs text-white/75 transition-transform duration-150">▾</span>
               </span>
             </div>
@@ -2175,7 +1571,7 @@
           <div data-podium-words="${idx}" class="hidden border-t border-white/15 bg-black/25 px-3.5 py-2.5 flex max-h-[220px] flex-wrap content-start gap-1.5 overflow-y-auto">
             ${p.scored.length ? p.scored.map(item => `
               <span class="inline-flex items-center gap-1 rounded-lg border ${item.unique ? "border-amber-400/45 bg-amber-400/15" : "border-white/15 bg-white/10"} px-2 py-0.5 text-xs font-bold">
-                <span class="uppercase ${item.unique ? "text-amber-200" : "text-white"}">${item.word}</span>
+                <span class="uppercase ${item.unique ? "text-amber-200" : "text-white"}">${escapeHtml(item.word)}</span>
                 <span class="text-[10px] ${item.unique ? "text-amber-300 font-black" : "text-slate-300"}">+${item.pts}${item.unique ? " (2×)" : ""}</span>
               </span>
             `).join("") : `<span class="text-xs text-slate-300/75 italic">No words found</span>`}
@@ -2207,93 +1603,99 @@
         });
       });
 
-      const youObj = players.find(p => p.isYou);
-      let isNewBest = false;
-      const logicalGridSize = State.config.mode === "survival" ? State.survivalStage : State.activeGridSize;
-      try {
-        const pbKey = `poggle_pb_${State.config.mode}_${logicalGridSize}`;
-        const legacyPbKey = `boggle_pb_${State.config.mode}_${logicalGridSize}`;
-        const prevPb = Number(localStorage.getItem(pbKey) || localStorage.getItem(legacyPbKey) || "0");
-        if (youObj.total > 0 && youObj.total > prevPb) {
-          localStorage.setItem(pbKey, String(youObj.total));
-          if (prevPb > 0) isNewBest = true;
+      const youObj = youPlayer;
+      if (shouldRecord && youObj) {
+        State.roundRecorded = true;
+        let isNewBest = false;
+        const logicalGridSize = State.config.mode === "survival" ? State.survivalStage : State.activeGridSize;
+        try {
+          const pbKey = `poggle_pb_${State.config.mode}_${logicalGridSize}`;
+          const legacyPbKey = `boggle_pb_${State.config.mode}_${logicalGridSize}`;
+          const prevPb = Number(localStorage.getItem(pbKey) || localStorage.getItem(legacyPbKey) || "0");
+          if (youObj.total > 0 && youObj.total > prevPb) {
+            localStorage.setItem(pbKey, String(youObj.total));
+            if (prevPb > 0) isNewBest = true;
+          }
+        } catch (_) {}
+        if (isNewBest) {
+          if (newHighTimer) clearTimeout(newHighTimer);
+          newHighTimer = setTimeout(() => { VoiceoverEngine.triggerCue("new_high"); newHighTimer = null; }, 1600);
         }
-      } catch (_) {}
-      if (isNewBest) {
-        setTimeout(() => VoiceoverEngine.triggerCue("new_high"), 1600);
-      }
-      const yourRank = players.findIndex(p => p.isYou) + 1;
-      HistoryStore.record({
-        ts: Date.now(),
-        mode: State.config.mode,
-        gridSize: logicalGridSize,
-        durationSec: State.config.mode === "survival" ? State.elapsedSec : State.config.timerSec,
-        score: youObj.total,
-        wordCount: youObj.words.length,
-        uniqueCount: isMultiplayer ? youObj.uniqueCount : 0,
-        longest: youObj.longest || "",
-        rank: yourRank,
-        playerCount: players.length
-      });
-      const yWords = youObj.words;
-      const yWordSet = new Set(yWords);
-      const foundQu = yWords.some(w => w.includes("qu"));
-      const foundRare = yWords.some(w => /[xzj]/.test(w));
-      const foundPalindrome = yWords.some(w => w.length >= 3 && w === w.split("").reverse().join(""));
-      const foundVowelHeavy = yWords.some(w => (w.match(/[aeiou]/g) || []).length >= 4);
-      const foundDoubleLetter = yWords.some(w => /(.)\1/.test(w));
-      const foundPluralPair = yWords.some(w => yWordSet.has(w + "s"));
-      const longWordsCount = yWords.filter(w => w.length >= 6).length;
-      const startCounts = Object.create(null);
-      let maxSameStart = 0;
-      yWords.forEach(w => {
-        const ch = w[0];
-        startCounts[ch] = (startCounts[ch] || 0) + 1;
-        if (startCounts[ch] > maxSameStart) maxSameStart = startCounts[ch];
-      });
-      const winMargin = (isMultiplayer && yourRank === 1 && players.length > 1) ? (players[0].total - players[1].total) : -1;
+        const yourRank = players.findIndex(p => p.isYou) + 1;
+        HistoryStore.record({
+          ts: Date.now(),
+          mode: State.config.mode,
+          gridSize: logicalGridSize,
+          durationSec: State.config.mode === "survival" ? State.elapsedSec : State.config.timerSec,
+          score: youObj.total,
+          wordCount: youObj.words.length,
+          uniqueCount: isMultiplayer ? youObj.uniqueCount : 0,
+          longest: youObj.longest || "",
+          rank: yourRank,
+          playerCount: players.length
+        });
+        const yWords = youObj.words;
+        const yWordSet = new Set(yWords);
+        const foundQu = yWords.some(w => w.includes("qu"));
+        const foundRare = yWords.some(w => /[xzj]/.test(w));
+        const foundPalindrome = yWords.some(w => w.length >= 3 && w === w.split("").reverse().join(""));
+        const foundVowelHeavy = yWords.some(w => (w.match(/[aeiou]/g) || []).length >= 4);
+        const foundDoubleLetter = yWords.some(w => /(.)\1/.test(w));
+        const foundPluralPair = yWords.some(w => yWordSet.has(w + "s"));
+        const longWordsCount = yWords.filter(w => w.length >= 6).length;
+        const startCounts = Object.create(null);
+        let maxSameStart = 0;
+        yWords.forEach(w => {
+          const ch = w[0];
+          startCounts[ch] = (startCounts[ch] || 0) + 1;
+          if (startCounts[ch] > maxSameStart) maxSameStart = startCounts[ch];
+        });
+        const winMargin = (isMultiplayer && yourRank === 1 && players.length > 1) ? (players[0].total - players[1].total) : -1;
 
-      const newlyUnlocked = AchievementsStore.evaluateRound({
-        mode: State.config.mode,
-        gridSize: logicalGridSize,
-        durationSec: State.config.mode === "survival" ? State.elapsedSec : State.config.timerSec,
-        minLen: State.config.minLen,
-        botSkill: State.config.botSkill,
-        score: youObj.total,
-        wordCount: yWords.length,
-        longWordsCount,
-        uniqueCount: isMultiplayer ? youObj.uniqueCount : 0,
-        longestLen: youObj.longest ? youObj.longest.length : 0,
-        maxStreak: State.maxStreakThisRound,
-        isPartyWin: isMultiplayer && yourRank === 1,
-        beatHardBots,
-        winMargin,
-        playerCount: players.length,
-        dailyStreak: dailyMeta ? dailyMeta.streak : 0,
-        rotates: State.rotatesThisRound,
-        hints: State.hintsThisRound,
-        pauses: State.pausesThisRound,
-        invalids: State.invalidsThisRound,
-        dupes: State.dupesThisRound,
-        maxSameStart,
-        foundQu,
-        foundRare,
-        foundPalindrome,
-        foundVowelHeavy,
-        foundDoubleLetter,
-        foundPluralPair,
-        usedKeyboard: State.usedKeyboardThisRound
-      });
-      const achBanner = document.getElementById("newAchBanner");
-      if (achBanner) {
-        if (newlyUnlocked.length) {
-          achBanner.innerHTML = `🏅 Achievement${newlyUnlocked.length > 1 ? "s" : ""} Unlocked: ` + newlyUnlocked.map(a => `${a.icon} ${a.title}`).join(" · ");
-          achBanner.classList.remove("hidden");
-        } else {
-          achBanner.classList.add("hidden");
+        const newlyUnlocked = AchievementsStore.evaluateRound({
+          mode: State.config.mode,
+          gridSize: logicalGridSize,
+          durationSec: State.config.mode === "survival" ? State.elapsedSec : State.config.timerSec,
+          minLen: State.activeMinLen,
+          botSkill: State.config.botSkill,
+          score: youObj.total,
+          wordCount: yWords.length,
+          longWordsCount,
+          uniqueCount: isMultiplayer ? youObj.uniqueCount : 0,
+          longestLen: youObj.longest ? youObj.longest.length : 0,
+          maxStreak: State.maxStreakThisRound,
+          isPartyWin: isMultiplayer && yourRank === 1,
+          beatHardBots,
+          winMargin,
+          playerCount: players.length,
+          dailyStreak: dailyMeta ? dailyMeta.streak : 0,
+          rotates: State.rotatesThisRound,
+          hints: State.hintsThisRound,
+          pauses: State.pausesThisRound,
+          invalids: State.invalidsThisRound,
+          dupes: State.dupesThisRound,
+          maxSameStart,
+          foundQu,
+          foundRare,
+          foundPalindrome,
+          foundVowelHeavy,
+          foundDoubleLetter,
+          foundPluralPair,
+          usedKeyboard: State.usedKeyboardThisRound
+        });
+        const achBanner = document.getElementById("newAchBanner");
+        if (achBanner) {
+          if (newlyUnlocked.length) {
+            achBanner.textContent = `🏅 Achievement${newlyUnlocked.length > 1 ? "s" : ""} Unlocked: ` + newlyUnlocked.map(a => `${a.icon} ${a.title}`).join(" · ");
+            achBanner.classList.remove("hidden");
+          } else {
+            achBanner.classList.add("hidden");
+          }
         }
+        els.scoreboardStatsLine.textContent = `You found ${youObj.words.length} of ${State.solvedWords.size} possible words${isNewBest ? " · 🏆 New Personal Best!" : ""}`;
       }
-      els.scoreboardStatsLine.textContent = `You found ${youObj.words.length} of ${State.solvedWords.size} possible words${isNewBest ? " · 🏆 New Personal Best!" : ""}`;
+
+      if (isLiveRefresh) return;
 
       // Missed Words + "Almost Had It" (5+ letter extensions of words you found)
       const foundList = Array.from(State.foundSet).filter(w => w.length >= 3).sort((a, b) => b.length - a.length);
@@ -2419,32 +1821,75 @@
       });
     }
 
-    bindSegmentGroup("modeGroup", "mode", (val) => {
-      State.config.mode = val;
-      const isParty = val === "party";
-      const isDaily = val === "daily";
+    function setSegmentActive(groupId, attr, value) {
+      const group = document.getElementById(groupId);
+      if (!group) return;
+      const target = String(value);
+      group.querySelectorAll("button").forEach(b => {
+        b.classList.toggle("active", b.dataset[attr] === target);
+      });
+    }
+
+    function applyLobbyConfig(cfg = {}) {
+      if (cfg.mode === "party" || cfg.mode === "survival" || cfg.mode === "daily") {
+        State.config.mode = cfg.mode;
+      }
+      if ([4, 5, 6].includes(Number(cfg.gridSize))) State.config.gridSize = Number(cfg.gridSize);
+      if ([3, 4, 5].includes(Number(cfg.minLen))) State.config.minLen = Number(cfg.minLen);
+      if ([30, 60, 90, 120, 180].includes(Number(cfg.timerSec))) State.config.timerSec = Number(cfg.timerSec);
+      if ([1, 2, 3, 4].includes(Number(cfg.playerCount))) State.config.playerCount = Number(cfg.playerCount);
+      if (cfg.botSkill === "casual" || cfg.botSkill === "sharp" || cfg.botSkill === "pro") {
+        State.config.botSkill = cfg.botSkill;
+      }
+
+      setSegmentActive("modeGroup", "mode", State.config.mode);
+      setSegmentActive("gridGroup", "grid", State.config.gridSize);
+      setSegmentActive("minLenGroup", "minlen", State.config.minLen);
+      setSegmentActive("timerGroup", "time", State.config.timerSec);
+      setSegmentActive("playerCountGroup", "players", State.config.playerCount);
+      setSegmentActive("botSkillGroup", "skill", State.config.botSkill);
+
+      const isParty = State.config.mode === "party";
+      const isDaily = State.config.mode === "daily";
+      const inLiveRoom = typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom();
       els.timerSection.classList.toggle("hidden", !isParty);
-      els.partyPlayersSection.classList.toggle("hidden", !isParty);
+      els.partyPlayersSection.classList.toggle("hidden", !isParty || inLiveRoom);
+      els.botSkillWrap.classList.toggle("opacity-40", State.config.playerCount === 1);
+      els.botSkillWrap.classList.toggle("pointer-events-none", State.config.playerCount === 1);
       const gridMinEl = document.getElementById("gridMinLenSection");
       if (gridMinEl) gridMinEl.classList.toggle("hidden", isDaily);
       const dailyPanel = document.getElementById("dailySummaryPanel");
       if (dailyPanel) dailyPanel.classList.toggle("hidden", !isDaily);
       const startBtn = document.getElementById("btnStartGame");
-      if (startBtn && !isDaily) startBtn.textContent = "START ROUND";
+      if (startBtn && !isDaily && !inLiveRoom) {
+        startBtn.textContent = "START ROUND";
+        startBtn.disabled = false;
+      }
       if (isDaily) DailyStore.renderLobbyBadge();
+      if (typeof LiveRoomController !== "undefined") LiveRoomController.renderUI();
+    }
+
+    bindSegmentGroup("modeGroup", "mode", (val) => {
+      if (typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom()) return;
+      applyLobbyConfig({ mode: val });
     });
 
-    bindSegmentGroup("gridGroup", "grid", (val) => {
-      State.config.gridSize = Number(val);
-    });
+    function handleLobbyRuleChange(key, patchKey, val) {
+      const next = Number(val);
+      if (typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom()) {
+        if (!LiveRoomController.isHost()) return;
+        const r = window.LiveParty && window.LiveParty.getState().room;
+        if (r && r.status !== "lobby") return;
+        State.config[key] = next;
+        LiveRoomController.pushHostSettings({ [patchKey]: next });
+        return;
+      }
+      State.config[key] = next;
+    }
 
-    bindSegmentGroup("minLenGroup", "minlen", (val) => {
-      State.config.minLen = Number(val);
-    });
-
-    bindSegmentGroup("timerGroup", "time", (val) => {
-      State.config.timerSec = Number(val);
-    });
+    bindSegmentGroup("gridGroup", "grid", (val) => handleLobbyRuleChange("gridSize", "gridSize", val));
+    bindSegmentGroup("minLenGroup", "minlen", (val) => handleLobbyRuleChange("minLen", "minLen", val));
+    bindSegmentGroup("timerGroup", "time", (val) => handleLobbyRuleChange("timerSec", "timerSec", val));
 
     bindSegmentGroup("playerCountGroup", "players", (val) => {
       State.config.playerCount = Number(val);
@@ -2456,8 +1901,20 @@
       State.config.botSkill = val;
     });
 
-    document.getElementById("btnStartGame").addEventListener("click", () => startRound(false));
-    document.getElementById("btnPlayAgain").addEventListener("click", () => startRound(false));
+    document.getElementById("btnStartGame").addEventListener("click", () => {
+      if (typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom()) {
+        LiveRoomController.hostStartRound(false);
+        return;
+      }
+      startRound(false);
+    });
+    document.getElementById("btnPlayAgain").addEventListener("click", () => {
+      if (typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom()) {
+        LiveRoomController.hostStartRound(false);
+        return;
+      }
+      startRound(false);
+    });
 
     document.getElementById("btnOpenHelp").addEventListener("click", () => {
       document.getElementById("helpModal").classList.remove("hidden");
@@ -2474,36 +1931,54 @@
     document.getElementById("voiceStudioDrawer").addEventListener("click", (e) => {
       if (e.target.id === "voiceStudioDrawer") e.target.classList.add("hidden");
     });
-    document.getElementById("btnRematchSame").addEventListener("click", () => startRound(true));
-    document.getElementById("btnBackLobby").addEventListener("click", () => {
-      clearTimers();
-      showScreen("lobby");
+    document.getElementById("btnRematchSame").addEventListener("click", () => {
+      if (typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom()) {
+        if (LiveRoomController.isHost()) LiveRoomController.hostStartRound(true);
+        return;
+      }
+      startRound(true);
     });
-    document.getElementById("btnHeaderLobby").addEventListener("click", () => {
+    function exitToLobby() {
       clearTimers();
+      if (typeof newHighTimer !== "undefined" && newHighTimer) {
+        clearTimeout(newHighTimer);
+        newHighTimer = null;
+      }
+      if (typeof boostTimer !== "undefined" && boostTimer) {
+        clearTimeout(boostTimer);
+        boostTimer = null;
+      }
+      const cdOv = document.getElementById("roundCountdownOverlay");
+      if (cdOv) cdOv.classList.add("hidden");
+      State.inCountdown = false;
+      closeGameMenu();
+      if (State.isLiveRound && typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom()) {
+        if (LiveRoomController.isHost()) {
+          LiveRoomController.hostReturnToLobby();
+        } else {
+          LiveRoomController.leaveCurrentRoom();
+        }
+      }
+      State.isLiveRound = false;
       showScreen("lobby");
-    });
-    document.getElementById("btnLogoHome").addEventListener("click", () => {
-      clearTimers();
-      showScreen("lobby");
-    });
+    }
+
+    document.getElementById("btnBackLobby").addEventListener("click", exitToLobby);
+    document.getElementById("btnHeaderLobby").addEventListener("click", exitToLobby);
+    document.getElementById("btnLogoHome").addEventListener("click", exitToLobby);
 
     document.getElementById("btnPause").addEventListener("click", () => setPaused(!State.isPaused));
     document.getElementById("btnResumeOverlay").addEventListener("click", () => setPaused(false));
     document.getElementById("btnRotate").addEventListener("click", rotateBoardClockwise);
     document.getElementById("btnHint").addEventListener("click", showHint);
-    document.getElementById("btnEndNow").addEventListener("click", endRound);
+    document.getElementById("btnEndNow").addEventListener("click", () => endRound(false));
     document.getElementById("btnClearSel").addEventListener("click", clearSelection);
     document.getElementById("btnSubmitSel").addEventListener("click", submitCurrentWord);
 
     // Top mini-cluster & in-game menu wiring
     const gameMenuModal = document.getElementById("gameMenuModal");
     function closeGameMenu() { if (gameMenuModal) gameMenuModal.classList.add("hidden"); }
-    document.getElementById("btnGameExit").addEventListener("click", () => {
-      clearTimers();
-      closeGameMenu();
-      showScreen("lobby");
-    });
+    document.getElementById("btnGameExit").addEventListener("click", exitToLobby);
     document.getElementById("btnGameMenu").addEventListener("click", () => {
       if (gameMenuModal) gameMenuModal.classList.remove("hidden");
     });
@@ -2626,8 +2101,6 @@
     function toggleSound() {
       const next = !AudioEngine.isEnabled();
       AudioEngine.setEnabled(next);
-      const iconSnd = document.getElementById("iconSound");
-      if (iconSnd) iconSnd.textContent = next ? "🔊" : "🔇";
       const mSnd = document.getElementById("menuBtnSound");
       if (mSnd) mSnd.textContent = next ? "🔊 SFX: On" : "🔇 SFX: Off";
       if (typeof syncSettingsUI === "function") syncSettingsUI();
@@ -2650,7 +2123,7 @@
       });
     }
 
-    // Settings Modal & 3-Style Letter SFX Sync (Creamy / Classic / Mahjong)
+    // Settings Modal & 2-Style Letter SFX Sync (Soft Keys / Creamy)
     const settingsModalEl = document.getElementById("settingsModal");
     function syncSettingsUI() {
       const style = AudioEngine.getSfxStyle();
@@ -2726,27 +2199,17 @@
       });
     }
     document.getElementById("menuBtnEnd").addEventListener("click", () => { closeGameMenu(); endRound(); });
-    document.getElementById("menuBtnLobby").addEventListener("click", () => { closeGameMenu(); clearTimers(); showScreen("lobby"); });
+    document.getElementById("menuBtnLobby").addEventListener("click", exitToLobby);
 
-
-    function syncVoiceButtons() { syncSettingsUI(); }
 
     function toggleVoiceover() {
       const next = !VoiceoverEngine.isEnabled();
       VoiceoverEngine.setEnabled(next);
-      syncVoiceButtons();
+      syncSettingsUI();
       if (next) {
         AudioEngine.streakStinger(3);
       }
     }
-
-
-    const btnToggleStudioEl = document.getElementById("btnToggleStudio");
-    if (btnToggleStudioEl) btnToggleStudioEl.addEventListener("click", () => {
-      const drawer = document.getElementById("voiceStudioDrawer");
-      drawer.classList.toggle("hidden");
-      VoiceoverEngine.renderCueStudioList();
-    });
 
     function openStatsScreen() {
       clearTimers();
@@ -2763,11 +2226,6 @@
     document.getElementById("btnAchBack").addEventListener("click", () => showScreen("lobby"));
     document.getElementById("btnStatsBack").addEventListener("click", () => showScreen("lobby"));
     document.getElementById("btnClearHistory").addEventListener("click", (e) => HistoryStore.handleClearClick(e.currentTarget));
-    document.getElementById("btnExportBackup").addEventListener("click", () => HistoryStore.exportBackup());
-    document.getElementById("inputImportBackup").addEventListener("change", (e) => {
-      if (e.target.files && e.target.files[0]) HistoryStore.importBackup(e.target.files[0]);
-      e.target.value = "";
-    });
     bindSegmentGroup("historyFilterGroup", "hfilter", (val) => HistoryStore.setFilter(val));
     bindSegmentGroup("achFilterGroup", "afilter", (val) => AchievementsStore.setFilter(val));
 
@@ -2812,7 +2270,7 @@
           status.textContent = msg;
           status.className = "text-[11px] text-cyan-300";
         });
-        status.textContent = "All 8 British woman clips generated & saved on your phone! Tap ▶ to preview or START ROUND.";
+        status.textContent = "All 12 British woman clips generated & saved on your phone! Tap ▶ to preview or START ROUND.";
         status.className = "text-[11px] text-emerald-300 font-bold";
         VoiceoverEngine.triggerCue("round_start");
       } catch (err) {
@@ -2870,9 +2328,14 @@
       "./data.js",
       "./audio.js",
       "./avatars.js",
+      "./qr.js",
       "./engine.js",
+      "./storage.js",
+      "./live-room.js",
       "./app.js",
-      "./manifest.json"
+      "./multiplayer.js",
+      "./manifest.json",
+      "./firebase-applet-config.json"
     ];
 
     async function refreshLatestAssets() {
@@ -2918,7 +2381,7 @@
         if ("caches" in window) {
           const keys = await caches.keys();
           const poggleKeys = keys.filter(k => k.startsWith("poggle-party-pwa"));
-          const targetKeys = poggleKeys.length ? poggleKeys : ["poggle-party-pwa-v48"];
+          const targetKeys = poggleKeys.length ? poggleKeys : [`poggle-party-pwa-${APP_VERSION}`];
           const cleanResp = new Response(htmlText, {
             status: 200,
             statusText: "OK",
@@ -2952,11 +2415,30 @@
     }
 
 
+    // LiveRoomController extracted to live-room.js
+
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v62";
+    const APP_VERSION = "v64";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v64",
+        date: "Dec 22, 2026",
+        title: "Live Play Multiplayer & Codebase Polish",
+        items: [
+          "Modularized storage & live rooms, removed JSON backup buttons, tightened security & XSS protections, and fixed timer/avatar/swipe edge cases"
+        ]
+      },
+      {
+        version: "v63",
+        date: "Dec 22, 2026",
+        title: "Live Play (Online Multiplayer)",
+        items: [
+          "Host or join live Party Rooms over Wi-Fi or cellular with QR code scan, image upload, or invite link (2–8 players + 0–3 optional bots)",
+          "Synced 3-2-1 round countdown, live mid-round leaderboard, and true 2× Unique word bonuses on the scoreboard"
+        ]
+      },
       {
         version: "v62",
         date: "Dec 17, 2026",
@@ -3100,6 +2582,7 @@
       }
     });
     window.addEventListener("pagehide", () => {
+      if (typeof LiveRoomController !== "undefined") LiveRoomController.stopScanner();
       if (State.screen === "game" && !State.isPaused && State.timeLeft > 0) {
         setPaused(true);
       }
@@ -3118,6 +2601,18 @@
 
     window.addEventListener("popstate", () => {
       // 1. Close any open modal first instead of navigating away
+      const partyModalEl = document.getElementById("partyRoomModal");
+      if (partyModalEl && !partyModalEl.classList.contains("hidden")) {
+        LiveRoomController.closeModal();
+        armNavGuard();
+        return;
+      }
+      const helpModalEl = document.getElementById("helpModal");
+      if (helpModalEl && !helpModalEl.classList.contains("hidden")) {
+        helpModalEl.classList.add("hidden");
+        armNavGuard();
+        return;
+      }
       const menuEl = document.getElementById("gameMenuModal");
       if (menuEl && !menuEl.classList.contains("hidden")) {
         closeGameMenu();
@@ -3143,8 +2638,7 @@
 
       // 3. On Results / Stats / Achievements, Back returns cleanly to Lobby
       if (State.screen !== "lobby") {
-        clearTimers();
-        showScreen("lobby");
+        exitToLobby();
         armNavGuard();
         return;
       }
@@ -3166,6 +2660,7 @@
     });
 
     // Boot Dictionary, Offline Storage, Audio & Service Worker immediately (do not block on window.load / external fonts)
+    let pendingSwReload = false;
     (function bootApp() {
       Dictionary.init();
       VoiceoverEngine.initEmbeddedClips();
@@ -3177,12 +2672,17 @@
       AvatarStore.renderEverywhere();
       syncSettingsUI();
       showScreen("lobby");
+      LiveRoomController.consumeUrlParamsOnBoot();
       if (!navGuardArmed) armNavGuard();
       if ("serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost")) {
         const hadController = !!navigator.serviceWorker.controller;
         let reloadedForUpdate = false;
         navigator.serviceWorker.addEventListener("controllerchange", () => {
           if (hadController && !reloadedForUpdate) {
+            if (State.screen === "game") {
+              pendingSwReload = true;
+              return;
+            }
             reloadedForUpdate = true;
             window.location.reload();
           }

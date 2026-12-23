@@ -122,11 +122,6 @@
       box-shadow: 0 6px 0 var(--pp-ink), 0 14px 28px rgba(24, 5, 52, 0.28);
     }
 
-    .bp-subcard {
-      background: rgba(31, 4, 58, 0.65);
-      border: 2px solid rgba(255, 255, 255, 0.14);
-    }
-
     .bp-cta {
       background: linear-gradient(180deg, #ffea2b 0%, #ffc800 100%);
       color: var(--pp-ink);
@@ -174,17 +169,6 @@
     .pp-timer-pill.timer-urgent {
       border-color: #ffea2b;
       animation: urgentPulse 0.65s infinite alternate;
-    }
-
-    /* Floating Word Count Badge (White outlined text over mint tiles) */
-    .pp-word-count-num {
-      color: #ffffff;
-      text-shadow:
-        -2px -2px 0 #2b0552,
-         2px -2px 0 #2b0552,
-        -2px  2px 0 #2b0552,
-         2px  2px 0 #2b0552,
-         0px  3px 0 #2b0552;
     }
 
     /* Soft Light-Periwinkle Board Tray */
@@ -341,15 +325,6 @@
       100% { transform: rotate(0deg) scale(1); opacity: 1; }
     }
 
-    .haptic-pulse {
-      animation: hapticRing 0.28s ease-out;
-    }
-
-    @keyframes hapticRing {
-      0% { box-shadow: 0 0 0 0 rgba(50, 245, 140, 0.9); }
-      100% { box-shadow: 0 0 0 10px rgba(50, 245, 140, 0); }
-    }
-
     @keyframes urgentPulse {
       from { box-shadow: 0 0 8px rgba(255, 46, 147, 0.55); }
       to { box-shadow: 0 0 22px rgba(255, 46, 147, 1); }
@@ -427,9 +402,6 @@
       background: #225e48;
       border-color: #fff5f8;
     }
-    body.theme-spring .pp-word-count-num {
-      text-shadow: -2px -2px 0 #1d523e, 2px -2px 0 #1d523e, -2px 2px 0 #1d523e, 2px 2px 0 #1d523e, 0 3px 0 #1d523e;
-    }
 /* ☀️ SUMMER (June) — Tropical Poolside & Coral Sunset */
     body.theme-summer {
       background: linear-gradient(180deg, #2be0ff 0%, #24b6f0 50%, #ff935c 100%);
@@ -443,9 +415,6 @@
     body.theme-summer .pp-timer-pill {
       background: #085063;
       border-color: #fff6d6;
-    }
-    body.theme-summer .pp-word-count-num {
-      text-shadow: -2px -2px 0 #074859, 2px -2px 0 #074859, -2px 2px 0 #074859, 2px 2px 0 #074859, 0 3px 0 #074859;
     }
 /* 🍂 FALL (September) — Vibrant Sunlit Maple, Crisp Tangerine & Golden Amber */
     body.theme-fall {
@@ -483,12 +452,6 @@
       border: 5px solid #fff0c2;
       box-shadow: 0 6px 18px rgba(102, 19, 8, 0.28);
     }
-    body.theme-fall .pp-word-count-num {
-      color: #fff8e6;
-      text-shadow: -2px -2px 0 #8a1d0b, 2px -2px 0 #8a1d0b, -2px 2px 0 #8a1d0b, 2px 2px 0 #8a1d0b, 0 3px 0 #591004;
-    }
-@media (min-width: 640px) {
-}
 /* 🎃 HALLOWEEN (October) — Midnight Violet & Pumpkin Glow */
     body.theme-halloween {
       background: linear-gradient(180deg, #321261 0%, #1f0a40 52%, #0e041f 100%);
@@ -504,12 +467,6 @@
       border-color: #ff8c1a;
       box-shadow: 0 0 18px rgba(255, 140, 26, 0.45);
     }
-    body.theme-halloween .pp-word-count-num {
-      color: #ffae42;
-      text-shadow: -2px -2px 0 #16042b, 2px -2px 0 #16042b, -2px 2px 0 #16042b, 2px 2px 0 #16042b, 0 3px 0 #16042b;
-    }
-@media (min-width: 640px) {
-}
 /* 🎄 CHRISTMAS (December) — Bright Snowy Winter Wonderland (Sky Blue -> Pure White Snow + Candy Red & Holly Green) */
     body.theme-christmas {
       background:
@@ -547,10 +504,6 @@
       background: linear-gradient(180deg, #ff4252 0%, #e02434 100%);
       border: 5px solid #ffffff;
       box-shadow: 0 6px 18px rgba(22, 99, 58, 0.22), 0 0 16px rgba(255, 255, 255, 0.85);
-    }
-    body.theme-christmas .pp-word-count-num {
-      color: #ffffff;
-      text-shadow: -2px -2px 0 #d92334, 2px -2px 0 #d92334, -2px 2px 0 #d92334, 2px 2px 0 #d92334, 0 3px 0 #148246;
     }
 /* Bright Glossy Candy-Apple Red & Cheerful Holly Green 3D Tiles on Pure White Snow */
 /* =====================================================================
@@ -684,12 +637,6 @@
       border: 5px solid #ffe047;
       box-shadow: 0 6px 18px rgba(84, 5, 10, 0.38), 0 0 18px rgba(255, 224, 71, 0.55);
     }
-    body.theme-cny .pp-word-count-num {
-      color: #ffe854;
-      text-shadow: -2px -2px 0 #8a080e, 2px -2px 0 #8a080e, -2px 2px 0 #8a080e, 2px 2px 0 #8a080e, 0 3px 0 #660408;
-    }
-@media (min-width: 640px) {
-}
 /* Glowing Red & Gold Lantern Garland for Chinese New Year */
     .cny-lantern {
       width: 14px;
@@ -747,12 +694,6 @@
       border: 5px solid #fff3d6;
       box-shadow: 0 6px 18px rgba(77, 25, 10, 0.28);
     }
-    body.theme-thanksgiving .pp-word-count-num {
-      color: #fff6e0;
-      text-shadow: -2px -2px 0 #6b2210, 2px -2px 0 #6b2210, -2px 2px 0 #6b2210, 2px 2px 0 #6b2210, 0 3px 0 #4d190a;
-    }
-@media (min-width: 640px) {
-}
 
     /* Post-expand feedback colors — highest specificity so no seasonal theme can ever override them */
     .poggle-tile.valid-flash {
@@ -791,3 +732,59 @@
         inset 0 3px 0 rgba(255, 255, 255, 0.35) !important;
       z-index: 8 !important;
     }
+
+    /* Live Party Rooms Banner, Roster & QR Scanner Viewfinder */
+    .party-room-banner {
+      background: linear-gradient(90deg, rgba(12, 126, 64, 0.42) 0%, rgba(28, 12, 72, 0.72) 100%);
+      border: 2px solid rgba(50, 245, 140, 0.65);
+    }
+    @media (max-height: 700px) {
+      #partyRoomBanner {
+        padding: 4px 8px !important;
+        margin-bottom: 4px !important;
+      }
+      #partyRoomBanner button {
+        padding-top: 2px !important;
+        padding-bottom: 2px !important;
+      }
+    }
+    #roomQrContainer svg {
+      display: block;
+      width: 210px;
+      height: 210px;
+      max-width: 100%;
+    }
+    .qr-viewfinder {
+      position: relative;
+      overflow: hidden;
+      border-radius: 16px;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      background: #0d061c;
+      aspect-ratio: 1 / 1;
+      max-width: 260px;
+      margin: 0 auto;
+    }
+    .qr-corner {
+      position: absolute;
+      width: 26px;
+      height: 26px;
+      border: 3.5px solid #32f58c;
+      pointer-events: none;
+    }
+    .qr-corner.tl { top: 18px; left: 18px; border-right: 0; border-bottom: 0; border-top-left-radius: 8px; }
+    .qr-corner.tr { top: 18px; right: 18px; border-left: 0; border-bottom: 0; border-top-right-radius: 8px; }
+    .qr-corner.bl { bottom: 18px; left: 18px; border-right: 0; border-top: 0; border-bottom-left-radius: 8px; }
+    .qr-corner.br { bottom: 18px; right: 18px; border-left: 0; border-top: 0; border-bottom-right-radius: 8px; }
+    #btnOpenPartyRoom.party-active {
+      background: rgba(50, 245, 140, 0.22);
+      border-color: rgba(50, 245, 140, 0.85);
+      color: #32f58c;
+    }
+    #btnStartGame:disabled,
+    #btnPlayAgain:disabled,
+    #btnRematchSame:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+      filter: grayscale(0.25);
+    }
+

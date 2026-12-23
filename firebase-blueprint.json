@@ -1,0 +1,237 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Live Party Room",
+      "description": "Shared real-time Party Mode game room coordinating 2-8 total slots (humans + 0-3 deterministic bots) over Wi-Fi or cellular. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "6-character unambiguous uppercase room code matching document ID (immutable)",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$"
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Authenticated UID of the current room host (must be in memberIds; FIFO handoff to memberIds[0])",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "memberIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Unique authenticated UIDs currently in the room in FIFO join order (1 to 8; memberIds.size() + botCount <= 8)",
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "status": {
+          "type": "string",
+          "description": "Room lifecycle state (lobby -> playing -> finished -> lobby/playing; no lobby->finished, playing->playing, or finished->finished)",
+          "enum": ["lobby", "playing", "finished"],
+          "maxLength": 16
+        },
+        "boardNum": {
+          "type": "integer",
+          "description": "Monotonically increasing round sequence number (0 in initial lobby, strictly +1 on every new round or rematch)",
+          "minimum": 0,
+          "maximum": 999
+        },
+        "roundSeed": {
+          "type": "string",
+          "description": "Deterministic board and bot seed shared by all players for the active round (reused on rematch, non-empty when playing)",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9|_:-]{0,64}$"
+        },
+        "roundStartAt": {
+          "type": "string",
+          "description": "Firestore server timestamp when the active round countdown began (stored natively as Timestamp)"
+        },
+        "finishedAt": {
+          "type": "string",
+          "description": "Firestore server timestamp when host transitioned playing -> finished (clamps early-end submission window to +15s; stored natively as Timestamp)"
+        },
+        "gridSize": {
+          "type": "integer",
+          "description": "Board dimension (editable in lobby only; immutable during playing/finished)",
+          "enum": [4, 5, 6]
+        },
+        "minLen": {
+          "type": "integer",
+          "description": "Minimum valid word length (editable in lobby only; immutable during playing/finished)",
+          "enum": [3, 4, 5]
+        },
+        "timerSec": {
+          "type": "integer",
+          "description": "Round duration in seconds (editable in lobby only; immutable during playing/finished)",
+          "enum": [30, 60, 90, 120, 180]
+        },
+        "botCount": {
+          "type": "integer",
+          "description": "Number of deterministic bots in the room (0 to 3; memberIds.size() + botCount <= 8; >= 2 total slots to start playing; editable in lobby only; immutable during playing/finished)",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "botSkill": {
+          "type": "string",
+          "description": "Bot difficulty (editable in lobby only; immutable during playing/finished)",
+          "enum": ["casual", "sharp", "pro"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Firestore server timestamp when room was created (immutable; stored natively as Timestamp)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Firestore server timestamp of last room update (equals request.time; stored natively as Timestamp)"
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "memberIds",
+        "status",
+        "boardNum",
+        "roundSeed",
+        "roundStartAt",
+        "finishedAt",
+        "gridSize",
+        "minLen",
+        "timerSec",
+        "botCount",
+        "botSkill",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomPlayer": {
+      "title": "Live Party Room Player",
+      "description": "PII-free per-player live roster state and submission marker inside a Party Room (no plaintext words stored here).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated player UID matching document ID (immutable)",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Display nickname (1 to 10 printable ASCII characters, non-blank, no <, >, &, \", ', backslash, control, or bidi chars)",
+          "minLength": 1,
+          "maxLength": 10,
+          "pattern": "^[ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]{1,10}$"
+        },
+        "avatarId": {
+          "type": "string",
+          "description": "Cartoon avatar identifier",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+        },
+        "roundNum": {
+          "type": "integer",
+          "description": "Board sequence number for liveScore/liveWordCount (0-999, <= parent room.boardNum)",
+          "minimum": 0,
+          "maximum": 999
+        },
+        "liveScore": {
+          "type": "integer",
+          "description": "Live base score during the active round (0-99999, bounded by liveWordCount * 24)",
+          "minimum": 0,
+          "maximum": 99999
+        },
+        "liveWordCount": {
+          "type": "integer",
+          "description": "Count of valid words found so far (0-400)",
+          "minimum": 0,
+          "maximum": 400
+        },
+        "submittedRound": {
+          "type": "integer",
+          "description": "Board sequence number for which final words have been atomically committed to submissions/{playerUid} (0-999, write-once per boardNum)",
+          "minimum": 0,
+          "maximum": 999
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Firestore server timestamp of last player update (equals request.time; stored natively as Timestamp)"
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "avatarId",
+        "roundNum",
+        "liveScore",
+        "liveWordCount",
+        "submittedRound",
+        "updatedAt"
+      ]
+    },
+    "RoomSubmission": {
+      "title": "Sealed Party Room Submission",
+      "description": "Write-once per-round found words sealed from peers until the caller submits for the current boardNum or the submission window closes.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated player UID matching document ID (immutable)",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "boardNum": {
+          "type": "integer",
+          "description": "Active room boardNum for this submission (1-999, write-once per boardNum)",
+          "minimum": 1,
+          "maximum": 999
+        },
+        "wordsCsv": {
+          "type": "string",
+          "description": "Comma-delimited unique lowercase ASCII words (0-400 words, minLen-24 chars each, max 10000 chars total)",
+          "maxLength": 10000,
+          "pattern": "^([a-z]{3,24}(,[a-z]{3,24})*)?$"
+        },
+        "wordCount": {
+          "type": "integer",
+          "description": "Exact count of unique words in wordsCsv (0-400)",
+          "minimum": 0,
+          "maximum": 400
+        },
+        "score": {
+          "type": "integer",
+          "description": "Self-reported base score matching player liveScore (0-99999, bounded by wordCount * 24)",
+          "minimum": 0,
+          "maximum": 99999
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Firestore server timestamp of submission write (equals request.time; stored natively as Timestamp)"
+        }
+      },
+      "required": [
+        "uid",
+        "boardNum",
+        "wordsCsv",
+        "wordCount",
+        "score",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": "Room",
+      "description": "Live Party Rooms accessible by 6-character room code when non-existent, in lobby, or caller is in memberIds (list restricted to memberIds)"
+    },
+    "/rooms/{roomCode}/players/{playerUid}": {
+      "schema": "RoomPlayer",
+      "description": "Per-player live score and submittedRound marker subcollection (readable by room members, writable only by owner)"
+    },
+    "/rooms/{roomCode}/submissions/{playerUid}": {
+      "schema": "RoomSubmission",
+      "description": "Sealed per-player final words subcollection (readable by owner, by room members who already submitted for current boardNum, or after submit window closes; atomically written with RoomPlayer)"
+    }
+  }
+}

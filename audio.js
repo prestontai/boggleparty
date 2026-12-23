@@ -5,8 +5,6 @@
       let ctx = null;
       let enabled = true;
       let masterGain = null;
-      const PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5, 1567.98];
-
       const BASE_GAIN = 0.62;
       const DUCKED_GAIN = 0.34; // ~ -5 dB gentle ducking while voiceover plays
 
@@ -723,6 +721,7 @@
           try { activeSource.onended = null; activeSource.stop(); } catch (_) {}
           activeSource = null;
         }
+        try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (_) {}
         activePriority = 0;
         AudioEngine.setDucking(false);
       }
@@ -941,7 +940,7 @@
         }
         const el = document.getElementById("lobbyVoiceStatus");
         if (el) {
-          el.textContent = "Cleared saved clips. Generate 8 UK clips, record on mic, or upload .mp3/.wav.";
+          el.textContent = "Cleared saved clips. Generate 12 UK clips, record on mic, or upload .mp3/.wav.";
           el.classList.remove("text-emerald-300");
         }
         renderCueStudioList();
@@ -1052,7 +1051,7 @@
         const allKeys = Object.keys(CUE_SHEET);
         const missingKeys = allKeys.filter(k => !clipBuffers.has(k));
         if (!missingKeys.length) {
-          if (onProgress) onProgress("All 8 clips are already saved on your phone! Tap Clear if you want to regenerate them.");
+          if (onProgress) onProgress("All 12 clips are already saved on your phone! Tap Clear if you want to regenerate them.");
           return;
         }
 
@@ -1091,15 +1090,16 @@
           mediaRecorder = new MediaRecorder(stream);
           mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
           mediaRecorder.onstop = async () => {
+            const recKey = recordingKey;
             stream.getTracks().forEach(t => t.stop());
-            const blob = new Blob(recChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+            const blob = new Blob(recChunks, { type: (mediaRecorder && mediaRecorder.mimeType) || "audio/webm" });
             const ab = await blob.arrayBuffer();
             const ctx = getAudioCtx();
-            if (ctx) {
+            if (ctx && recKey) {
               try {
                 const decoded = await ctx.decodeAudioData(ab.slice(0));
-                clipBuffers.set(recordingKey, decoded);
-                await saveClipToDb(recordingKey, ab);
+                clipBuffers.set(recKey, decoded);
+                await saveClipToDb(recKey, ab);
                 updateClipStatus();
                 playBuffer(decoded, 3);
               } catch (_) {}

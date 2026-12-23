@@ -179,7 +179,12 @@
       }
 
       function sanitizeNickname(raw) {
-        const cleaned = String(raw || "").replace(/[<>&"']/g, "").trim().slice(0, 10);
+        const cleaned = String(raw || "")
+          .normalize("NFKD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]/g, "")
+          .trim()
+          .slice(0, 10);
         return cleaned.length >= 1 ? cleaned : "You";
       }
 
@@ -193,10 +198,17 @@
         return currentNickname;
       }
 
+      function syncLiveProfile() {
+        if (window.LiveParty && typeof window.LiveParty.updateMyProfile === "function") {
+          try { window.LiveParty.updateMyProfile({ name: currentNickname, avatarId: currentId }); } catch (_) {}
+        }
+      }
+
       function setNickname(raw) {
         currentNickname = sanitizeNickname(raw);
         try { localStorage.setItem(NICKNAME_KEY, currentNickname); } catch (_) {}
         renderEverywhere();
+        syncLiveProfile();
         return currentNickname;
       }
 
@@ -262,17 +274,25 @@
 
         grid.querySelectorAll("[data-avatar-id]").forEach(btn => {
           btn.addEventListener("click", () => {
-            const input = document.getElementById("nicknameInput");
-            if (input) setNickname(input.value);
             currentId = btn.dataset.avatarId;
             try { localStorage.setItem(STORAGE_KEY, currentId); } catch (_) {}
+            const input = document.getElementById("nicknameInput");
+            if (input) {
+              setNickname(input.value);
+            } else {
+              syncLiveProfile();
+            }
             renderEverywhere();
-            renderModal();
-            AudioEngine.tileSelect(3);
-            HapticsEngine.trigger("select");
+            if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
+            if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
             closeModal();
           });
         });
+      }
+
+      function getSvgById(id) {
+        const av = AVATARS.find(a => a.id === id) || AVATARS[0];
+        return av ? av.svg : "";
       }
 
       function openModal() {
@@ -291,12 +311,12 @@
         return `<span class="inline-flex ${sizeClass} shrink-0 overflow-hidden rounded-full border-2 border-[#1e0338] align-middle">${av.svg}</span>`;
       }
 
-      return { getCurrent, getNickname, setNickname, renderEverywhere, openModal, closeModal, getInlineBadgeHtml };
+      return { getCurrent, getSvgById, getNickname, setNickname, renderEverywhere, openModal, closeModal, getInlineBadgeHtml };
     })();
 
 
     // =========================================================================
-    // 2D. RESULTS SCREEN FAKE ADS EASTER EGG (10% CHANCE PER ROUND)
+    // 2D. RESULTS SCREEN FAKE ADS EASTER EGG (50/50 ON ALMOST WORDS PAGE)
     // =========================================================================
     const FakeAds = (() => {
       const ADS = [

@@ -84,7 +84,17 @@ def run_static_checks(repo_root: Path) -> None:
     referenced = sorted(set(local_scripts + local_styles + local_manifests))
     missing_from_sw = [ref for ref in referenced if ref not in core_set]
     assert not missing_from_sw, f"Local assets in index.html missing from sw.js CORE_ASSETS: {missing_from_sw}"
-    print(f"PASS [Static 3/3]: sw.js CORE_ASSETS covers all {len(referenced)} local index.html refs and all exist on disk")
+    assert "isCacheableExternalRequest" in sw_text and "isSameOrigin" in sw_text, (
+        "sw.js must bypass non-allowlisted cross-origin APIs (Firestore / Firebase Auth)"
+    )
+
+    app_js = (repo_root / "app.js").read_text(encoding="utf-8")
+    mod_match = re.search(r"const\s+MODULAR_ASSETS\s*=\s*\[(.*?)\];", app_js, re.DOTALL)
+    assert mod_match, "Could not parse MODULAR_ASSETS array in app.js"
+    mod_assets = set(re.findall(r'["\']([^"\']+)["\']', mod_match.group(1)))
+    missing_from_mod = [ref for ref in referenced if ref not in mod_assets]
+    assert not missing_from_mod, f"Local assets in index.html missing from app.js MODULAR_ASSETS: {missing_from_mod}"
+    print(f"PASS [Static 3/3]: sw.js CORE_ASSETS & app.js MODULAR_ASSETS cover all {len(referenced)} local index.html refs + API bypass guard present")
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -252,7 +262,7 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#btnStartGame")
             assert_in_viewport(page, "#btnStartGame", "lobby mobile")
             assert_no_overflow(page, "lobby mobile")
-            print(f"PASS [1/10]: Boot & Lobby (Dictionary: {dict_count:,} words, no overflow)")
+            print(f"PASS [1/11]: Boot & Lobby (Dictionary: {dict_count:,} words, no overflow)")
 
             # 2. Lobby Mode Controls (Party / Survival / Daily)
             page.click('#modeGroup [data-mode="daily"]')
@@ -273,7 +283,7 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#gridMinLenSection")
             assert_visible(page, "#timerSection")
             assert_visible(page, "#partyPlayersSection")
-            print("PASS [2/10]: Lobby Mode Controls (Party / Survival / Daily)")
+            print("PASS [2/11]: Lobby Mode Controls (Party / Survival / Daily)")
 
             # 3. Lobby Modals (Help, Profile/Avatar, Settings)
             page.click("#btnOpenHelp")
@@ -317,7 +327,7 @@ def run_e2e_checks(base_url: str) -> None:
             assert page.locator("#patchNotesPanel").inner_text().strip() != "", "Patch notes panel is empty"
             page.click("#btnCloseSettings")
             assert_hidden(page, "#settingsModal")
-            print("PASS [3/10]: Lobby Modals (Help, Profile/Avatar, Settings)")
+            print("PASS [3/11]: Lobby Modals (Help, Profile/Avatar, Settings)")
 
             # 4. Achievements Screen
             page.click("#btnLobbyOpenAch")
@@ -332,7 +342,7 @@ def run_e2e_checks(base_url: str) -> None:
             assert page.locator("#achievementsGrid > *").count() == 80, "Expected 80 achievements after reset to 'all'"
             page.click("#btnAchBack")
             assert_visible(page, "#screenLobby")
-            print("PASS [4/10]: Achievements Screen (80 total, 20 per category filter)")
+            print("PASS [4/11]: Achievements Screen (80 total, 20 per category filter)")
 
             # 5. Party Mode Full Gameplay Loop
             page.click('#modeGroup [data-mode="party"]')
@@ -388,6 +398,17 @@ def run_e2e_checks(base_url: str) -> None:
             page.keyboard.press("Escape")
             assert page.evaluate("() => State.selectedPath.length === 0"), "Escape did not clear selectedPath"
 
+            # Typing inside mid-game modal input must not hijack board selection
+            page.click("#gameAvatarBadge")
+            assert_visible(page, "#avatarPickerModal")
+            page.locator("#nicknameInput").click()
+            page.keyboard.type("ab")
+            assert page.evaluate("() => State.selectedPath.length === 0 && State.typedBuffer === ''"), (
+                "Typing inside mid-game #nicknameInput leaked into board input"
+            )
+            page.click("#btnCloseAvatarPicker")
+            assert_hidden(page, "#avatarPickerModal")
+
             # Rotate 90 degrees clockwise
             board_before_rotate = page.evaluate("() => State.board.slice()")
             page.click("#btnRotate")
@@ -416,7 +437,7 @@ def run_e2e_checks(base_url: str) -> None:
             board_snapshot = page.evaluate("() => State.board.slice()")
             page.click("#btnEndNow")
             assert_visible(page, "#screenScoreboard")
-            print(f"PASS [5/10]: Party Mode Full Gameplay Loop (swipe='{word1}', dup, kbd='{word2}', Esc, rotate, hint, pause, menu)")
+            print(f"PASS [5/11]: Party Mode Full Gameplay Loop (swipe='{word1}', dup, kbd='{word2}', Esc, rotate, hint, pause, menu)")
 
             # 6. Scoreboard 3-Page Results, Path Tracing, Rematch & New Board
             assert "active" in (page.locator("#resultsTabSummary").get_attribute("class") or ""), "Expected #resultsTabSummary active"
@@ -457,7 +478,7 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#screenGame")
             page.click("#btnGameExit")
             assert_visible(page, "#screenLobby")
-            print("PASS [6/10]: Scoreboard 3-Page Results, Path Tracing, Rematch & New Board")
+            print("PASS [6/11]: Scoreboard 3-Page Results, Path Tracing, Rematch & New Board")
 
             # 7. Survival Mode Core Experience
             page.click('#modeGroup [data-mode="survival"]')
@@ -479,7 +500,7 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#screenScoreboard")
             page.click("#btnBackLobby")
             assert_visible(page, "#screenLobby")
-            print(f"PASS [7/10]: Survival Mode Core Experience (Stage 1 4x4 in 6x6 frame, word='{surv_word}')")
+            print(f"PASS [7/11]: Survival Mode Core Experience (Stage 1 4x4 in 6x6 frame, word='{surv_word}')")
 
             # 8. Daily Puzzle Core Experience
             page.click('#modeGroup [data-mode="daily"]')
@@ -502,7 +523,7 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#screenScoreboard")
             page.click("#btnBackLobby")
             assert_visible(page, "#screenLobby")
-            print(f"PASS [8/10]: Daily Puzzle Core Experience (deterministic board, word='{daily_word}')")
+            print(f"PASS [8/11]: Daily Puzzle Core Experience (deterministic board, word='{daily_word}')")
 
             # 9. Stats, History, Reload Persistence & Mode Filters
             page.reload(wait_until="domcontentloaded")
@@ -512,6 +533,8 @@ def run_e2e_checks(base_url: str) -> None:
             )
             page.click("#btnLobbyOpenStats")
             assert_visible(page, "#screenStats")
+            assert page.locator("#btnExportBackup").count() == 0, "Expected #btnExportBackup removed"
+            assert page.locator("#inputImportBackup").count() == 0, "Expected #inputImportBackup removed"
             assert page.locator("#statHighScore").inner_text().strip() != "—", "Expected non-empty high score KPI"
             assert page.locator("#historyListContainer > *").count() > 0, "Expected recorded history items"
             for mode in ("party", "survival", "daily", "all"):
@@ -521,7 +544,7 @@ def run_e2e_checks(base_url: str) -> None:
                 assert count >= 1, f"Expected >=1 round for history filter '{mode}', got '{label}'"
             page.click("#btnStatsBack")
             assert_visible(page, "#screenLobby")
-            print("PASS [9/10]: Stats, History, Reload Persistence & Mode Filters")
+            print("PASS [9/11]: Stats, History, Reload Persistence & Mode Filters")
 
             # 10. Desktop Viewport (1280x800) & 5x5 / 6x6 Boards
             page.set_viewport_size({"width": 1280, "height": 800})
@@ -544,7 +567,126 @@ def run_e2e_checks(base_url: str) -> None:
             assert_no_overflow(page, "party 6x6 desktop")
             page.click("#btnGameExit")
             assert_visible(page, "#screenLobby")
-            print("PASS [10/10]: Desktop Viewport (1280x800) & 5x5 / 6x6 Boards")
+            print("PASS [10/11]: Desktop Viewport (1280x800) & 5x5 / 6x6 Boards")
+
+            # 11. Online Live Party Rooms (Auth Gate, QR Round-Trip, Deterministic Bots, Deep Link)
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_function(
+                "() => typeof window.LiveParty !== 'undefined' && window.LiveParty.getState().ready === true",
+                timeout=15000,
+            )
+            parse_ok = page.evaluate(
+                """() => {
+                  return window.LiveParty.parseRoomInput("https://prestontai.github.io/boggleparty/?room=K7M4XP") === "K7M4XP"
+                    && window.LiveParty.parseRoomInput("k7m4xp") === "K7M4XP"
+                    && window.LiveParty.parseRoomInput("bad") === null;
+                }"""
+            )
+            assert parse_ok, "window.LiveParty.parseRoomInput failed validation"
+
+            page.click("#btnOpenPartyRoom")
+            assert_visible(page, "#partyRoomModal")
+            assert_visible(page, "#partyAuthPanel")
+            assert_visible(page, "#btnGoogleSignIn")
+            assert_hidden(page, "#partySignedInPanel")
+            assert_no_overflow(page, "party room modal mobile")
+            page.click("#btnClosePartyRoom")
+            assert_hidden(page, "#partyRoomModal")
+
+            # QR encode + decode round-trip (0 deg AND rotated 90 deg) for room invite link
+            invite_url = f"{base_url}/index.html?room=K7M4XP"
+            qr_decode_res = page.evaluate(
+                """async (targetUrl) => {
+                  const svgStr = QRCode.toSvg(targetUrl, { pixelSize: 210, margin: 4, darkColor: "#000000", lightColor: "#ffffff" });
+                  const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  try {
+                    const img = new Image();
+                    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+                    const c = document.createElement('canvas');
+                    c.width = 256; c.height = 256;
+                    const ctx = c.getContext('2d');
+                    ctx.fillStyle = '#fff';
+                    ctx.fillRect(0, 0, 256, 256);
+                    ctx.drawImage(img, 0, 0, 256, 256);
+                    const straight = QRCode.decodeImageData(ctx.getImageData(0, 0, 256, 256).data, 256, 256);
+
+                    const r = document.createElement('canvas');
+                    r.width = 256; r.height = 256;
+                    const rctx = r.getContext('2d');
+                    rctx.fillStyle = '#fff';
+                    rctx.fillRect(0, 0, 256, 256);
+                    rctx.translate(256, 0);
+                    rctx.rotate(Math.PI / 2);
+                    rctx.drawImage(img, 0, 0, 256, 256);
+                    const rot90 = QRCode.decodeImageData(rctx.getImageData(0, 0, 256, 256).data, 256, 256);
+                    return { straight, rot90 };
+                  } finally {
+                    URL.revokeObjectURL(url);
+                  }
+                }""",
+                invite_url,
+            )
+            assert qr_decode_res["straight"] == invite_url, f"QR 0° decode mismatch: {qr_decode_res}"
+            assert qr_decode_res["rot90"] == invite_url, f"QR 90° decode mismatch: {qr_decode_res}"
+
+            # Deterministic bots (identical output for same seed, capped at 3)
+            page.click('#gridGroup [data-grid="4"]')
+            page.click("#btnStartGame")
+            assert_visible(page, "#screenGame")
+            bot_check = page.evaluate(
+                """() => {
+                  const snap = (bots) => bots.map(b => ({
+                    name: b.name,
+                    avatarId: b.avatarId,
+                    words: Array.from(b.words || []).sort()
+                  }));
+                  buildBotsForRound(createSeededRng("K7M4XP|1|abcd1234"), 3);
+                  const run1 = snap(State.bots);
+                  buildBotsForRound(createSeededRng("K7M4XP|1|abcd1234"), 3);
+                  const run2 = snap(State.bots);
+                  buildBotsForRound(createSeededRng("K7M4XP|1|abcd1234"), 5);
+                  const cappedLen = State.bots.length;
+                  return {
+                    len1: run1.length,
+                    cappedLen,
+                    identical: JSON.stringify(run1) === JSON.stringify(run2)
+                  };
+                }"""
+            )
+            assert bot_check["len1"] == 3, f"Expected 3 deterministic bots, got {bot_check}"
+            assert bot_check["cappedLen"] == 3, f"Expected bot count clamped to 3, got {bot_check}"
+            assert bot_check["identical"], f"Expected identical deterministic bots across runs: {bot_check}"
+            page.click("#btnGameExit")
+            assert_visible(page, "#screenLobby")
+
+            # Second independent browser context opening ?room=K7M4XP deep link
+            ctx_b = browser.new_context(viewport={"width": 390, "height": 844})
+            ctx_b.route(
+                re.compile(r"^https?://fonts\.(googleapis|gstatic)\.com/"),
+                lambda route: route.fulfill(status=200, content_type="text/css", body=""),
+            )
+            page_b = ctx_b.new_page()
+            page_b.set_default_timeout(10000)
+            page_b.on("pageerror", lambda err: page_errors.append(f"[Guest] {err}"))
+            page_b.on("requestfailed", lambda req: local_failed_requests.append(f"[Guest] FAILED {req.url}: {req.failure}") if req.url.startswith(origin_prefix) else None)
+            page_b.on("response", lambda resp: local_failed_requests.append(f"[Guest] HTTP {resp.status} {resp.url}") if resp.url.startswith(origin_prefix) and resp.status >= 400 else None)
+            try:
+                page_b.goto(invite_url, wait_until="domcontentloaded")
+                wait_for_app_ready(page_b)
+                page_b.wait_for_function(
+                    "() => typeof window.LiveParty !== 'undefined' && window.LiveParty.getState().ready === true",
+                    timeout=15000,
+                )
+                assert "room=" not in page_b.evaluate("() => window.location.search"), "Expected ?room= stripped from URL after boot"
+                assert_visible(page_b, "#partyRoomModal")
+                assert_visible(page_b, "#partyAuthPanel")
+                auth_status = (page_b.locator("#partyAuthStatus").text_content() or "").strip()
+                assert "K7M4XP" in auth_status, f"Expected #partyAuthStatus to mention K7M4XP, got '{auth_status}'"
+                assert_no_overflow(page_b, "party room deep link mobile")
+            finally:
+                ctx_b.close()
+            print("PASS [11/11]: Online Live Party Rooms (LiveParty ready, Auth Gate, QR 0°/90° decode, 0–3 deterministic bots, ?room= deep link)")
         finally:
             browser.close()
 
@@ -558,7 +700,7 @@ def run_e2e_checks(base_url: str) -> None:
             details.append("Local failed requests:\n  - " + "\n  - ".join(local_failed_requests))
         raise AssertionError("Runtime errors detected:\n" + "\n".join(details))
 
-    print("\nALL CHECKS PASSED: 3/3 static + 10/10 E2E scenarios, 0 page/console errors, 0 failed local requests.")
+    print("\nALL CHECKS PASSED: 3/3 static + 11/11 E2E scenarios, 0 page/console errors, 0 failed local requests.")
 
 
 def main() -> int:
