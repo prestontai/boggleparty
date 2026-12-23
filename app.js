@@ -2932,10 +2932,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v76";
+    const APP_VERSION = "v77";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v77",
+        date: "Dec 23, 2026",
+        title: "Up to 10 Players in Live Play",
+        items: [
+          "Raised Live Play room cap to up to 10 players and simplified lobby wording"
+        ]
+      },
       {
         version: "v76",
         date: "Dec 23, 2026",

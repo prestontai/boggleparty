@@ -10,7 +10,7 @@ rules_version = '2';
 // Fields (17 total, PII-free):
 //   - roomCode: string (required, immutable, matches document ID)
 //   - hostUid: string (required, 1-128 chars, must be in memberIds)
-//   - memberIds: list<string> (required, 1-8 unique UIDs, FIFO order preserved)
+//   - memberIds: list<string> (required, 1-10 unique UIDs, FIFO order preserved)
 //   - status: string (required, enum: 'lobby' | 'playing' | 'finished')
 //   - boardNum: int (required, 0-999, strictly +1 on every new/rematch round)
 //   - roundSeed: string (required, ^[a-zA-Z0-9|_:-]{0,64}$; non-empty when playing)
@@ -19,7 +19,7 @@ rules_version = '2';
 //   - gridSize: int (required, enum: 4 | 5 | 6; immutable during playing/finished)
 //   - minLen: int (required, enum: 3 | 4 | 5; immutable during playing/finished)
 //   - timerSec: int (required, enum: 30 | 60 | 90 | 120 | 180; immutable during playing/finished)
-//   - botCount: int (required, 0-3, memberIds.size() + botCount <= 8; immutable during playing/finished)
+//   - botCount: int (required, 0-3, independent of human cap, memberIds.size() + botCount <= 13; immutable during playing/finished)
 //   - botSkill: string (required, enum: 'casual' | 'sharp' | 'pro'; immutable during playing/finished)
 //   - isPublic: bool (required, immutable; true lists in Open Rooms while in lobby)
 //   - tzOffsetMin: int (required, immutable, -840..840; host UTC offset minutes)
@@ -96,7 +96,7 @@ rules_version = '2';
 //                     - finished -> lobby: immediate, round metadata/rules locked
 //                     (lobby->finished, playing->playing, and finished->finished are denied)
 //               (2) Host leave handoff (FIFO removeAll([self]); hostUid == remaining[0])
-//               (3) Guest self-join in 'lobby' (memberIds.size() + botCount < 8; FIFO concat([self]))
+//               (3) Guest self-join in 'lobby' (memberIds.size() < 10; FIFO concat([self]))
 //               (4) Non-host self-leave (FIFO removeAll([self]))
 //   - delete: Host only when sole remaining member (memberIds == [request.auth.uid])
 //
@@ -290,7 +290,7 @@ service cloud.firestore {
         && data.hostUid is string
         && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
         && data.memberIds is list
-        && data.memberIds.size() >= 1 && data.memberIds.size() <= 8
+        && data.memberIds.size() >= 1 && data.memberIds.size() <= 10
         && data.memberIds.toSet().size() == data.memberIds.size()
         && data.hostUid in data.memberIds
         && data.status is string
@@ -309,7 +309,7 @@ service cloud.firestore {
         && data.timerSec in [30, 60, 90, 120, 180]
         && data.botCount is int
         && data.botCount >= 0 && data.botCount <= 3
-        && data.memberIds.size() + data.botCount <= 8
+        && data.memberIds.size() + data.botCount <= 13
         && data.botSkill is string
         && data.botSkill in ['casual', 'sharp', 'pro']
         && data.isPublic is bool
@@ -443,7 +443,7 @@ service cloud.firestore {
     function isGuestSelfJoin() {
       return !(request.auth.uid in resource.data.memberIds)
         && resource.data.status == 'lobby'
-        && resource.data.memberIds.size() + resource.data.botCount < 8
+        && resource.data.memberIds.size() < 10
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
         && request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid]);
     }

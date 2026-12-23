@@ -38,7 +38,7 @@ const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const VALID_CODE_RX = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
 const VALID_WORD_RX = /^[a-z]{3,24}$/;
 const VALID_DATE_KEY_RX = /^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
-const MAX_PLAYERS = 8;
+const MAX_PLAYERS = 10; // Human player cap (independent of MAX_BOTS = 3, up to 13 total in a lobby)
 const MAX_BOTS = 3;
 const OPEN_ROOM_MAX_AGE_MS = 20 * 60 * 1000;
 const MAX_CLOCK_SYNC_RTT_MS = 8000;
@@ -720,14 +720,13 @@ async function joinRoom(rawCodeOrUrl, profile = {}) {
       const data = snap.data();
       const members = Array.isArray(data.memberIds) ? data.memberIds : [];
       const alreadyMember = members.includes(uid);
-      const botCount = clampInt(data.botCount, 0, MAX_BOTS, 0);
 
       if (!alreadyMember) {
         if (data.status !== "lobby") {
           return { ok: false, message: `Room ${code} is currently mid-round. Ask the host to return to Lobby first.` };
         }
-        if (members.length + botCount >= MAX_PLAYERS) {
-          return { ok: false, message: `Room ${code} is full (${members.length} players + ${botCount} bots = ${MAX_PLAYERS} max).` };
+        if (members.length >= MAX_PLAYERS) {
+          return { ok: false, message: `Room ${code} is full (${MAX_PLAYERS}/${MAX_PLAYERS} players).` };
         }
         const nextMembers = members.concat([uid]);
         tx.update(roomRef, {
@@ -888,13 +887,11 @@ async function updateRoomSettings(patch = {}) {
   if (state.room.hostUid !== auth.currentUser.uid) return;
   if (state.room.status !== "lobby") return;
 
-  const membersCount = Array.isArray(state.room.memberIds) ? state.room.memberIds.length : 1;
-  const maxAllowedBots = Math.max(0, Math.min(MAX_BOTS, MAX_PLAYERS - membersCount));
   const next = { updatedAt: serverTimestamp() };
   if ([4, 5, 6].includes(Number(patch.gridSize))) next.gridSize = Number(patch.gridSize);
   if ([3, 4, 5].includes(Number(patch.minLen))) next.minLen = Number(patch.minLen);
   if ([30, 60, 90, 120, 180].includes(Number(patch.timerSec))) next.timerSec = Number(patch.timerSec);
-  if (patch.botCount !== undefined) next.botCount = clampInt(patch.botCount, 0, maxAllowedBots, 0);
+  if (patch.botCount !== undefined) next.botCount = clampInt(patch.botCount, 0, MAX_BOTS, 0);
   if (["casual", "sharp", "pro"].includes(patch.botSkill)) next.botSkill = patch.botSkill;
 
   const roomRef = doc(db, "rooms", state.roomCode);
@@ -1377,7 +1374,7 @@ function sortAndFilterOpenRooms(rooms, opts = {}) {
     const humanCount = members.length;
     const botCount = clampInt(r.botCount, 0, MAX_BOTS, 0);
     const totalSlots = humanCount + botCount;
-    if (totalSlots >= MAX_PLAYERS) continue;
+    if (humanCount >= MAX_PLAYERS) continue;
     const updatedAtMs = Number(r.updatedAtMs) || 0;
     if (updatedAtMs <= 0 || (nowMs - updatedAtMs) > maxAgeMs) continue;
     filtered.push({

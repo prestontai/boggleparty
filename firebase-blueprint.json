@@ -2,7 +2,7 @@
   "entities": {
     "Room": {
       "title": "Live Party Room",
-      "description": "Shared real-time Party Mode game room coordinating 2-8 total slots (humans + 0-3 deterministic bots) over Wi-Fi or cellular. Contains no PII.",
+      "description": "Shared real-time Party Mode game room coordinating up to 10 human players plus 0-3 optional deterministic bots (up to 13 total participants) online. Contains no PII.",
       "type": "object",
       "properties": {
         "roomCode": {
@@ -21,9 +21,9 @@
         "memberIds": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Unique authenticated UIDs currently in the room in FIFO join order (1 to 8; memberIds.size() + botCount <= 8)",
+          "description": "Unique authenticated UIDs currently in the room in FIFO join order (1 to 10)",
           "minItems": 1,
-          "maxItems": 8
+          "maxItems": 10
         },
         "status": {
           "type": "string",
@@ -68,7 +68,7 @@
         },
         "botCount": {
           "type": "integer",
-          "description": "Number of deterministic bots in the room (0 to 3; memberIds.size() + botCount <= 8; >= 2 total slots to start playing; editable in lobby only; immutable during playing/finished)",
+          "description": "Number of deterministic bots in the room (0 to 3, independent of the 10-player human cap for up to 13 total slots; >= 2 total slots to start playing; editable in lobby only; immutable during playing/finished)",
           "minimum": 0,
           "maximum": 3
         },

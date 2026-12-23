@@ -811,6 +811,12 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#roomJoinInput")
             assert_visible(page, "#btnStartQrScan")
             assert_visible(page, "#openRoomsList")
+            modal_subtitle = (page.locator("#partyRoomModal p").first.text_content() or "").strip()
+            assert "Online · Up to 10 players" in modal_subtitle and "bot" not in modal_subtitle.lower(), (
+                f"Expected simplified Live Play subtitle, got '{modal_subtitle}'"
+            )
+            assert (page.locator("#partyBannerCount").text_content() or "").strip() == "0/10", "Expected banner count '0/10' while not in a room"
+            assert (page.locator("#liveRoomStatusNote").text_content() or "").strip() == "Up to 10 players", "Expected default liveRoomStatusNote 'Up to 10 players'"
             assert page.locator("#btnClosePartyRoom").inner_text().strip() == "✕", "Expected '✕' close button while not in a room"
             assert_no_overflow(page, "party room join tab mobile")
 
@@ -832,7 +838,8 @@ def run_e2e_checks(base_url: str) -> None:
                   const now = 10000000;
                   const sample = [
                     { roomCode: "PRIV01", status: "lobby", isPublic: false, memberIds: ["h1"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - 1000 },
-                    { roomCode: "FULL01", status: "lobby", isPublic: true, memberIds: ["h1","h2","h3","h4","h5","h6"], botCount: 2, tzOffsetMin: 480, updatedAtMs: now - 1000 },
+                    { roomCode: "FULL01", status: "lobby", isPublic: true, memberIds: ["h1","h2","h3","h4","h5","h6","h7","h8","h9","h10"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - 1000 },
+                    { roomCode: "BOTS01", status: "lobby", isPublic: true, memberIds: ["h1","h2","h3","h4","h5","h6","h7","h8"], botCount: 3, tzOffsetMin: 480, updatedAtMs: now - 2000 },
                     { roomCode: "OLD001", status: "lobby", isPublic: true, memberIds: ["h1"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - (21 * 60 * 1000) },
                     { roomCode: "PLAY01", status: "playing", isPublic: true, memberIds: ["h1"], botCount: 1, tzOffsetMin: 480, updatedAtMs: now - 1000 },
                     { roomCode: "MINE01", status: "lobby", isPublic: true, memberIds: ["me"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - 1000 },
@@ -845,7 +852,7 @@ def run_e2e_checks(base_url: str) -> None:
                     myTzOffsetMin: 480,
                     myUid: "me"
                   });
-                  return res.map(r => r.roomCode).join(",") === "SAME_N,SAME_O,FAR001";
+                  return res.map(r => r.roomCode).join(",") === "BOTS01,SAME_N,SAME_O,FAR001";
                 }"""
             )
             assert open_rooms_ok, "sortAndFilterOpenRooms filtering or ordering check failed"

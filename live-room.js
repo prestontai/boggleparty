@@ -1,6 +1,6 @@
 // Live Party Rooms UI controller (QR hosting/scanning, invite links, auth gate, room sync)
 const LiveRoomController = (() => {
-  const MAX_PLAYERS = 8;
+  const MAX_PLAYERS = 10; // Human player cap (independent of MAX_BOTS = 3, up to 13 total in a lobby)
   const MAX_BOTS = 3;
   const VALID_ROOM_CODE_RX = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
   const VALID_WORD_RX = /^[a-z]{3,24}$/;
@@ -226,7 +226,6 @@ const LiveRoomController = (() => {
     }
     listEl.innerHTML = rooms.map(r => {
       const ruleText = `${Number(r.gridSize) || 4}×${Number(r.gridSize) || 4} · ${Number(r.timerSec) || 90}s · ${Number(r.minLen) || 3}+`;
-      const botsNote = r.botCount > 0 ? ` · +${r.botCount}B` : "";
       return `
         <div class="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#170b42]/80 px-2.5 py-2">
           <div class="flex items-center gap-2 min-w-0">
@@ -234,9 +233,9 @@ const LiveRoomController = (() => {
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="truncate text-xs font-black text-white">${escapeHtml(r.hostName || "Host")}</span>
-                <span class="shrink-0 rounded bg-white/10 px-1 py-0.2 text-[9px] font-bold text-[#ffe600] tabular-nums">${Number(r.totalSlots) || 1}/${MAX_PLAYERS}</span>
+                <span class="shrink-0 rounded bg-white/10 px-1 py-0.2 text-[9px] font-bold text-[#ffe600] tabular-nums">${Number(r.humanCount) || 1}/${MAX_PLAYERS}</span>
               </div>
-              <div class="truncate text-[10px] font-semibold text-purple-200/80">${ruleText}${botsNote}</div>
+              <div class="truncate text-[10px] font-semibold text-purple-200/80">${ruleText}</div>
             </div>
           </div>
           <button type="button" data-join-room-code="${escapeHtml(r.roomCode)}" class="bp-cta font-display shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold">Join</button>
@@ -375,7 +374,7 @@ const LiveRoomController = (() => {
     const hdrBtn = document.getElementById("btnOpenPartyRoom");
     const hdrLbl = document.getElementById("headerPartyLabel");
     if (hdrBtn) hdrBtn.classList.toggle("party-active", inRoom);
-    if (hdrLbl) hdrLbl.textContent = inRoom ? `${lpState.roomCode} · ${totalSlots}/${MAX_PLAYERS}` : "Live Play";
+    if (hdrLbl) hdrLbl.textContent = inRoom ? `${lpState.roomCode} · ${humanCount}/${MAX_PLAYERS}` : "Live Play";
 
     const statusErr = lpState.initError
       ? `Multiplayer unavailable: ${lpState.initError}`
@@ -454,7 +453,7 @@ const LiveRoomController = (() => {
     const bCode = document.getElementById("partyBannerCode");
     if (bCode) bCode.textContent = inRoom ? lpState.roomCode : "------";
     const bCount = document.getElementById("partyBannerCount");
-    if (bCount) bCount.textContent = `${totalSlots}/${MAX_PLAYERS}`;
+    if (bCount) bCount.textContent = `${humanCount}/${MAX_PLAYERS}`;
 
     const livePanel = document.getElementById("liveRoomPanel");
     if (livePanel) livePanel.classList.toggle("hidden", !inRoom);
@@ -464,7 +463,7 @@ const LiveRoomController = (() => {
 
     if (inRoom) {
       const noteEl = document.getElementById("liveRoomStatusNote");
-      if (noteEl) noteEl.textContent = `${humanCount} human${humanCount === 1 ? "" : "s"}${botCount ? ` + ${botCount} bot${botCount === 1 ? "" : "s"}` : ""} · ${MAX_PLAYERS} max`;
+      if (noteEl) noteEl.textContent = `${humanCount}/${MAX_PLAYERS} players`;
 
       const rosterEl = document.getElementById("liveRoomRoster");
       if (rosterEl) {
@@ -475,13 +474,12 @@ const LiveRoomController = (() => {
       const botControls = document.getElementById("liveRoomBotControls");
       if (botControls) botControls.classList.toggle("hidden", !host);
       if (host) {
-        const maxAllowedBots = Math.max(0, Math.min(MAX_BOTS, MAX_PLAYERS - humanCount));
         const botGroup = document.getElementById("liveBotCountGroup");
         if (botGroup) {
           botGroup.querySelectorAll("button").forEach(btn => {
             const v = Number(btn.dataset.liveBots);
             btn.classList.toggle("active", v === botCount);
-            const overCap = v > maxAllowedBots || room.status !== "lobby";
+            const overCap = v > MAX_BOTS || room.status !== "lobby";
             btn.disabled = overCap;
             btn.classList.toggle("opacity-35", overCap);
           });
