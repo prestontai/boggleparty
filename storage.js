@@ -1023,6 +1023,31 @@ const DailyLeaderboardUI = (() => {
     return { entries: top, myRank: myEntry ? myEntry.rank : 0, myEntry };
   }
 
+  function resolveWithProfiles(entries, profilesByUid) {
+    if (window.LiveParty && typeof window.LiveParty.resolveDailyEntriesWithProfiles === "function") {
+      return window.LiveParty.resolveDailyEntriesWithProfiles(entries, profilesByUid);
+    }
+    const list = Array.isArray(entries) ? entries : [];
+    return list.map((e) => {
+      const uid = e && typeof e.uid === "string" ? e.uid : "";
+      let prof = null;
+      if (profilesByUid instanceof Map) {
+        prof = uid ? (profilesByUid.get(uid) || null) : null;
+      } else if (profilesByUid && typeof profilesByUid === "object" && uid) {
+        prof = profilesByUid[uid] || null;
+      }
+      return {
+        ...e,
+        name: (prof && prof.name) || (e && e.name) || "Player",
+        avatarId: (prof && prof.avatarId) || (e && e.avatarId) || "shiba_pup"
+      };
+    });
+  }
+
+  function invalidateCache() {
+    cache.clear();
+  }
+
   function getAvatarSvg(avatarId) {
     if (typeof AvatarStore !== "undefined" && typeof AvatarStore.getSvgById === "function") {
       return AvatarStore.getSvgById(avatarId);
@@ -1049,6 +1074,12 @@ const DailyLeaderboardUI = (() => {
     return entries.map((e, idx) => {
       const rank = Number(e.rank) || (idx + 1);
       const isMe = !!(myUid && e.uid === myUid);
+      const displayName = (isMe && typeof AvatarStore !== "undefined" && typeof AvatarStore.getNickname === "function")
+        ? AvatarStore.getNickname()
+        : (e.name || "Player");
+      const displayAvatarId = (isMe && typeof AvatarStore !== "undefined" && typeof AvatarStore.getCurrent === "function")
+        ? AvatarStore.getCurrent().id
+        : (e.avatarId || "shiba_pup");
       const rankLabel = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : `#${rank}`;
       const rowCls = isMe
         ? "border-[#32f58c]/70 bg-gradient-to-r from-[#234f6e]/90 to-[#2a1869]/90"
@@ -1058,10 +1089,10 @@ const DailyLeaderboardUI = (() => {
         <div class="flex items-center justify-between gap-2 rounded-xl border ${rowCls} px-2.5 py-1.5">
           <div class="flex items-center gap-2 min-w-0">
             <span class="w-7 shrink-0 text-center text-xs font-black tabular-nums ${rank <= 3 ? "text-base leading-none" : "text-purple-200"}">${rankLabel}</span>
-            <span class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#2d0854]">${getAvatarSvg(e.avatarId)}</span>
+            <span class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#2d0854]">${getAvatarSvg(displayAvatarId)}</span>
             <div class="min-w-0">
               <div class="flex items-center gap-1 min-w-0">
-                <span class="truncate text-xs font-black ${isMe ? "text-[#32f58c]" : "text-white"}">${escapeHtml(e.name || "Player")}</span>
+                <span class="truncate text-xs font-black ${isMe ? "text-[#32f58c]" : "text-white"}">${escapeHtml(displayName)}</span>
                 ${isMe ? '<span class="shrink-0 rounded bg-[#32f58c] px-1 py-0.2 text-[8px] font-black uppercase text-[#170838]">YOU</span>' : ""}
               </div>
               <div class="truncate text-[10px] font-semibold text-purple-200/80">${Number(e.wordCount) || 0} words${longestText}</div>
@@ -1299,6 +1330,8 @@ const DailyLeaderboardUI = (() => {
 
   return {
     rankEntries,
+    resolveWithProfiles,
+    invalidateCache,
     renderRowsHtml,
     syncAndLoadForScoreboard,
     openModal,

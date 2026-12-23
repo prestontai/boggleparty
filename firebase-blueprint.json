@@ -219,9 +219,46 @@
         "updatedAt"
       ]
     },
+    "PlayerProfile": {
+      "title": "Canonical Player Profile",
+      "description": "Single source of truth for a player's current display nickname and avatar keyed by authenticated UID. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated player UID matching document ID (immutable)",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Current display nickname (1 to 10 printable ASCII characters, non-blank, no HTML/control/bidi chars)",
+          "minLength": 1,
+          "maxLength": 10,
+          "pattern": "^[ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]{1,10}$"
+        },
+        "avatarId": {
+          "type": "string",
+          "description": "Current cartoon avatar identifier",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Firestore server timestamp of last profile update (equals request.time; stored natively as Timestamp)"
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "avatarId",
+        "updatedAt"
+      ]
+    },
     "DailyScoreEntry": {
       "title": "Daily Puzzle Official Score Entry",
-      "description": "Write-once official first-attempt Daily Puzzle score for a player on a given dateKey, used for the Daily Top 100 ranking. Contains no PII.",
+      "description": "Write-once immutable official first-attempt Daily Puzzle score keyed by UID and dateKey. Display name and avatar are resolved live from /profiles/{playerUid}. Contains no PII.",
       "type": "object",
       "properties": {
         "uid": {
@@ -236,20 +273,6 @@
           "minLength": 10,
           "maxLength": 10,
           "pattern": "^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$"
-        },
-        "name": {
-          "type": "string",
-          "description": "Display nickname (1 to 10 printable ASCII characters, non-blank, no HTML/control/bidi chars)",
-          "minLength": 1,
-          "maxLength": 10,
-          "pattern": "^[ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]{1,10}$"
-        },
-        "avatarId": {
-          "type": "string",
-          "description": "Cartoon avatar identifier",
-          "minLength": 1,
-          "maxLength": 32,
-          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
         },
         "score": {
           "type": "integer",
@@ -272,22 +295,15 @@
         "createdAt": {
           "type": "string",
           "description": "Firestore server timestamp of official submission (immutable; stored natively as Timestamp)"
-        },
-        "updatedAt": {
-          "type": "string",
-          "description": "Firestore server timestamp of last profile/entry update (equals request.time; stored natively as Timestamp)"
         }
       },
       "required": [
         "uid",
         "dateKey",
-        "name",
-        "avatarId",
         "score",
         "wordCount",
         "longest",
-        "createdAt",
-        "updatedAt"
+        "createdAt"
       ]
     }
   },
@@ -304,9 +320,13 @@
       "schema": "RoomSubmission",
       "description": "Sealed per-player final words subcollection (readable by owner, by room members who already submitted for current boardNum, or after submit window closes; atomically written with RoomPlayer)"
     },
+    "/profiles/{playerUid}": {
+      "schema": "PlayerProfile",
+      "description": "Canonical display name and avatar keyed by UID (authenticated direct get, no list enumeration, owner-only create/update with immutable uid, no delete)"
+    },
     "/dailyScores/{dateKey}/entries/{playerUid}": {
       "schema": "DailyScoreEntry",
-      "description": "Write-once Daily Puzzle official first-attempt scores for Top 100 leaderboard (authenticated get/list with limit 1-100, owner-only create and profile-only update, no delete)"
+      "description": "Fully write-once immutable Daily Puzzle official first-attempt scores keyed by UID for Top 100 leaderboard (authenticated get/list with limit 1-100, owner-only create, no update/delete)"
     }
   }
 }

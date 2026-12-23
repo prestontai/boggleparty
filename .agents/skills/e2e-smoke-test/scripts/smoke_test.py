@@ -607,6 +607,31 @@ def run_e2e_checks(base_url: str) -> None:
             )
             assert rank_ok, "DailyLeaderboardUI.rankEntries tie-break or Top-100 cap failed"
 
+            profile_res_ok = page.evaluate(
+                """() => {
+                  const pastEntries = [
+                    { uid: "u1", name: "OldName", avatarId: "shiba_pup", score: 60, wordCount: 12, longest: "puzzle", rank: 1 },
+                    { uid: "u2", score: 45, wordCount: 10, longest: "board", rank: 2 }
+                  ];
+                  const profiles = {
+                    u1: { name: "NewName", avatarId: "panda" },
+                    u2: { name: "Friend", avatarId: "teddy" }
+                  };
+                  const resolved = DailyLeaderboardUI.resolveWithProfiles(pastEntries, profiles);
+                  const html = DailyLeaderboardUI.renderRowsHtml(resolved, "other");
+                  return (
+                    resolved[0].name === "NewName"
+                    && resolved[0].avatarId === "panda"
+                    && resolved[1].name === "Friend"
+                    && resolved[1].avatarId === "teddy"
+                    && html.includes("NewName")
+                    && !html.includes("OldName")
+                    && html.includes("Friend")
+                  );
+                }"""
+            )
+            assert profile_res_ok, "DailyLeaderboardUI.resolveWithProfiles / renderRowsHtml did not show current canonical profile names"
+
             daily_ach_res = page.evaluate(
                 """() => {
                   const KEY = "poggle_party_achievements_v1";

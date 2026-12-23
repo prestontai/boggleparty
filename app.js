@@ -2663,10 +2663,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v68";
+    const APP_VERSION = "v69";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v69",
+        date: "Dec 23, 2026",
+        title: "Unified Live Profiles by UID",
+        items: [
+          "Player names & avatars now sync from a single profile across Today, Yesterday, and all Daily Rankings"
+        ]
+      },
       {
         version: "v68",
         date: "Dec 23, 2026",

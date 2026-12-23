@@ -676,6 +676,7 @@ async function createRoom(opts = {}) {
   rawPlayers = [{ ...playerDoc, updatedAt: Timestamp.now() }];
   rebuildActivePlayers();
   attachRoomListeners(code, { preserveClockSync: true });
+  upsertMyProfile({ name, avatarId }).catch(() => {});
   emit();
   return { ok: true, roomCode: code };
 }
@@ -785,6 +786,7 @@ async function joinRoom(rawCodeOrUrl, profile = {}) {
   state.roomCode = code;
   state.room = joinOutcome.room;
   attachRoomListeners(code, { preserveClockSync: true });
+  upsertMyProfile({ name: playerDoc.name, avatarId: playerDoc.avatarId }).catch(() => {});
   emit();
   return { ok: true, roomCode: code };
 }
@@ -890,15 +892,95 @@ async function updateRoomSettings(patch = {}) {
   }
 }
 
-async function updateMyProfile(profile = {}) {
-  if (!state.roomCode || !auth || !auth.currentUser) return;
+function getLocalAvatarProfile() {
+  try {
+    if (typeof AvatarStore !== "undefined") {
+      const name = typeof AvatarStore.getNickname === "function" ? AvatarStore.getNickname() : "You";
+      const avatarId = typeof AvatarStore.getCurrent === "function" ? AvatarStore.getCurrent().id : "shiba_pup";
+      return { name: sanitizeName(name), avatarId: sanitizeAvatarId(avatarId) };
+    }
+  } catch (_) {}
+  return { name: "You", avatarId: "shiba_pup" };
+}
+
+async function upsertMyProfile(profile = {}) {
+  if (!auth || !auth.currentUser || !db) return { ok: false };
   const uid = auth.currentUser.uid;
+  const localProf = getLocalAvatarProfile();
+  const safeName = sanitizeName(profile.name !== undefined ? profile.name : localProf.name);
+  const safeAvatarId = sanitizeAvatarId(profile.avatarId !== undefined ? profile.avatarId : localProf.avatarId);
+  try {
+    await setDoc(doc(db, "profiles", uid), {
+      uid,
+      name: safeName,
+      avatarId: safeAvatarId,
+      updatedAt: serverTimestamp()
+    });
+    return { ok: true, uid, name: safeName, avatarId: safeAvatarId };
+  } catch (_) {
+    return { ok: false };
+  }
+}
+
+async function fetchProfilesByUids(uids) {
+  const out = new Map();
+  if (!db || !auth || !auth.currentUser || !Array.isArray(uids)) return out;
+  const unique = [];
+  const seen = new Set();
+  for (let i = 0; i < uids.length && unique.length < 100; i++) {
+    const u = typeof uids[i] === "string" ? uids[i].trim() : "";
+    if (u && !seen.has(u)) {
+      seen.add(u);
+      unique.push(u);
+    }
+  }
+  if (!unique.length) return out;
+  const snaps = await Promise.all(
+    unique.map((u) => getDoc(doc(db, "profiles", u)).catch(() => null))
+  );
+  snaps.forEach((snap, idx) => {
+    if (snap && snap.exists()) {
+      const data = snap.data() || {};
+      out.set(unique[idx], {
+        name: sanitizeName(data.name || "Player"),
+        avatarId: sanitizeAvatarId(data.avatarId || "shiba_pup")
+      });
+    }
+  });
+  return out;
+}
+
+function resolveDailyEntriesWithProfiles(entries, profilesByUid) {
+  const list = Array.isArray(entries) ? entries : [];
+  return list.map((e) => {
+    const uid = e && typeof e.uid === "string" ? e.uid : "";
+    let prof = null;
+    if (profilesByUid instanceof Map) {
+      prof = uid ? (profilesByUid.get(uid) || null) : null;
+    } else if (profilesByUid && typeof profilesByUid === "object" && uid) {
+      prof = profilesByUid[uid] || null;
+    }
+    return {
+      ...e,
+      name: sanitizeName((prof && prof.name) || (e && e.name) || "Player"),
+      avatarId: sanitizeAvatarId((prof && prof.avatarId) || (e && e.avatarId) || "shiba_pup")
+    };
+  });
+}
+
+async function updateMyProfile(profile = {}) {
+  if (!auth || !auth.currentUser || !db) return;
+  const uid = auth.currentUser.uid;
+  const safeName = sanitizeName(profile.name);
+  const safeAvatarId = sanitizeAvatarId(profile.avatarId);
+  upsertMyProfile({ name: safeName, avatarId: safeAvatarId }).catch(() => {});
+  if (!state.roomCode) return;
   const playerRef = doc(db, "rooms", state.roomCode, "players", uid);
   beginSelfClockSync();
   try {
     await updateDoc(playerRef, {
-      name: sanitizeName(profile.name),
-      avatarId: sanitizeAvatarId(profile.avatarId),
+      name: safeName,
+      avatarId: safeAvatarId,
       updatedAt: serverTimestamp()
     });
   } catch (_) {
@@ -1169,6 +1251,7 @@ async function submitDailyScore({ dateKey, score, wordCount, longest, name, avat
   }
 
   try {
+    await upsertMyProfile({ name: safeName, avatarId: safeAvatarId });
     const ref = doc(db, "dailyScores", dk, "entries", uid);
     const existing = await getDoc(ref);
     if (existing.exists()) {
@@ -1177,34 +1260,15 @@ async function submitDailyScore({ dateKey, score, wordCount, longest, name, avat
     await setDoc(ref, {
       uid,
       dateKey: dk,
-      name: safeName,
-      avatarId: safeAvatarId,
       score: safeScore,
       wordCount: safeWordCount,
       longest: safeLongest,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+      createdAt: serverTimestamp()
     });
     return { ok: true, alreadySubmitted: false, uid };
   } catch (_) {
     return { ok: false, message: "Could not sync score right now." };
   }
-}
-
-async function updateDailyProfile({ dateKey, name, avatarId } = {}) {
-  const dk = String(dateKey || "").trim();
-  if (!auth || !auth.currentUser || !db || !VALID_DATE_KEY_RX.test(dk)) return;
-  try {
-    const uid = auth.currentUser.uid;
-    const ref = doc(db, "dailyScores", dk, "entries", uid);
-    const existing = await getDoc(ref);
-    if (!existing.exists()) return;
-    await updateDoc(ref, {
-      name: sanitizeName(name),
-      avatarId: sanitizeAvatarId(avatarId),
-      updatedAt: serverTimestamp()
-    });
-  } catch (_) {}
 }
 
 async function fetchDailyLeaderboard(dateKey, maxEntries = 100) {
@@ -1228,25 +1292,27 @@ async function fetchDailyLeaderboard(dateKey, maxEntries = 100) {
     const cap = clampInt(maxEntries, 1, 100, 100);
     const q = query(collection(db, "dailyScores", dk, "entries"), orderBy("score", "desc"), limit(cap));
     const snap = await getDocs(q);
-    const list = [];
+    const rawList = [];
     snap.forEach((d) => {
       const data = d.data() || {};
       const createdAtMs = (data.createdAt && typeof data.createdAt.toMillis === "function")
         ? data.createdAt.toMillis()
         : 0;
-      list.push({
+      rawList.push({
         uid: typeof data.uid === "string" && data.uid ? data.uid : d.id,
         dateKey: typeof data.dateKey === "string" ? data.dateKey : dk,
-        name: sanitizeName(data.name || "Player"),
-        avatarId: sanitizeAvatarId(data.avatarId || "shiba_pup"),
+        name: typeof data.name === "string" ? data.name : "",
+        avatarId: typeof data.avatarId === "string" ? data.avatarId : "",
         score: Number(data.score) || 0,
         wordCount: Number(data.wordCount) || 0,
         longest: typeof data.longest === "string" ? data.longest : "",
         createdAtMs
       });
     });
+    const profileMap = await fetchProfilesByUids(rawList.map((e) => e.uid));
+    const resolved = resolveDailyEntriesWithProfiles(rawList, profileMap);
     const myUid = auth.currentUser.uid;
-    const ranked = rankDailyEntries(list, myUid);
+    const ranked = rankDailyEntries(resolved, myUid);
     return {
       ok: true,
       dateKey: dk,
@@ -1280,6 +1346,7 @@ window.LiveParty = {
   joinRoom,
   leaveRoom,
   updateRoomSettings,
+  upsertMyProfile,
   updateMyProfile,
   startRound,
   resetMyRoundDoc,
@@ -1291,8 +1358,8 @@ window.LiveParty = {
   finishRoomRound,
   returnToRoomLobby,
   rankDailyEntries,
+  resolveDailyEntriesWithProfiles,
   submitDailyScore,
-  updateDailyProfile,
   fetchDailyLeaderboard
 };
 
@@ -1312,6 +1379,7 @@ async function init() {
           displayName: user.displayName || "Player",
           isAnonymous: !!user.isAnonymous
         };
+        upsertMyProfile(getLocalAvatarProfile()).catch(() => {});
       } else {
         detachRoomListeners();
         state.user = null;
