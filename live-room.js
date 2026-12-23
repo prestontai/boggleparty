@@ -613,6 +613,8 @@ const LiveRoomController = (() => {
             });
           } else if (State.screen === "game" && State.isLiveRound) {
             renderPartyRoster();
+          } else if (State.screen === "scoreboard" && State.isLiveRound) {
+            renderScoreboard(true);
           }
         }
       } else if (r.status === "finished") {

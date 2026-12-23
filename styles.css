@@ -855,7 +855,7 @@
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
     .podium-slot-in {
-      animation: podiumSlotIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation: podiumSlotIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
     @keyframes rankSlotPop {
       0% { transform: scale(1); }
@@ -865,9 +865,62 @@
     .rank-slot-pop {
       animation: rankSlotPop 0.36s cubic-bezier(0.22, 1, 0.36, 1);
     }
+    .live-tally-card {
+      grid-column: 1 / -1;
+      cursor: pointer;
+      background: linear-gradient(155deg, #2b126b 0%, #1a2b6b 100%);
+      border: 2px solid rgba(50, 245, 140, 0.7);
+      box-shadow: 0 0 26px rgba(50, 245, 140, 0.28);
+    }
+    .live-tally-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(0, 0, 0, 0.28);
+      padding: 0.375rem 0.75rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #cffafe;
+    }
+    @keyframes liveTallyPulse {
+      0%, 100% { opacity: 0.45; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.18); }
+    }
+    .live-tally-dot {
+      display: inline-block;
+      width: 0.5rem;
+      height: 0.5rem;
+      border-radius: 9999px;
+      background: #67e8f9;
+      animation: liveTallyPulse 1s ease-in-out infinite;
+    }
+    .live-tally-dot.is-ready {
+      background: #32f58c;
+      animation: none;
+    }
+    @keyframes uniqueBonusPop {
+      0% { opacity: 0; transform: translateY(6px) scale(0.86); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .live-unique-pop {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 9999px;
+      background: #ffe600;
+      color: #170838;
+      padding: 0.125rem 0.45rem;
+      font-size: 0.6875rem;
+      font-weight: 900;
+      line-height: 1.1;
+      animation: uniqueBonusPop 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
     @media (prefers-reduced-motion: reduce) {
       .podium-slot-in,
-      .rank-slot-pop {
+      .rank-slot-pop,
+      .live-tally-dot,
+      .live-unique-pop {
         animation: none;
       }
     }

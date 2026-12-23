@@ -122,11 +122,38 @@
 
     // Choreographed GPU score count-up (tap-to-skip)
     let scoreRevealRaf = 0;
+    let scoreRevealDelayTimer = null;
     let scoreRevealTargetEl = null;
     let scoreRevealFinalVal = 0;
     let lastLiveRevealedTotal = 0;
     let liveRoundEndedAt = 0;
+    const LIVE_TALLY_MIN_MS = 1350;
+    const LIVE_TALLY_CAP_MS = 2500;
+    let liveRevealStage = "idle"; // "idle" | "tally" | "revealed"
+    let liveRevealMinTimer = null;
+    let liveRevealCapTimer = null;
+    let liveRevealMinDone = false;
+    let liveRevealBasePts = 0;
+    let liveRevealJustEnteredPodium = false;
+    function clearLiveRevealTimers() {
+      if (liveRevealMinTimer) { clearTimeout(liveRevealMinTimer); liveRevealMinTimer = null; }
+      if (liveRevealCapTimer) { clearTimeout(liveRevealCapTimer); liveRevealCapTimer = null; }
+      liveRevealMinDone = false;
+    }
+    function enterLiveRevealPodium() {
+      if (liveRevealStage !== "tally") return;
+      clearLiveRevealTimers();
+      liveRevealStage = "revealed";
+      liveRevealJustEnteredPodium = true;
+      if (State.screen === "scoreboard" && State.config.mode === "party") {
+        renderScoreboard(false);
+      }
+    }
     function cancelScoreReveal(snapFinal = false) {
+      if (scoreRevealDelayTimer) {
+        clearTimeout(scoreRevealDelayTimer);
+        scoreRevealDelayTimer = null;
+      }
       if (scoreRevealRaf) {
         cancelAnimationFrame(scoreRevealRaf);
         scoreRevealRaf = 0;
@@ -136,7 +163,7 @@
       }
       scoreRevealTargetEl = null;
     }
-    function animateScoreCount(el, fromVal, toVal, durationMs = 850) {
+    function animateScoreCount(el, fromVal, toVal, durationMs = 850, delayMs = 0, onStart = null) {
       cancelScoreReveal(false);
       const target = Number(toVal) || 0;
       const startVal = Number(fromVal) || 0;
@@ -144,32 +171,44 @@
       const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (target <= startVal || reduceMotion || durationMs <= 0) {
         el.textContent = String(target);
+        if (typeof onStart === "function") onStart();
         return;
       }
       scoreRevealTargetEl = el;
       scoreRevealFinalVal = target;
-      const startedAt = performance.now();
-      let lastTickAt = 0;
-      let ticksPlayed = 0;
-      const step = (now) => {
-        const t = Math.min(1, Math.max(0, (now - startedAt) / durationMs));
-        const eased = 1 - Math.pow(1 - t, 3);
-        const cur = Math.round(startVal + (target - startVal) * eased);
-        el.textContent = String(cur);
-        if (t < 1 && ticksPlayed < 6 && (now - lastTickAt) >= 130) {
-          lastTickAt = now;
-          ticksPlayed++;
-          if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(Math.min(6, ticksPlayed));
-        }
-        if (t < 1) {
-          scoreRevealRaf = requestAnimationFrame(step);
-        } else {
-          scoreRevealRaf = 0;
-          el.textContent = String(target);
-          scoreRevealTargetEl = null;
-        }
+      const begin = () => {
+        if (typeof onStart === "function") onStart();
+        const startedAt = performance.now();
+        let lastTickAt = 0;
+        let ticksPlayed = 0;
+        const step = (now) => {
+          const t = Math.min(1, Math.max(0, (now - startedAt) / durationMs));
+          const eased = 1 - Math.pow(1 - t, 3);
+          const cur = Math.round(startVal + (target - startVal) * eased);
+          el.textContent = String(cur);
+          if (t < 1 && ticksPlayed < 6 && (now - lastTickAt) >= 130) {
+            lastTickAt = now;
+            ticksPlayed++;
+            if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(Math.min(6, ticksPlayed));
+          }
+          if (t < 1) {
+            scoreRevealRaf = requestAnimationFrame(step);
+          } else {
+            scoreRevealRaf = 0;
+            el.textContent = String(target);
+            scoreRevealTargetEl = null;
+          }
+        };
+        scoreRevealRaf = requestAnimationFrame(step);
       };
-      scoreRevealRaf = requestAnimationFrame(step);
+      if (delayMs > 0) {
+        scoreRevealDelayTimer = setTimeout(() => {
+          scoreRevealDelayTimer = null;
+          begin();
+        }, delayMs);
+      } else {
+        begin();
+      }
     }
 
     // 3-Page Swipeable Results Pager (0: Results, 1: Almost Words, 2: Missed Words)
@@ -197,7 +236,23 @@
       if (tabMis) tabMis.addEventListener("click", () => setResultsPage(2, true));
       if (els.podiumGrid) {
         els.podiumGrid.addEventListener("click", () => {
-          if (scoreRevealRaf) cancelScoreReveal(true);
+          if (liveRevealStage === "tally") {
+            if (!State.isLiveRound) {
+              cancelScoreReveal(true);
+              enterLiveRevealPodium();
+              return;
+            }
+            if (scoreRevealRaf || scoreRevealDelayTimer) {
+              cancelScoreReveal(true);
+              if (typeof LiveRoomController !== "undefined" && !LiveRoomController.isWaitingForSubmissions()) {
+                enterLiveRevealPodium();
+              }
+            } else {
+              enterLiveRevealPodium();
+            }
+            return;
+          }
+          if (scoreRevealRaf || scoreRevealDelayTimer) cancelScoreReveal(true);
         }, true);
       }
       if (!vp) return;
@@ -225,6 +280,9 @@
         stopCelebration();
         cancelSecondaryScoreboardRender();
         cancelScoreReveal(false);
+        clearLiveRevealTimers();
+        liveRevealStage = "idle";
+        liveRevealJustEnteredPodium = false;
       }
       if (name !== "game" && typeof WakeLockManager !== "undefined") WakeLockManager.release();
       if (typeof invalidateBoardGeometry === "function") invalidateBoardGeometry();
@@ -690,6 +748,9 @@
       clearTimers();
       cancelSecondaryScoreboardRender();
       cancelScoreReveal(false);
+      clearLiveRevealTimers();
+      liveRevealStage = "idle";
+      liveRevealJustEnteredPodium = false;
       if (newHighTimer) { clearTimeout(newHighTimer); newHighTimer = null; }
       if (boostTimer) { clearTimeout(boostTimer); boostTimer = null; }
       State.isPaused = false;
@@ -909,8 +970,10 @@
 
     function endRound(skipRemoteFinish = false) {
       clearTimers();
+      clearLiveRevealTimers();
       liveRoundEndedAt = Date.now();
       lastLiveRevealedTotal = 0;
+      liveRevealJustEnteredPodium = false;
       State.inCountdown = false;
       const cdOv = document.getElementById("roundCountdownOverlay");
       if (cdOv) cdOv.classList.add("hidden");
@@ -919,9 +982,34 @@
       VoiceoverEngine.triggerCue("times_up");
       HapticsEngine.trigger("roundEnd");
 
-      if (State.isLiveRound && typeof LiveRoomController !== "undefined") {
+      const isLive = !!(State.isLiveRound && State.config.mode === "party" && typeof LiveRoomController !== "undefined");
+      const isOfflinePartyBots = !isLive && State.config.mode === "party" && State.bots.length > 0;
+      if (isLive || isOfflinePartyBots) {
         const myBasePts = State.foundWords.reduce((s, item) => s + item.pts, 0);
-        LiveRoomController.onRoundFinished(State.liveRoundNum, Array.from(State.foundSet), myBasePts, skipRemoteFinish);
+        liveRevealBasePts = myBasePts;
+        liveRevealStage = "tally";
+        if (isLive) {
+          LiveRoomController.onRoundFinished(State.liveRoundNum, Array.from(State.foundSet), myBasePts, skipRemoteFinish);
+        }
+        const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        liveRevealMinTimer = setTimeout(() => {
+          liveRevealMinTimer = null;
+          liveRevealMinDone = true;
+          if (liveRevealStage === "tally" && (!State.isLiveRound || (typeof LiveRoomController !== "undefined" && !LiveRoomController.isWaitingForSubmissions()))) {
+            enterLiveRevealPodium();
+          }
+        }, reduceMotion ? 0 : LIVE_TALLY_MIN_MS);
+        if (isLive) {
+          liveRevealCapTimer = setTimeout(() => {
+            liveRevealCapTimer = null;
+            if (liveRevealStage === "tally") {
+              enterLiveRevealPodium();
+            }
+          }, LIVE_TALLY_CAP_MS);
+        }
+      } else {
+        liveRevealStage = "idle";
+        liveRevealBasePts = 0;
       }
 
       renderScoreboard();
@@ -1825,8 +1913,186 @@
     // =========================================================================
     // 11. POGGLE PARTY SCOREBOARD (2x UNIQUE WORD SCORING)
     // =========================================================================
+    function scheduleSecondaryScoreboardRender() {
+      cancelSecondaryScoreboardRender();
+      secondaryScoreboardTask = () => {
+        // Missed Words + "Almost Had It" (5+ letter extensions of words you found)
+        const foundList = Array.from(State.foundSet).filter(w => w.length >= 3).sort((a, b) => b.length - a.length);
+        const missed = [];
+        for (const [w, path] of State.solvedWords.entries()) {
+          if (!State.foundSet.has(w)) {
+            let nearMissFrom = null;
+            if (w.length >= 5 && foundList.length) {
+              for (const f of foundList) {
+                if (f.length < w.length && (w.startsWith(f) || w.endsWith(f))) {
+                  nearMissFrom = f;
+                  break;
+                }
+              }
+            }
+            missed.push({ word: w, pts: basePoints(w), path, nearMissFrom });
+          }
+        }
+        missed.sort((a, b) => b.word.length - a.word.length || a.word.localeCompare(b.word));
+        const mBadge = document.getElementById("resultsMissedCountBadge");
+        if (mBadge) mBadge.textContent = `(${missed.length})`;
+        const almostWords = missed.filter(m => m.nearMissFrom).slice(0, 60);
+        const aBadge = document.getElementById("resultsAlmostCountBadge");
+        if (aBadge) aBadge.textContent = `(${almostWords.length})`;
+        const topMissed = missed.slice(0, 120);
+
+        // Middle Page: Dedicated Almost Words (extensions of words you found)
+        if (els.almostWordsList) {
+          if (!almostWords.length) {
+            els.almostWordsList.innerHTML = `<p class="text-xs text-slate-300/85">No near-miss word extensions this round — swipe → to see all Missed Words.</p>`;
+          } else {
+            els.almostWordsList.innerHTML = almostWords.map((m, i) => `
+              <button data-almost-idx="${i}" class="almost-word-btn rounded-lg border border-amber-300/45 bg-[#2a1948] px-2.5 py-1 text-xs font-bold text-amber-100 hover:border-amber-200 hover:bg-amber-400/20 transition">
+                <span class="uppercase">${m.word}</span>
+                <span class="ml-1 text-[10px] text-amber-300/80">← ${m.nearMissFrom.toUpperCase()}</span>
+                <span class="ml-1 text-[10px] font-black text-emerald-300">+${m.pts}</span>
+              </button>
+            `).join("");
+          }
+        }
+
+        // Last Page: All Missed Words
+        if (!topMissed.length) {
+          els.missedWordsList.innerHTML = `<p class="text-xs text-emerald-300">Incredible — zero missed words!</p>`;
+        } else {
+          els.missedWordsList.innerHTML = topMissed.map((m, i) => `
+            <button data-miss-idx="${i}" class="missed-word-btn rounded-lg border ${m.nearMissFrom ? "border-amber-300/40 bg-[#261b42]" : "border-white/10 bg-[#1e2436]"} px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/15 transition">
+              ${m.nearMissFrom ? `<span class="mr-0.5 text-[10px]">🎯</span>` : ""}<span class="uppercase">${m.word}</span>
+              <span class="ml-1 text-[10px] text-amber-300">+${m.pts}</span>
+            </button>
+          `).join("");
+        }
+
+        // 10% chance silly fake ad on results screen
+        if (typeof FakeAds !== "undefined" && FakeAds.maybeRender) {
+          FakeAds.maybeRender();
+        }
+
+        // Render Mini Boards (Almost page + Missed page)
+        if (els.almostMiniBoardTitle) els.almostMiniBoardTitle.textContent = "Tap a word to trace path";
+        if (els.almostMiniBoardGrid) renderMiniBoard([], els.almostMiniBoardGrid);
+        if (els.almostWordsList) {
+          els.almostWordsList.querySelectorAll(".almost-word-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+              const item = almostWords[Number(btn.dataset.almostIdx)];
+              if (!item) return;
+              if (els.almostMiniBoardTitle) {
+                els.almostMiniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts · from ${item.nearMissFrom.toUpperCase()})`;
+              }
+              renderMiniBoard(item.path, els.almostMiniBoardGrid);
+              AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
+            });
+          });
+        }
+
+        if (els.miniBoardTitle) els.miniBoardTitle.textContent = "Tap a word to trace path";
+        renderMiniBoard([], els.miniBoardGrid);
+        els.missedWordsList.querySelectorAll(".missed-word-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const item = topMissed[Number(btn.dataset.missIdx)];
+            if (!item) return;
+            const fromNote = item.nearMissFrom ? ` · from ${item.nearMissFrom.toUpperCase()}` : "";
+            els.miniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts${fromNote})`;
+            renderMiniBoard(item.path, els.miniBoardGrid);
+            AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
+          });
+        });
+      };
+      secondaryScoreboardRaf = requestAnimationFrame(() => {
+        secondaryScoreboardRaf = 0;
+        secondaryScoreboardTimer = setTimeout(flushSecondaryScoreboardRender, 0);
+      });
+    }
+
     function renderScoreboard(isLiveRefresh = false) {
       const isLiveRound = !!(State.isLiveRound && State.config.mode === "party" && typeof LiveRoomController !== "undefined");
+      const isPartyReveal = State.config.mode === "party" && (isLiveRound || State.bots.length > 0);
+      const botDiffLabel = State.config.botSkill === "casual" ? "Easy" : State.config.botSkill === "sharp" ? "Med" : "Hard";
+      if (isPartyReveal && liveRevealStage === "tally") {
+        const waiting = isLiveRound ? LiveRoomController.isWaitingForSubmissions() : false;
+        if (!waiting && liveRevealMinDone) {
+          enterLiveRevealPodium();
+          return;
+        }
+        const statusMsg = isLiveRound
+          ? (!waiting ? "Room synced! Tap to reveal podium" : "Checking room for 2× Unique bonuses…")
+          : "Checking 2× Unique bonuses…";
+        const dotReady = isLiveRound && !waiting;
+        if (isLiveRefresh) {
+          const statusEl = els.podiumGrid ? els.podiumGrid.querySelector("[data-live-tally-status]") : null;
+          const dotEl = els.podiumGrid ? els.podiumGrid.querySelector("[data-live-tally-dot]") : null;
+          if (statusEl) statusEl.textContent = statusMsg;
+          if (dotEl) dotEl.classList.toggle("is-ready", dotReady);
+          return;
+        }
+        const hardBadgeEl = document.getElementById("hardWinBadge");
+        if (hardBadgeEl) hardBadgeEl.classList.add("hidden");
+        const achBanner = document.getElementById("newAchBanner");
+        if (achBanner) achBanner.classList.add("hidden");
+        const waitBanner = document.getElementById("liveSyncWaitBanner");
+        if (waitBanner) waitBanner.classList.add("hidden");
+        const dailyRankCard = document.getElementById("dailyRankCard");
+        if (dailyRankCard) dailyRankCard.classList.add("hidden");
+        if (els.podiumGrid) {
+          els.podiumGrid.classList.add("flex-1", "md:grid", "md:grid-cols-2");
+          els.podiumGrid.classList.remove("shrink-0", "max-h-[42%]");
+        }
+        els.winnerHeadline.textContent = "Tallying Your Score…";
+        els.winnerSubline.textContent = isLiveRound
+          ? `Room ${State.liveRoomCode} · Board #${State.liveRoundNum} · ${State.activeGridSize}×${State.activeGridSize} · ${State.config.timerSec}s · Min ${State.config.minLen} Letters`
+          : `${State.activeGridSize}×${State.activeGridSize} Grid · ${State.config.timerSec}s Party Round · Min ${State.config.minLen} Letters · ${botDiffLabel} Bots`;
+        if (typeof LiveRoomController !== "undefined") {
+          LiveRoomController.updateScoreboardButtons(isLiveRound);
+        }
+        if (isLiveRound) {
+          const playBtn = document.getElementById("btnPlayAgain");
+          const remBtn = document.getElementById("btnRematchSame");
+          if (playBtn) { playBtn.textContent = "Tallying…"; playBtn.disabled = true; }
+          if (remBtn) { remBtn.disabled = true; }
+        }
+        let myLongest = "";
+        State.foundWords.forEach(item => {
+          if (item && item.word && item.word.length > myLongest.length) myLongest = item.word;
+        });
+        els.podiumGrid.innerHTML = `
+          <div data-live-tally-card="1" class="live-tally-card podium-slot-in shrink-0 rounded-2xl p-4 flex flex-col items-center text-center gap-3">
+            <div class="flex items-center gap-2">
+              <span class="shrink-0">${AvatarStore.getInlineBadgeHtml("h-8 w-8")}</span>
+              <span class="text-base font-black text-white">${escapeHtml(AvatarStore.getNickname())}</span>
+              <span class="rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">YOU</span>
+            </div>
+            <div>
+              <div data-podium-score="you" class="font-black text-[#ffe600] tabular-nums" style="font-size:3rem;line-height:1">0</div>
+              <div class="mt-1 text-xs font-bold uppercase tracking-wider text-slate-200">Base Score</div>
+            </div>
+            <div class="flex items-center gap-3 text-xs font-bold text-purple-200">
+              <span>${State.foundSet.size} words</span>
+              <span class="opacity-50">·</span>
+              <span>Best: <b class="uppercase text-[#32f58c]">${escapeHtml(myLongest || "—")}</b></span>
+            </div>
+            <div class="live-tally-pill">
+              <span data-live-tally-dot="1" class="live-tally-dot${dotReady ? " is-ready" : ""}"></span>
+              <span data-live-tally-status="1">${statusMsg}</span>
+            </div>
+            <div class="text-[11px] font-semibold text-purple-200/80">Tap to skip</div>
+          </div>
+        `;
+        const youScoreEl = els.podiumGrid.querySelector('[data-podium-score="you"]');
+        if (youScoreEl && liveRevealBasePts > 0) {
+          animateScoreCount(youScoreEl, 0, liveRevealBasePts, 1050);
+        }
+        scheduleSecondaryScoreboardRender();
+        return;
+      }
+
+      const fromTally = isPartyReveal && liveRevealJustEnteredPodium;
+      if (fromTally) liveRevealJustEnteredPodium = false;
+
       const liveHumanPlayers = isLiveRound ? LiveRoomController.getScoreboardPlayers() : [];
       const hasLiveSelf = liveHumanPlayers.some(p => p.isYou);
       const players = isLiveRound && hasLiveSelf
@@ -1900,6 +2166,7 @@
 
       const yourPlace = players.findIndex(p => p.isYou) + 1;
       const youPlayer = players.find(p => p.isYou) || players[0];
+      const uniqueBonus = fromTally && youPlayer ? Math.max(0, (Number(youPlayer.total) || 0) - liveRevealBasePts) : 0;
 
       let dailyMeta = null;
       if (shouldRecord && State.config.mode === "daily" && youPlayer) {
@@ -1940,7 +2207,6 @@
           ? (top.isYou ? (top.name === "You" ? `🏆 You Win with ${top.total} pts!` : `🏆 ${top.name} Wins with ${top.total} pts!`) : `${youPlayer.name} Placed #${yourPlace} (${youPlayer.total} pts) · ${top.name} Wins`)
           : `🎉 Round Finished — ${top.total} pts`;
 
-      const botDiffLabel = State.config.botSkill === "casual" ? "Easy" : State.config.botSkill === "sharp" ? "Med" : "Hard";
       const survDiffLabel = getSurvivalTier().label;
       els.winnerSubline.textContent = State.config.mode === "daily"
         ? `${State.dailyDateKey} · 4×4 Daily Board · 🔥 ${dailyMeta ? dailyMeta.streak : 1}-Day Streak${dailyMeta && !dailyMeta.isFirstToday ? ` (Official 1st try: ${dailyMeta.firstScore} pts)` : ""}`
@@ -1954,6 +2220,12 @@
       if (shouldRecord && isLiveRound && typeof LiveRoomController !== "undefined") {
         LiveRoomController.recordRoundWinners(State.liveRoomCode, State.liveRoundNum, players);
       }
+
+      const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const getBottomUpDelayMs = (idx) => {
+        const reverseIdx = (players.length - 1) - idx;
+        return Math.min(reverseIdx, 6) * 130;
+      };
 
       // Podium Cards: Highlight YOU distinctly + tap any card to expand/collapse that player's words!
       els.podiumGrid.innerHTML = players.map((p, idx) => {
@@ -1969,12 +2241,19 @@
                   ? '<span class="rounded-md bg-[#ffe600]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#ffe600]">Host</span>'
                   : '<span class="rounded-md bg-cyan-400/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-200">Player</span>')
               : `<span class="rounded-md bg-white/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-200">${botDiffLabel} Bot</span>`);
+        const cardDelayMs = (fromTally || (!isLiveRefresh && isPartyReveal))
+          ? getBottomUpDelayMs(idx)
+          : Math.min(idx, 7) * 55;
+        const bonusPopHtml = (p.isYou && fromTally && uniqueBonus > 0)
+          ? `<span class="live-unique-pop" style="animation-delay:${reduceMotion ? 0 : cardDelayMs + 140}ms">+${uniqueBonus} 2× Unique!</span>`
+          : "";
         const starBadge = (isLiveRound && typeof LiveRoomController !== "undefined")
           ? LiveRoomController.renderStarBadgeHtml(LiveRoomController.getStars(p.id))
           : "";
         const pendingTag = p.isPending ? ' <span class="text-amber-300 text-[10px]">(syncing…)</span>' : "";
-        const slotCls = !isLiveRefresh ? "podium-slot-in" : "";
-        const slotStyle = !isLiveRefresh ? `style="animation-delay:${idx * 60}ms"` : "";
+        const slotCls = (fromTally || !isLiveRefresh) ? "podium-slot-in" : "";
+        const slotStyle = (fromTally || !isLiveRefresh) ? `style="animation-delay:${cardDelayMs}ms"` : "";
+        const displayScore = (p.isYou && fromTally) ? liveRevealBasePts : p.total;
         return `
         <div ${p.isYou ? 'data-podium-card-you="1" ' : ""}class="podium-card ${slotCls} shrink-0 rounded-2xl ${cardStyle} overflow-hidden" ${slotStyle}>
           <button type="button" data-podium-toggle="${idx}" aria-expanded="false" class="w-full p-2.5 sm:p-3 text-left hover:brightness-105 active:brightness-95 transition">
@@ -1985,6 +2264,7 @@
                   <div class="flex items-center gap-1.5 text-sm font-black text-white flex-wrap">
                     <span class="truncate">${escapeHtml(p.name)}</span>
                     ${badgeHtml}
+                    ${bonusPopHtml}
                     ${starBadge}
                     ${idx === 0 ? '<span title="1st Place">👑</span>' : ""}
                   </div>
@@ -1992,7 +2272,7 @@
                 </div>
               </div>
               <div class="text-right shrink-0">
-                <div data-podium-score="${p.isYou ? "you" : idx}" class="text-2xl font-black leading-none tabular-nums ${p.isYou ? "text-[#ffe600]" : (idx === 0 ? "text-amber-200" : "text-white")}">${p.total}</div>
+                <div data-podium-score="${p.isYou ? "you" : idx}" class="text-2xl font-black leading-none tabular-nums ${p.isYou ? "text-[#ffe600]" : (idx === 0 ? "text-amber-200" : "text-white")}">${displayScore}</div>
                 <div class="text-[10px] uppercase tracking-wider text-slate-300">pts</div>
               </div>
             </div>
@@ -2018,7 +2298,33 @@
 
       const youScoreEl = els.podiumGrid.querySelector('[data-podium-score="you"]');
       const youCardEl = els.podiumGrid.querySelector('[data-podium-card-you="1"]');
-      if (!isLiveRefresh && youPlayer) {
+      if (fromTally && youPlayer) {
+        const nextTotal = Number(youPlayer.total) || 0;
+        const yourIdx = players.findIndex(p => p.isYou);
+        const yourDelayMs = reduceMotion ? 0 : getBottomUpDelayMs(yourIdx >= 0 ? yourIdx : 0);
+        const playRevealCue = () => {
+          if (!beatHardBots) {
+            AudioEngine.wordValid(4);
+            HapticsEngine.trigger("valid");
+          }
+        };
+        if (youScoreEl && nextTotal > liveRevealBasePts) {
+          animateScoreCount(youScoreEl, liveRevealBasePts, nextTotal, 600, yourDelayMs + 120, playRevealCue);
+        } else {
+          if (youScoreEl) youScoreEl.textContent = String(nextTotal);
+          if (!beatHardBots) {
+            if (yourDelayMs > 0) {
+              scoreRevealDelayTimer = setTimeout(() => {
+                scoreRevealDelayTimer = null;
+                playRevealCue();
+              }, yourDelayMs + 120);
+            } else {
+              playRevealCue();
+            }
+          }
+        }
+        lastLiveRevealedTotal = nextTotal;
+      } else if (!isLiveRefresh && youPlayer) {
         lastLiveRevealedTotal = Number(youPlayer.total) || 0;
         if (youScoreEl && lastLiveRevealedTotal > 0) {
           youScoreEl.textContent = "0";
@@ -2187,101 +2493,9 @@
         DailyLeaderboardUI.syncAndLoadForScoreboard(State.dailyDateKey);
       }
 
-      if (isLiveRefresh) return;
+      if (isLiveRefresh || fromTally) return;
 
-      cancelSecondaryScoreboardRender();
-      secondaryScoreboardTask = () => {
-        // Missed Words + "Almost Had It" (5+ letter extensions of words you found)
-        const foundList = Array.from(State.foundSet).filter(w => w.length >= 3).sort((a, b) => b.length - a.length);
-        const missed = [];
-        for (const [w, path] of State.solvedWords.entries()) {
-          if (!State.foundSet.has(w)) {
-            let nearMissFrom = null;
-            if (w.length >= 5 && foundList.length) {
-              for (const f of foundList) {
-                if (f.length < w.length && (w.startsWith(f) || w.endsWith(f))) {
-                  nearMissFrom = f;
-                  break;
-                }
-              }
-            }
-            missed.push({ word: w, pts: basePoints(w), path, nearMissFrom });
-          }
-        }
-        missed.sort((a, b) => b.word.length - a.word.length || a.word.localeCompare(b.word));
-        const mBadge = document.getElementById("resultsMissedCountBadge");
-        if (mBadge) mBadge.textContent = `(${missed.length})`;
-        const almostWords = missed.filter(m => m.nearMissFrom).slice(0, 60);
-        const aBadge = document.getElementById("resultsAlmostCountBadge");
-        if (aBadge) aBadge.textContent = `(${almostWords.length})`;
-        const topMissed = missed.slice(0, 120);
-
-        // Middle Page: Dedicated Almost Words (extensions of words you found)
-        if (els.almostWordsList) {
-          if (!almostWords.length) {
-            els.almostWordsList.innerHTML = `<p class="text-xs text-slate-300/85">No near-miss word extensions this round — swipe → to see all Missed Words.</p>`;
-          } else {
-            els.almostWordsList.innerHTML = almostWords.map((m, i) => `
-              <button data-almost-idx="${i}" class="almost-word-btn rounded-lg border border-amber-300/45 bg-[#2a1948] px-2.5 py-1 text-xs font-bold text-amber-100 hover:border-amber-200 hover:bg-amber-400/20 transition">
-                <span class="uppercase">${m.word}</span>
-                <span class="ml-1 text-[10px] text-amber-300/80">← ${m.nearMissFrom.toUpperCase()}</span>
-                <span class="ml-1 text-[10px] font-black text-emerald-300">+${m.pts}</span>
-              </button>
-            `).join("");
-          }
-        }
-
-        // Last Page: All Missed Words
-        if (!topMissed.length) {
-          els.missedWordsList.innerHTML = `<p class="text-xs text-emerald-300">Incredible — zero missed words!</p>`;
-        } else {
-          els.missedWordsList.innerHTML = topMissed.map((m, i) => `
-            <button data-miss-idx="${i}" class="missed-word-btn rounded-lg border ${m.nearMissFrom ? "border-amber-300/40 bg-[#261b42]" : "border-white/10 bg-[#1e2436]"} px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/15 transition">
-              ${m.nearMissFrom ? `<span class="mr-0.5 text-[10px]">🎯</span>` : ""}<span class="uppercase">${m.word}</span>
-              <span class="ml-1 text-[10px] text-amber-300">+${m.pts}</span>
-            </button>
-          `).join("");
-        }
-
-        // 10% chance silly fake ad on results screen
-        if (typeof FakeAds !== "undefined" && FakeAds.maybeRender) {
-          FakeAds.maybeRender();
-        }
-
-        // Render Mini Boards (Almost page + Missed page)
-        if (els.almostMiniBoardTitle) els.almostMiniBoardTitle.textContent = "Tap a word to trace path";
-        if (els.almostMiniBoardGrid) renderMiniBoard([], els.almostMiniBoardGrid);
-        if (els.almostWordsList) {
-          els.almostWordsList.querySelectorAll(".almost-word-btn").forEach(btn => {
-            btn.addEventListener("click", () => {
-              const item = almostWords[Number(btn.dataset.almostIdx)];
-              if (!item) return;
-              if (els.almostMiniBoardTitle) {
-                els.almostMiniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts · from ${item.nearMissFrom.toUpperCase()})`;
-              }
-              renderMiniBoard(item.path, els.almostMiniBoardGrid);
-              AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
-            });
-          });
-        }
-
-        if (els.miniBoardTitle) els.miniBoardTitle.textContent = "Tap a word to trace path";
-        renderMiniBoard([], els.miniBoardGrid);
-        els.missedWordsList.querySelectorAll(".missed-word-btn").forEach(btn => {
-          btn.addEventListener("click", () => {
-            const item = topMissed[Number(btn.dataset.missIdx)];
-            if (!item) return;
-            const fromNote = item.nearMissFrom ? ` · from ${item.nearMissFrom.toUpperCase()}` : "";
-            els.miniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts${fromNote})`;
-            renderMiniBoard(item.path, els.miniBoardGrid);
-            AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
-          });
-        });
-      };
-      secondaryScoreboardRaf = requestAnimationFrame(() => {
-        secondaryScoreboardRaf = 0;
-        secondaryScoreboardTimer = setTimeout(flushSecondaryScoreboardRender, 0);
-      });
+      scheduleSecondaryScoreboardRender();
     }
 
     function renderMiniBoard(highlightPath, targetGrid = els.miniBoardGrid) {
@@ -2932,10 +3146,19 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v77";
+    const APP_VERSION = "v78";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v78",
+        date: "Dec 23, 2026",
+        title: "2-Stage Post-Round Score Reveal",
+        items: [
+          "Added Stage 1 base-score tally (with tap-to-skip) while checking Party Mode & Live Play for 2× Unique bonuses",
+          "Added Stage 2 bottom-up staggered podium reveal with a synced +2× Unique bonus pop as your card lands"
+        ]
+      },
       {
         version: "v77",
         date: "Dec 23, 2026",

@@ -454,10 +454,18 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#screenScoreboard")
             print(f"PASS [5/11]: Party Mode Full Gameplay Loop (swipe='{word1}', dup, kbd='{word2}', Esc, rotate, hint, pause, menu)")
 
-            # 6. Scoreboard 3-Page Results, Path Tracing, Rematch & New Board
+            # 6. Scoreboard 2-Stage Bottom-Up Stagger, 3-Page Results, Path Tracing, Rematch & New Board
             assert "active" in (page.locator("#resultsTabSummary").get_attribute("class") or ""), "Expected #resultsTabSummary active"
-            assert (page.locator("#winnerHeadline").text_content() or "").strip() != "", "Expected non-empty #winnerHeadline"
-            assert page.locator("#podiumGrid > *").count() == 3, "Expected 3 podium cards"
+            assert_visible(page, '[data-live-tally-card="1"]')
+            assert "Tallying Your Score" in (page.locator("#winnerHeadline").text_content() or ""), "Expected Stage 1 tally headline"
+            page.click('[data-live-tally-card="1"]')
+            assert (page.locator("#winnerHeadline").text_content() or "").strip() != "Tallying Your Score…", "Expected 1-tap skip to advance to Stage 2"
+            assert page.locator("#podiumGrid .podium-card.podium-slot-in").count() == 3, "Expected 3 staggered podium cards"
+            card0_style = page.locator("#podiumGrid .podium-card").nth(0).get_attribute("style") or ""
+            card2_style = page.locator("#podiumGrid .podium-card").nth(2).get_attribute("style") or ""
+            assert "animation-delay:260ms" in card0_style and "animation-delay:0ms" in card2_style, (
+                f"Expected bottom-up stagger delays (260ms -> 0ms), got card0='{card0_style}', card2='{card2_style}'"
+            )
             assert "SmokeTest" in (page.locator("#podiumGrid").text_content() or ""), "Expected 'SmokeTest' in podium"
 
             page.click("#resultsTabAlmost")
