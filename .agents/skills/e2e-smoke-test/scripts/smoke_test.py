@@ -718,6 +718,38 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#screenStats")
             assert page.locator("#btnExportBackup").count() == 0, "Expected #btnExportBackup removed"
             assert page.locator("#inputImportBackup").count() == 0, "Expected #inputImportBackup removed"
+            assert page.locator("#storageHealthBar").count() == 0, "Expected #storageHealthBar removed"
+            assert page.locator("#btnClearHistory").count() == 0, "Expected #btnClearHistory removed"
+            cap_res = page.evaluate(
+                """() => {
+                  const sample = [];
+                  for (const mode of ["party", "survival", "daily"]) {
+                    for (let i = 0; i < 25; i++) {
+                      sample.push({ mode, ts: 1000 - i, score: i + 1 });
+                    }
+                  }
+                  const capped = HistoryStore.capEntriesPerMode(sample);
+                  const count = (m) => capped.filter(x => x.mode === m).length;
+                  const newestParty = capped.find(x => x.mode === "party");
+                  const newestDaily = capped.find(x => x.mode === "daily");
+                  return {
+                    total: capped.length,
+                    party: count("party"),
+                    survival: count("survival"),
+                    daily: count("daily"),
+                    newestPartyTs: newestParty ? newestParty.ts : -1,
+                    newestDailyTs: newestDaily ? newestDaily.ts : -1
+                  };
+                }"""
+            )
+            assert cap_res == {
+                "total": 60,
+                "party": 20,
+                "survival": 20,
+                "daily": 20,
+                "newestPartyTs": 1000,
+                "newestDailyTs": 1000,
+            }, f"Unexpected HistoryStore.capEntriesPerMode result: {cap_res}"
             assert page.locator("#statHighScore").inner_text().strip() != "—", "Expected non-empty high score KPI"
             assert page.locator("#historyListContainer > *").count() > 0, "Expected recorded history items"
             for mode in ("party", "survival", "daily", "all"):
@@ -767,18 +799,56 @@ def run_e2e_checks(base_url: str) -> None:
             )
             assert parse_ok, "window.LiveParty.parseRoomInput failed validation"
 
-            for removed_sel in ("#btnGoogleSignIn", "#partyAuthPanel", "#btnPartySignOut"):
-                assert page.locator(removed_sel).count() == 0, f"Expected removed sign-in element '{removed_sel}' to be absent"
+            for removed_sel in ("#btnGoogleSignIn", "#partyAuthPanel", "#btnPartySignOut", "#inputQrImage"):
+                assert page.locator(removed_sel).count() == 0, f"Expected removed element '{removed_sel}' to be absent"
 
             page.click("#btnOpenPartyRoom")
             assert_visible(page, "#partyRoomModal")
             assert_visible(page, "#partySignedInPanel")
-            assert_visible(page, "#partyTabHost")
             assert_visible(page, "#partyTabJoin")
+            assert_visible(page, "#partyTabHost")
+            assert_visible(page, "#partyPanelJoin")
+            assert_visible(page, "#roomJoinInput")
+            assert_visible(page, "#btnStartQrScan")
+            assert_visible(page, "#openRoomsList")
+            assert page.locator("#btnClosePartyRoom").inner_text().strip() == "✕", "Expected '✕' close button while not in a room"
+            assert_no_overflow(page, "party room join tab mobile")
+
+            page.click("#partyTabHost")
+            assert_visible(page, "#partyPanelHost")
+            assert_visible(page, "#roomVisibilityGroup")
             assert_visible(page, "#btnCreateLiveRoom")
-            assert_no_overflow(page, "party room modal mobile")
+            assert page.locator('#roomVisibilityGroup [data-room-vis="public"].active').count() == 1, "Expected Public visibility active by default"
+            page.click('#roomVisibilityGroup [data-room-vis="private"]')
+            assert page.locator('#roomVisibilityGroup [data-room-vis="private"].active').count() == 1, "Expected Private visibility active after click"
+            assert "Hidden" in (page.locator("#roomVisibilityHint").text_content() or ""), "Expected Private hint text"
+            page.click('#roomVisibilityGroup [data-room-vis="public"]')
+            assert_no_overflow(page, "party room host tab mobile")
             page.click("#btnClosePartyRoom")
             assert_hidden(page, "#partyRoomModal")
+
+            open_rooms_ok = page.evaluate(
+                """() => {
+                  const now = 10000000;
+                  const sample = [
+                    { roomCode: "PRIV01", status: "lobby", isPublic: false, memberIds: ["h1"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - 1000 },
+                    { roomCode: "FULL01", status: "lobby", isPublic: true, memberIds: ["h1","h2","h3","h4","h5","h6"], botCount: 2, tzOffsetMin: 480, updatedAtMs: now - 1000 },
+                    { roomCode: "OLD001", status: "lobby", isPublic: true, memberIds: ["h1"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - (21 * 60 * 1000) },
+                    { roomCode: "PLAY01", status: "playing", isPublic: true, memberIds: ["h1"], botCount: 1, tzOffsetMin: 480, updatedAtMs: now - 1000 },
+                    { roomCode: "MINE01", status: "lobby", isPublic: true, memberIds: ["me"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - 1000 },
+                    { roomCode: "FAR001", status: "lobby", isPublic: true, memberIds: ["h2"], botCount: 0, tzOffsetMin: 0, updatedAtMs: now - 500 },
+                    { roomCode: "SAME_O", status: "lobby", isPublic: true, memberIds: ["h3"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - 60000 },
+                    { roomCode: "SAME_N", status: "lobby", isPublic: true, memberIds: ["h4"], botCount: 1, tzOffsetMin: 480, updatedAtMs: now - 5000 }
+                  ];
+                  const res = window.LiveParty.sortAndFilterOpenRooms(sample, {
+                    nowMs: now,
+                    myTzOffsetMin: 480,
+                    myUid: "me"
+                  });
+                  return res.map(r => r.roomCode).join(",") === "SAME_N,SAME_O,FAR001";
+                }"""
+            )
+            assert open_rooms_ok, "sortAndFilterOpenRooms filtering or ordering check failed"
 
             # QR encode + decode round-trip (0 deg AND rotated 90 deg) for room invite link
             invite_url = f"{base_url}/index.html?room=K7M4XP"

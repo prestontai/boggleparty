@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="./tailwind.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800;900&family=Inter:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -35,7 +35,7 @@
   <div id="seasonalGarland" class="pointer-events-none fixed top-0 left-0 right-0 z-40 overflow-hidden" aria-hidden="true"></div>
   <canvas id="celebrationCanvas" class="pointer-events-none fixed inset-0 z-50 hidden"></canvas>
   <!-- Top Header -->
-  <header id="appHeader" class="sticky top-0 z-30 border-b-[3px] border-[#1e0338] bg-[#2d0854]/95 backdrop-blur-md shadow-lg">
+  <header id="appHeader" class="sticky top-0 z-30 border-b-[3px] border-[#1e0338] bg-[#2d0854]/95 shadow-lg">
     <div class="mx-auto flex max-w-5xl items-center justify-between px-3 py-2.5 sm:px-5">
       <button id="btnLogoHome" class="flex items-center gap-2 text-left focus:outline-none group">
         <span class="font-display flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-[2.5px] border-[#1e0338] bg-[#32f58c] text-base font-black text-[#1e0338] shadow-[0_3px_0_#1e0338] group-hover:scale-105 transition-transform">P</span>
@@ -303,22 +303,22 @@
                 <path d="M11 7c0 6 7 8 7 11s-7 5-7 11h14c0-6-7-8-7-11s7-5 7-11H11z" fill="#ffffff" stroke="#260347" stroke-width="2.6" stroke-linejoin="round"/>
                 <path d="M9 5h18M9 31h18" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
               </svg>
-              <span id="hudTimer" class="font-display text-xl font-bold tracking-wider text-white tabular-nums leading-none">01:30</span>
+              <span id="hudTimer" class="font-display hud-timer-normal text-xl font-bold tracking-wider tabular-nums leading-none">01:30</span>
               <span id="hudTimeBoost" class="hidden rounded-full bg-[#32f58c] px-1.5 py-0.5 text-[10px] font-black text-[#1e0338]">+3s</span>
             </div>
           </div>
 
           <!-- Slim Timer Progress Bar hugging the focal zone -->
           <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#2d0854]/30">
-            <div id="timerBar" class="h-full w-full rounded-full bg-gradient-to-r from-[#32f58c] via-[#ffe600] to-[#ff2e93] transition-all duration-300"></div>
+            <div id="timerBar" class="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#32f58c] via-[#ffe600] to-[#ff2e93] transition-transform duration-300 will-change-transform"></div>
           </div>
 
           <!-- Live Word Preview / Feedback Pill directly above board (fixed height prevents board shift) -->
-          <div class="flex h-[34px] shrink-0 overflow-hidden w-full items-center justify-between gap-2 rounded-full bg-[#2d0854]/55 px-3.5 backdrop-blur-sm">
+          <div class="flex h-[34px] shrink-0 overflow-hidden w-full items-center justify-between gap-2 rounded-full bg-[#2d0854]/80 px-3.5">
             <div class="flex items-center gap-2 min-w-0 h-full">
               <span id="liveWordText" class="truncate font-display text-base leading-none font-bold tracking-widest text-white uppercase"></span>
               <span id="liveWordPts" class="hidden rounded-full bg-[#32f58c] px-2 py-0.5 text-[11px] font-black text-[#1e0338]"></span>
-              <span id="feedbackToast" class="truncate text-xs font-bold text-white/90">Swipe letters to make a word…</span>
+              <span id="feedbackToast" class="feedback-neutral truncate text-xs font-bold">Swipe letters to make a word…</span>
             </div>
             <div id="tapActions" class="hidden flex shrink-0 items-center gap-1">
               <button id="btnClearSel" class="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-extrabold text-white hover:bg-white/25">Clear</button>
@@ -333,13 +333,13 @@
             <svg id="chainSvg" class="pointer-events-none absolute inset-0 z-10 h-full w-full"></svg>
             <div id="boardGrid" class="relative grid gap-1 sm:gap-1.5 transition-all duration-150"></div>
             <!-- Anti-Cheat Pause Overlay -->
-            <div id="pauseOverlay" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 rounded-2xl bg-[#260347]/92 backdrop-blur-md p-6 text-center">
+            <div id="pauseOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 rounded-2xl bg-[#260347] p-6 text-center">
               <div class="font-display text-3xl font-black text-[#ffe600]">PAUSED</div>
               <p class="text-xs text-purple-200">Board hidden while clock is paused.</p>
               <button id="btnResumeOverlay" class="bp-cta font-display rounded-2xl px-7 py-3 text-base font-bold">▶ RESUME</button>
             </div>
             <!-- Synchronized Live Round Countdown Overlay -->
-            <div id="roundCountdownOverlay" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-2xl bg-[#260347]/95 backdrop-blur-md p-6 text-center">
+            <div id="roundCountdownOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl bg-[#260347] p-6 text-center">
               <div id="countdownRoomLabel" class="text-xs font-extrabold uppercase tracking-widest text-[#32f58c]">Room ------ · Board #1</div>
               <div id="countdownNumber" class="font-display text-7xl font-black text-[#ffe600] drop-shadow-lg tabular-nums">3</div>
               <p class="text-xs font-bold text-purple-200">Get ready — everyone starts together!</p>
@@ -485,13 +485,7 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button id="btnStatsBack" class="bp-cta font-display rounded-xl px-4 py-2 text-xs font-bold">Back to Lobby</button>
-            <button id="btnClearHistory" class="rounded-xl border-2 border-[#170838] bg-rose-600/80 px-3 py-2 text-xs font-extrabold text-white hover:bg-rose-500 transition">Clear</button>
           </div>
-        </div>
-
-        <!-- Offline Storage Status Pill -->
-        <div id="storageHealthBar" class="mt-3 rounded-xl border border-white/10 bg-[#170b42]/80 px-3 py-2 text-[11px] font-semibold text-slate-300">
-          Checking offline storage…
         </div>
 
         <!-- 4 Lifetime KPI Cards -->
@@ -567,7 +561,7 @@
     </section>
 
     <!-- ================= MODAL: HELP & SCORING ================= -->
-    <div id="helpModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3">
+    <div id="helpModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-4 sm:p-5 space-y-3.5">
         <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
           <h2 class="font-display text-lg font-black text-[#ffe600]">❓ Rules, Scoring &amp; Controls</h2>
@@ -604,7 +598,7 @@
     </div>
 
     <!-- ================= MODAL: BRITISH VOICE STUDIO ================= -->
-    <div id="voiceStudioDrawer" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3">
+    <div id="voiceStudioDrawer" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-4 sm:p-5 space-y-3">
         <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
           <div>
@@ -653,7 +647,7 @@
     </div>
 
     <!-- ================= MODAL: IN-GAME QUICK MENU ================= -->
-    <div id="gameMenuModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-3">
+    <div id="gameMenuModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-xs max-h-[90vh] overflow-y-auto rounded-3xl p-4 space-y-2.5">
         <div class="flex items-center justify-between border-b border-white/10 pb-2">
           <h2 class="font-display text-lg font-black text-[#ffe600]">Poggle Menu</h2>
@@ -690,7 +684,7 @@
     </div>
 
     <!-- ================= MODAL: CUTE CARTOON AVATAR PICKER ================= -->
-    <div id="avatarPickerModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-sm p-3">
+    <div id="avatarPickerModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-4 space-y-3">
         <div class="flex items-center justify-between border-b border-white/10 pb-2">
           <div>
@@ -716,7 +710,7 @@
     </div>
 
     <!-- ================= MODAL: SETTINGS ================= -->
-    <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3">
+    <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-4 space-y-4">
         <div class="flex items-center justify-between border-b border-white/10 pb-2">
           <h2 class="font-display text-lg font-black text-[#ffe600]">⚙️ Settings</h2>
@@ -767,7 +761,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v69</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v75</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>
@@ -785,7 +779,7 @@
     </div>
 
     <!-- ================= MODAL: LIVE PARTY ROOMS (ONLINE QR & LINK) ================= -->
-    <div id="partyRoomModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3">
+    <div id="partyRoomModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl p-4 space-y-3">
         <div class="flex items-center justify-between border-b border-white/10 pb-2">
           <div>
@@ -799,17 +793,59 @@
         <div id="partySignedInPanel" class="space-y-3">
           <div id="partyAuthStatus" class="hidden rounded-xl border border-rose-400/35 bg-rose-950/50 px-3 py-2 text-center text-[11px] font-bold text-rose-200"></div>
 
-          <div class="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-[#170838] bg-[#240544]/90 p-1">
-            <button id="partyTabHost" type="button" class="seg-btn active rounded-xl py-1.5 text-xs font-extrabold">Host / Room</button>
-            <button id="partyTabJoin" type="button" class="seg-btn rounded-xl py-1.5 text-xs font-extrabold">Scan / Join</button>
+          <div id="partyTabBar" class="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-[#170838] bg-[#240544]/90 p-1">
+            <button id="partyTabJoin" type="button" class="seg-btn active rounded-xl py-1.5 text-xs font-extrabold">Join</button>
+            <button id="partyTabHost" type="button" class="seg-btn rounded-xl py-1.5 text-xs font-extrabold">Host</button>
           </div>
 
-          <!-- TAB 1: HOST / ACTIVE ROOM -->
-          <div id="partyPanelHost" class="space-y-3">
+          <!-- TAB 1: JOIN (DEFAULT) -->
+          <div id="partyPanelJoin" class="space-y-3">
+            <div class="space-y-2 rounded-2xl border border-white/15 bg-black/25 p-2.5">
+              <div class="flex items-center gap-1.5">
+                <input id="roomJoinInput" type="text" autocomplete="off" spellcheck="false" placeholder="Room code or link" class="min-w-0 flex-1 rounded-xl border-2 border-white/20 bg-[#1c0638] px-3 py-2 text-xs font-bold text-white placeholder-white/40 focus:border-[#32f58c] focus:outline-none" />
+                <button id="btnJoinLiveRoom" type="button" class="bp-cta font-display shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold">Join</button>
+                <button id="btnStartQrScan" type="button" title="Scan QR Code" aria-label="Scan QR Code" class="seg-btn shrink-0 rounded-xl px-2.5 py-2 text-sm font-extrabold leading-none">📷</button>
+              </div>
+
+              <div id="qrScannerBox" class="hidden space-y-2 pt-1">
+                <div class="qr-viewfinder">
+                  <video id="qrVideo" playsinline muted autoplay class="h-full w-full object-cover"></video>
+                  <div class="qr-corner tl"></div>
+                  <div class="qr-corner tr"></div>
+                  <div class="qr-corner bl"></div>
+                  <div class="qr-corner br"></div>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span id="qrScanStatus" class="text-[11px] font-bold text-slate-200 truncate">Point camera at a Room QR…</span>
+                  <button id="btnStopQrScan" type="button" class="shrink-0 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-white/20">Stop</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="roomJoinStatus" class="hidden text-center text-[11px] font-bold text-amber-300"></div>
+
+            <div class="space-y-2 rounded-2xl border border-white/15 bg-black/25 p-2.5">
+              <div class="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="text-xs font-extrabold text-[#ffe600]">Open Rooms</span>
+                  <span id="openRoomsCount" class="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 tabular-nums"></span>
+                </div>
+                <button id="btnRefreshOpenRooms" type="button" title="Refresh open rooms" aria-label="Refresh open rooms" class="shrink-0 rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-xs font-extrabold text-white hover:bg-white/20">↻</button>
+              </div>
+              <div id="openRoomsList" class="max-h-[34vh] space-y-1.5 overflow-y-auto pr-0.5"></div>
+            </div>
+          </div>
+
+          <!-- TAB 2: HOST / ACTIVE ROOM -->
+          <div id="partyPanelHost" class="hidden space-y-3">
             <div id="partyHostIntro" class="rounded-2xl border border-white/15 bg-black/25 p-3.5 text-center space-y-2.5">
               <div class="text-2xl leading-none">🎉</div>
-              <p class="text-xs font-bold text-white leading-relaxed">
-                Create a live Party Room and show the QR code so friends on Wi-Fi or cellular can scan right into your Lobby.
+              <div id="roomVisibilityGroup" class="grid grid-cols-2 gap-1.5">
+                <button type="button" data-room-vis="public" class="seg-btn active rounded-xl py-2 text-xs font-extrabold">🌐 Public</button>
+                <button type="button" data-room-vis="private" class="seg-btn rounded-xl py-2 text-xs font-extrabold">🔒 Private</button>
+              </div>
+              <p id="roomVisibilityHint" class="text-[11px] font-bold text-purple-200/90 leading-snug">
+                Shows in Open Rooms · also joinable by QR, link, or code
               </p>
               <button id="btnCreateLiveRoom" type="button" class="bp-cta font-display w-full rounded-2xl px-4 py-3 text-sm font-bold">
                 🎉 Create Live Play Room
@@ -835,47 +871,12 @@
               <div id="partyShareFeedback" class="hidden text-center text-[11px] font-bold text-[#32f58c]"></div>
             </div>
           </div>
-
-          <!-- TAB 2: SCAN / JOIN -->
-          <div id="partyPanelJoin" class="hidden space-y-3">
-            <div class="space-y-2 rounded-2xl border border-white/15 bg-black/25 p-3">
-              <div class="grid grid-cols-2 gap-2">
-                <button id="btnStartQrScan" type="button" class="bp-cta font-display rounded-xl py-2.5 px-2 text-xs font-bold">📷 Scan Camera</button>
-                <label for="inputQrImage" class="seg-btn flex cursor-pointer items-center justify-center rounded-xl py-2.5 px-2 text-xs font-extrabold text-cyan-200">🖼️ QR Image</label>
-                <input id="inputQrImage" type="file" accept="image/*" class="hidden" />
-              </div>
-
-              <div id="qrScannerBox" class="hidden space-y-2 pt-1">
-                <div class="qr-viewfinder">
-                  <video id="qrVideo" playsinline muted autoplay class="h-full w-full object-cover"></video>
-                  <div class="qr-corner tl"></div>
-                  <div class="qr-corner tr"></div>
-                  <div class="qr-corner bl"></div>
-                  <div class="qr-corner br"></div>
-                </div>
-                <div class="flex items-center justify-between gap-2">
-                  <span id="qrScanStatus" class="text-[11px] font-bold text-slate-200 truncate">Point camera at a Room QR…</span>
-                  <button id="btnStopQrScan" type="button" class="shrink-0 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-white/20">Stop</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="space-y-2 rounded-2xl border border-white/15 bg-black/25 p-3">
-              <label for="roomJoinInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-purple-200">Or Enter Room Code / Paste Link</label>
-              <div class="flex items-center gap-2">
-                <input id="roomJoinInput" type="text" autocomplete="off" spellcheck="false" placeholder="Room code (e.g. K7M4XP) or link" class="min-w-0 flex-1 rounded-xl border-2 border-white/20 bg-[#1c0638] px-3 py-2 text-xs font-bold text-white placeholder-white/40 focus:border-[#32f58c] focus:outline-none" />
-                <button id="btnJoinLiveRoom" type="button" class="bp-cta font-display shrink-0 rounded-xl px-4 py-2 text-xs font-bold">Join</button>
-              </div>
-            </div>
-
-            <div id="roomJoinStatus" class="hidden text-center text-[11px] font-bold text-amber-300"></div>
-          </div>
         </div>
       </div>
     </div>
 
     <!-- ================= MODAL: DAILY TOP 100 LEADERBOARD ================= -->
-    <div id="dailyLeaderboardModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3">
+    <div id="dailyLeaderboardModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
       <div class="bp-card flex w-full max-w-lg max-h-[88vh] flex-col rounded-3xl p-4 sm:p-5 gap-3 overflow-hidden">
         <div class="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 pb-2.5">
           <div>

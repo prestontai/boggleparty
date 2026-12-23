@@ -248,12 +248,27 @@ const HistoryStore = (() => {
   const LEGACY_STORAGE_KEY = "boggle_party_history_v1";
   const IDB_NAME = "poggle_party_offline_stats_db";
   const IDB_STORE = "kv";
+  const MAX_PER_MODE = 20;
   let cache = [];
   let filterMode = "all";
-  let clearArmed = false;
-  let clearArmTimer = null;
-  let storageModeLabel = "Checking offline storage…";
   let dbPromise = null;
+
+  function capEntriesPerMode(entries) {
+    if (!Array.isArray(entries)) return [];
+    const counts = Object.create(null);
+    const out = [];
+    for (let i = 0; i < entries.length; i++) {
+      const item = entries[i];
+      if (!item || typeof item !== "object") continue;
+      const mode = item.mode === "survival" || item.mode === "daily" ? item.mode : "party";
+      const seen = counts[mode] || 0;
+      if (seen < MAX_PER_MODE) {
+        counts[mode] = seen + 1;
+        out.push(item);
+      }
+    }
+    return out;
+  }
 
   function openStatsDb() {
     if (dbPromise) return dbPromise;
@@ -327,7 +342,7 @@ const HistoryStore = (() => {
 
   function writeLocal(entries) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries.slice(0, 50)));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(capEntriesPerMode(entries)));
       return true;
     } catch (_) {
       return false;
@@ -335,49 +350,33 @@ const HistoryStore = (() => {
   }
 
   async function init() {
-    let persisted = false;
     try {
       if (navigator.storage && navigator.storage.persist) {
-        persisted = await navigator.storage.persist();
+        await navigator.storage.persist();
       }
     } catch (_) {}
 
     const localArr = readLocal();
     const idbArr = await idbGet(STORAGE_KEY);
     const merged = Array.isArray(idbArr) && idbArr.length >= localArr.length ? idbArr : localArr;
-    cache = merged.slice(0, 50);
+    cache = capEntriesPerMode(merged);
 
-    const localOk = writeLocal(cache);
-    const idbOk = await idbSet(STORAGE_KEY, cache);
-
-    const proto = (window.location && window.location.protocol) || "";
-    if (proto === "content:" || (!localOk && !idbOk)) {
-      storageModeLabel = "⚠️ Opened from a temporary file URI — browser storage may reset. Open from an https:// host and Add to Home Screen for persistent history.";
-    } else if (proto === "file:") {
-      storageModeLabel = `✅ Local file storage active (${idbOk ? "IndexedDB" : "localStorage"}) — keep the file in the same folder on your device.`;
-    } else {
-      storageModeLabel = `✅ Offline storage active (${localOk && idbOk ? "IndexedDB + localStorage" : idbOk ? "IndexedDB" : "localStorage"}${persisted ? " · persistent lock granted" : ""}).`;
-    }
+    writeLocal(cache);
+    await idbSet(STORAGE_KEY, cache);
 
     renderLobbyStrip();
-    updateHealthBanner();
-  }
-
-  function updateHealthBanner() {
-    const el = document.getElementById("storageHealthBar");
-    if (el) el.textContent = storageModeLabel;
   }
 
   function load() {
     if (!cache.length) {
       const localArr = readLocal();
-      if (localArr.length) cache = localArr;
+      if (localArr.length) cache = capEntriesPerMode(localArr);
     }
     return cache;
   }
 
   function save(entries) {
-    cache = entries.slice(0, 50);
+    cache = capEntriesPerMode(entries);
     writeLocal(cache);
     idbSet(STORAGE_KEY, cache);
   }
@@ -442,7 +441,6 @@ const HistoryStore = (() => {
   }
 
   function renderStatsScreen() {
-    updateHealthBanner();
     const list = load();
     const s = computeSummary(list);
 
@@ -520,30 +518,7 @@ const HistoryStore = (() => {
     renderStatsScreen();
   }
 
-  function handleClearClick(btn) {
-    if (!clearArmed) {
-      clearArmed = true;
-      btn.textContent = "Confirm Clear?";
-      clearArmTimer = setTimeout(() => {
-        clearArmed = false;
-        btn.textContent = "Clear";
-      }, 3500);
-      return;
-    }
-    clearArmed = false;
-    if (clearArmTimer) clearTimeout(clearArmTimer);
-    btn.textContent = "Clear";
-    cache = [];
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem(LEGACY_STORAGE_KEY);
-    } catch (_) {}
-    idbSet(STORAGE_KEY, []);
-    renderLobbyStrip();
-    renderStatsScreen();
-  }
-
-  return { init, record, renderLobbyStrip, renderStatsScreen, setFilter, handleClearClick };
+  return { init, record, capEntriesPerMode, renderLobbyStrip, renderStatsScreen, setFilter };
 })();
 
 // =========================================================================
@@ -635,7 +610,7 @@ const AchievementsStore = (() => {
     { id: "butterfingers",  cat: "silly", icon: "🙈", title: "Butterfingers",        desc: "Submit 8+ invalid words in a single round",         target: 8,  metric: p => p.maxInvalidsInRound },
     { id: "broken_record",  cat: "silly", icon: "🦜", title: "Broken Record",        desc: "Try submitting an already-found word 3+ times",     target: 3,  metric: p => p.maxDupesInRound },
     { id: "qu_word",        cat: "silly", icon: "🧀", title: "Qu-te Little Word",    desc: "Find any valid word containing QU",                 target: 1,  metric: p => p.foundQuWords },
-    { id: "rare_letter",    cat: "silly", icon: "🔤", title: "Scrabble Flex",        desc: "Find a word containing X, Z, or J",                 target: 1,  metric: p => p.foundRareLetterWords },
+    { id: "rare_letter",    cat: "silly", icon: "🔤", title: "Rare-Letter Flex",     desc: "Find a word containing X, Z, or J",                 target: 1,  metric: p => p.foundRareLetterWords },
     { id: "minimalist",     cat: "silly", icon: "🐌", title: "Minimalist",           desc: "Finish a round with 1 to 3 words (hey, it counts)", target: 1,  metric: p => p.minimalistRounds },
     { id: "zero_zen",       cat: "silly", icon: "🧘", title: "Zero-Point Zen",       desc: "Finish a round with 0 words (just vibing)",         target: 1,  metric: p => p.zeroWordRounds },
     { id: "survivor_6x6",   cat: "silly", icon: "⏱️", title: "Max Survivor",         desc: "Expand all the way to 6×6 in Survival Mode",        target: 1,  metric: p => p.survivalMaxGrid ? 1 : 0 },
@@ -1086,7 +1061,7 @@ const DailyLeaderboardUI = (() => {
         : "border-white/10 bg-[#170b42]/75";
       const longestText = e.longest ? ` · ${escapeHtml(String(e.longest).toUpperCase())}` : "";
       return `
-        <div class="flex items-center justify-between gap-2 rounded-xl border ${rowCls} px-2.5 py-1.5">
+        <div ${isMe ? 'data-daily-me="1" ' : ""}class="flex items-center justify-between gap-2 rounded-xl border ${rowCls} px-2.5 py-1.5">
           <div class="flex items-center gap-2 min-w-0">
             <span class="w-7 shrink-0 text-center text-xs font-black tabular-nums ${rank <= 3 ? "text-base leading-none" : "text-purple-200"}">${rankLabel}</span>
             <span class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#2d0854]">${getAvatarSvg(displayAvatarId)}</span>
@@ -1158,6 +1133,47 @@ const DailyLeaderboardUI = (() => {
     }
   }
 
+  const inFlightByDate = new Map();
+
+  function fetchAndCache(dateKey, { submitFirst = false, forceRefresh = false } = {}) {
+    const dk = dateKey || getDateKeyForTab("today");
+    if (!forceRefresh) {
+      const cached = cache.get(dk);
+      if (cached && (Date.now() - cached.ts) < 30000 && cached.res && cached.res.ok) {
+        return Promise.resolve(cached.res);
+      }
+      if (inFlightByDate.has(dk)) {
+        return inFlightByDate.get(dk);
+      }
+    }
+    const promise = (async () => {
+      try {
+        if (submitFirst) {
+          await ensureTodaySubmitted(dk);
+        }
+        const res = await window.LiveParty.fetchDailyLeaderboard(dk, 100);
+        if (res && res.ok) {
+          cache.set(dk, { ts: Date.now(), res });
+          if (dk === getDateKeyForTab("today")) {
+            updateLobbyBadgeFromCache(dk);
+          }
+        }
+        return res;
+      } finally {
+        if (inFlightByDate.get(dk) === promise) {
+          inFlightByDate.delete(dk);
+        }
+      }
+    })();
+    inFlightByDate.set(dk, promise);
+    return promise;
+  }
+
+  function prefetchToday() {
+    if (!window.LiveParty || typeof window.LiveParty.fetchDailyLeaderboard !== "function") return;
+    fetchAndCache(getDateKeyForTab("today"), { submitFirst: true, forceRefresh: false }).catch(() => {});
+  }
+
   async function syncAndLoadForScoreboard(dateKey) {
     const dk = dateKey || getDateKeyForTab("today");
     const listEl = document.getElementById("dailyScoreboardRankList");
@@ -1176,11 +1192,8 @@ const DailyLeaderboardUI = (() => {
       return;
     }
 
-    await ensureTodaySubmitted(dk);
-    const res = await window.LiveParty.fetchDailyLeaderboard(dk, 100);
+    const res = await fetchAndCache(dk, { submitFirst: true, forceRefresh: true });
     if (res && res.ok) {
-      cache.set(dk, { ts: Date.now(), res });
-      updateLobbyBadgeFromCache(dk);
       if (pillEl) {
         pillEl.textContent = res.myRank > 0 ? `You: #${res.myRank} / ${res.total}` : `${res.total} players`;
       }
@@ -1188,6 +1201,13 @@ const DailyLeaderboardUI = (() => {
         listEl.innerHTML = res.entries.length
           ? renderRowsHtml(res.entries, res.myUid)
           : '<div class="py-4 text-center text-xs font-bold text-purple-200/80">No scores posted yet today!</div>';
+        const myRow = listEl.querySelector('[data-daily-me="1"]');
+        if (myRow) {
+          myRow.classList.add("rank-slot-pop");
+          requestAnimationFrame(() => {
+            try { myRow.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (_) {}
+          });
+        }
       }
       if (res.myRank > 0) {
         const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
@@ -1243,19 +1263,12 @@ const DailyLeaderboardUI = (() => {
       return;
     }
 
-    if (activeTab === "today") {
-      await ensureTodaySubmitted(dk);
-    }
-    const res = await window.LiveParty.fetchDailyLeaderboard(dk, 100);
+    const res = await fetchAndCache(dk, { submitFirst: activeTab === "today", forceRefresh });
     if (lastFetchKey !== dk) return;
     if (res && res.ok) {
-      cache.set(dk, { ts: Date.now(), res });
-      if (activeTab === "today") {
-        updateLobbyBadgeFromCache(dk);
-        if (res.myRank > 0) {
-          const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
-          appendUnlockedBanner(newly);
-        }
+      if (activeTab === "today" && res.myRank > 0) {
+        const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
+        appendUnlockedBanner(newly);
       }
       if (summaryEl) {
         summaryEl.textContent = res.myRank > 0
@@ -1333,6 +1346,7 @@ const DailyLeaderboardUI = (() => {
     resolveWithProfiles,
     invalidateCache,
     renderRowsHtml,
+    prefetchToday,
     syncAndLoadForScoreboard,
     openModal,
     closeModal,

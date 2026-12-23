@@ -32,7 +32,6 @@
       overscroll-behavior: none;
       font-family: 'Nunito', 'Inter', system-ui, -apple-system, sans-serif;
       background: linear-gradient(180deg, #62d0ff 0%, #39a3ff 50%, #7288ff 100%);
-      background-attachment: fixed;
       color: #ffffff;
       min-height: 100dvh;
       margin: 0;
@@ -99,6 +98,7 @@
     }
     #boardWrap {
       width: min(100%, 520px, calc(100dvh - 228px));
+      contain: layout style;
     }
     @media (max-height: 700px) {
       #boardWrap {
@@ -177,7 +177,18 @@
 
     .pp-timer-pill.timer-urgent {
       border-color: #ffea2b;
-      animation: urgentPulse 0.65s infinite alternate;
+    }
+
+    .pp-timer-pill.timer-urgent::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border-radius: 9999px;
+      pointer-events: none;
+      box-shadow: 0 0 20px rgba(255, 46, 147, 0.95);
+      opacity: 0.35;
+      will-change: opacity;
+      animation: urgentPulse 0.65s ease-in-out infinite alternate;
     }
 
     /* Soft Light-Periwinkle Board Tray */
@@ -285,24 +296,24 @@
 
     .poggle-tile.tile-swap-warn {
       border-color: #fbbf24 !important;
-      animation: swapWarnBlink 0.55s ease-in-out infinite !important;
+    }
+
+    .poggle-tile.tile-swap-warn::after {
+      content: "";
+      position: absolute;
+      inset: -3px;
+      border-radius: inherit;
+      pointer-events: none;
+      border: 2px solid #fde047;
+      box-shadow: 0 0 18px rgba(251, 146, 60, 0.95), inset 0 0 12px rgba(254, 240, 138, 0.65);
+      opacity: 0.15;
+      will-change: opacity;
+      animation: swapWarnBlink 0.55s ease-in-out infinite alternate;
     }
 
     @keyframes swapWarnBlink {
-      0%, 100% {
-        box-shadow:
-          0 5px 0 var(--pp-tile-edge),
-          0 0 0 0 rgba(251, 191, 36, 0),
-          inset 0 3px 0 rgba(255, 255, 255, 0.35);
-        filter: brightness(1);
-      }
-      50% {
-        box-shadow:
-          0 5px 0 #b45309,
-          0 0 22px 3px rgba(251, 146, 60, 0.95),
-          inset 0 0 14px rgba(254, 240, 138, 0.75);
-        filter: brightness(1.28);
-      }
+      from { opacity: 0.15; }
+      to { opacity: 0.95; }
     }
 
     @keyframes tileFlipIn {
@@ -357,8 +368,8 @@
     }
 
     @keyframes urgentPulse {
-      from { box-shadow: 0 0 8px rgba(255, 46, 147, 0.55); }
-      to { box-shadow: 0 0 22px rgba(255, 46, 147, 1); }
+      from { opacity: 0.32; }
+      to { opacity: 1; }
     }
 
     .seg-btn {
@@ -422,7 +433,6 @@
     /* 🌸 SPRING (March) — Cherry Blossom & Fresh Meadow */
     body.theme-spring {
       background: linear-gradient(180deg, #9ce8cf 0%, #7ad8b9 48%, #ffc6d9 100%);
-      background-attachment: fixed;
     }
     body.theme-spring .pp-pill-btn {
       background: linear-gradient(180deg, #2d7a5e 0%, #1e5944 100%);
@@ -436,7 +446,6 @@
 /* ☀️ SUMMER (June) — Tropical Poolside & Coral Sunset */
     body.theme-summer {
       background: linear-gradient(180deg, #2be0ff 0%, #24b6f0 50%, #ff935c 100%);
-      background-attachment: fixed;
     }
     body.theme-summer .pp-pill-btn {
       background: linear-gradient(180deg, #0c6980 0%, #074b5c 100%);
@@ -452,7 +461,6 @@
       background:
         radial-gradient(circle at 20% 14%, rgba(255, 232, 115, 0.35) 0%, transparent 42%),
         linear-gradient(180deg, #ffbe42 0%, #ff7324 50%, #c93322 100%);
-      background-attachment: fixed;
     }
     body.theme-fall .bp-card {
       background: linear-gradient(180deg, rgba(168, 46, 22, 0.94) 0%, rgba(128, 30, 15, 0.96) 100%);
@@ -486,7 +494,6 @@
 /* 🎃 HALLOWEEN (October) — Midnight Violet & Pumpkin Glow */
     body.theme-halloween {
       background: linear-gradient(180deg, #321261 0%, #1f0a40 52%, #0e041f 100%);
-      background-attachment: fixed;
     }
     body.theme-halloween .pp-pill-btn {
       background: linear-gradient(180deg, #ff7b1c 0%, #d65100 100%);
@@ -505,7 +512,6 @@
         radial-gradient(ellipse 90% 24% at 15% 98%, #ffffff 0%, transparent 70%),
         radial-gradient(ellipse 90% 24% at 88% 98%, #ffffff 0%, transparent 70%),
         linear-gradient(180deg, #6ec8ff 0%, #b8e6ff 46%, #edf7ff 76%, #ffffff 100%);
-      background-attachment: fixed;
     }
     body.theme-christmas .bp-card {
       background: linear-gradient(180deg, rgba(22, 128, 69, 0.94) 0%, rgba(16, 99, 53, 0.96) 100%);
@@ -548,9 +554,7 @@
       will-change: transform, opacity;
       animation: seasonalFall var(--dur, 10s) linear infinite;
       animation-delay: var(--delay, 0s);
-      opacity: var(--op, 0.78);
       font-size: var(--sz, 20px);
-      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
     }
     .seasonal-particle.rise {
       top: auto;
@@ -564,23 +568,23 @@
 
     @keyframes seasonalFall {
       0%   { transform: translate3d(0, -40px, 0) rotate(0deg); opacity: 0; }
-      10%  { opacity: var(--op, 0.78); }
-      50%  { transform: translate3d(var(--sway, 24px), 52vh, 0) rotate(180deg); }
-      90%  { opacity: var(--op, 0.78); }
-      100% { transform: translate3d(calc(var(--sway, 24px) * -0.6), 108vh, 0) rotate(360deg); opacity: 0; }
+      10%  { opacity: 0.65; }
+      50%  { transform: translate3d(20px, 52vh, 0) rotate(180deg); }
+      90%  { opacity: 0.65; }
+      100% { transform: translate3d(-12px, 108vh, 0) rotate(360deg); opacity: 0; }
     }
     @keyframes seasonalRise {
       0%   { transform: translate3d(0, 30px, 0) scale(0.85); opacity: 0; }
-      15%  { opacity: var(--op, 0.72); }
-      50%  { transform: translate3d(var(--sway, 18px), -50vh, 0) scale(1.08); }
-      90%  { opacity: var(--op, 0.65); }
-      100% { transform: translate3d(calc(var(--sway, 18px) * -0.7), -108vh, 0) scale(0.95); opacity: 0; }
+      15%  { opacity: 0.62; }
+      50%  { transform: translate3d(18px, -50vh, 0) scale(1.06); }
+      90%  { opacity: 0.58; }
+      100% { transform: translate3d(-12px, -108vh, 0) scale(0.95); opacity: 0; }
     }
     @keyframes seasonalFloat {
       0%   { transform: translate3d(-10vw, 0, 0) rotate(-6deg); opacity: 0; }
-      15%  { opacity: var(--op, 0.8); }
+      15%  { opacity: 0.68; }
       50%  { transform: translate3d(52vw, -22px, 0) rotate(6deg); }
-      85%  { opacity: var(--op, 0.8); }
+      85%  { opacity: 0.68; }
       100% { transform: translate3d(112vw, 10px, 0) rotate(-6deg); opacity: 0; }
     }
 
@@ -612,8 +616,27 @@
       border-radius: 2px;
     }
     @keyframes xmasTwinkle {
-      0%   { opacity: 0.45; transform: scale(0.9); filter: brightness(0.85); }
-      100% { opacity: 1; transform: scale(1.12); filter: brightness(1.3); }
+      0%   { opacity: 0.45; }
+      100% { opacity: 1; }
+    }
+
+    body.in-game #seasonalDecor,
+    body.in-game #seasonalGarland {
+      display: none;
+    }
+    body.in-game .seasonal-particle,
+    body.in-game .xmas-bulb,
+    body.in-game .cny-lantern {
+      animation-play-state: paused;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #seasonalDecor,
+      #seasonalGarland {
+        display: none;
+      }
+      .seasonal-bob {
+        animation: none;
+      }
     }
 
     @keyframes seasonalBob {
@@ -631,7 +654,6 @@
         radial-gradient(circle at 50% 18%, rgba(255, 224, 71, 0.34) 0%, transparent 45%),
         radial-gradient(circle at 18% 82%, rgba(255, 196, 0, 0.28) 0%, transparent 42%),
         linear-gradient(180deg, #e81c24 0%, #c9121a 52%, #a80d14 100%);
-      background-attachment: fixed;
     }
     body.theme-cny .bp-card {
       background: linear-gradient(180deg, rgba(186, 15, 23, 0.95) 0%, rgba(143, 10, 16, 0.97) 100%);
@@ -694,7 +716,6 @@
     /* 🦃 THANKSGIVING (November) — Cozy Golden Harvest, Pumpkin Pie & Cranberry */
     body.theme-thanksgiving {
       background: linear-gradient(180deg, #ffd885 0%, #f29d4b 50%, #c95f28 100%);
-      background-attachment: fixed;
     }
     body.theme-thanksgiving .bp-card {
       background: linear-gradient(180deg, rgba(122, 46, 22, 0.94) 0%, rgba(92, 32, 15, 0.96) 100%);
@@ -819,3 +840,34 @@
       filter: grayscale(0.25);
     }
 
+    /* Static HUD timer & feedback colors (avoid mid-round Tailwind CDN class mutations) */
+    .hud-timer-normal { color: #ffffff; }
+    .hud-timer-warn { color: #ffe600; }
+    .hud-timer-urgent { color: #fda4af; }
+    .feedback-neutral { color: rgba(255, 255, 255, 0.9); }
+    .feedback-good { color: #34d399; }
+    .feedback-warn { color: #fcd34d; }
+    .feedback-bad { color: #fb7185; }
+
+    /* Choreographed GPU-only score reveal & rank slot-in animations */
+    @keyframes podiumSlotIn {
+      from { opacity: 0; transform: translateY(14px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .podium-slot-in {
+      animation: podiumSlotIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    @keyframes rankSlotPop {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.035); }
+      100% { transform: scale(1); }
+    }
+    .rank-slot-pop {
+      animation: rankSlotPop 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .podium-slot-in,
+      .rank-slot-pop {
+        animation: none;
+      }
+    }
