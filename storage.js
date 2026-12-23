@@ -39,10 +39,16 @@ const DailyStore = (() => {
       const raw = localStorage.getItem(KEY) || localStorage.getItem(LEGACY_KEY);
       const parsed = raw ? JSON.parse(raw) : null;
       return parsed && typeof parsed === "object"
-        ? { streak: Number(parsed.streak) || 0, bestStreak: Number(parsed.bestStreak) || 0, lastDate: String(parsed.lastDate || ""), days: parsed.days && typeof parsed.days === "object" ? parsed.days : {} }
-        : { streak: 0, bestStreak: 0, lastDate: "", days: {} };
+        ? {
+            streak: Number(parsed.streak) || 0,
+            bestStreak: Number(parsed.bestStreak) || 0,
+            lastDate: String(parsed.lastDate || ""),
+            days: parsed.days && typeof parsed.days === "object" ? parsed.days : {},
+            syncedDates: parsed.syncedDates && typeof parsed.syncedDates === "object" ? parsed.syncedDates : {}
+          }
+        : { streak: 0, bestStreak: 0, lastDate: "", days: {}, syncedDates: {} };
     } catch (_) {
-      return { streak: 0, bestStreak: 0, lastDate: "", days: {} };
+      return { streak: 0, bestStreak: 0, lastDate: "", days: {}, syncedDates: {} };
     }
   }
 
@@ -57,6 +63,35 @@ const DailyStore = (() => {
     return formatDateKey(dt);
   }
 
+  function getYesterdayDateKey() {
+    const today = typeof getTodayDateKey === "function" ? getTodayDateKey() : formatDateKey(new Date());
+    return prevDayKey(today);
+  }
+
+  function getDayRecord(dateKey) {
+    const data = load();
+    const rec = dateKey && data.days ? data.days[dateKey] : null;
+    return rec && typeof rec === "object" ? { ...rec } : null;
+  }
+
+  function getTotalDaysCompleted() {
+    const data = load();
+    return Object.keys(data.days || {}).length;
+  }
+
+  function isDateSynced(dateKey) {
+    const data = load();
+    return !!(dateKey && data.syncedDates && data.syncedDates[dateKey]);
+  }
+
+  function markDateSynced(dateKey) {
+    if (!dateKey) return;
+    const data = load();
+    data.syncedDates = data.syncedDates && typeof data.syncedDates === "object" ? data.syncedDates : {};
+    data.syncedDates[dateKey] = Date.now();
+    save(data);
+  }
+
   function getDisplayStreak(data, todayKey) {
     if (!data.streak || !data.lastDate) return 0;
     return (data.lastDate === todayKey || data.lastDate === prevDayKey(todayKey)) ? data.streak : 0;
@@ -65,6 +100,7 @@ const DailyStore = (() => {
   function recordCompletion(dateKey, score, words, longest) {
     const data = load();
     const isFirstToday = !data.days[dateKey];
+    let beatFirstOnReplay = false;
     if (isFirstToday) {
       data.days[dateKey] = { firstScore: Number(score) || 0, bestScore: Number(score) || 0, words: Number(words) || 0, longest: String(longest || "") };
       if (data.lastDate === prevDayKey(dateKey)) {
@@ -75,11 +111,23 @@ const DailyStore = (() => {
       data.lastDate = dateKey;
       data.bestStreak = Math.max(data.bestStreak || 0, data.streak);
     } else {
+      const prevFirst = Number(data.days[dateKey].firstScore) || 0;
+      beatFirstOnReplay = (Number(score) || 0) > prevFirst;
       data.days[dateKey].bestScore = Math.max(Number(data.days[dateKey].bestScore) || 0, Number(score) || 0);
     }
     save(data);
     renderLobbyBadge();
-    return { isFirstToday, streak: data.streak, firstScore: Number(data.days[dateKey].firstScore) || 0 };
+    const dayRec = data.days[dateKey];
+    return {
+      isFirstToday,
+      streak: data.streak,
+      firstScore: Number(dayRec.firstScore) || 0,
+      bestScore: Number(dayRec.bestScore) || 0,
+      words: Number(dayRec.words) || 0,
+      longest: String(dayRec.longest || ""),
+      totalDays: Object.keys(data.days).length,
+      beatFirstOnReplay
+    };
   }
 
   function formatDayShort(dateKey) {
@@ -180,7 +228,16 @@ const DailyStore = (() => {
     }
   }
 
-  return { load, recordCompletion, renderLobbyBadge };
+  return {
+    load,
+    recordCompletion,
+    renderLobbyBadge,
+    getDayRecord,
+    getTotalDaysCompleted,
+    isDateSynced,
+    markDateSynced,
+    getYesterdayDateKey
+  };
 })();
 
 // =========================================================================
@@ -490,7 +547,7 @@ const HistoryStore = (() => {
 })();
 
 // =========================================================================
-// ACHIEVEMENTS & TROPHY ROOM STORE (100 MILESTONES: 20 PER CATEGORY)
+// ACHIEVEMENTS & TROPHY ROOM STORE (120 MILESTONES: 20 PER CATEGORY)
 // =========================================================================
 const AchievementsStore = (() => {
   const STORAGE_KEY = "poggle_party_achievements_v1";
@@ -502,7 +559,8 @@ const AchievementsStore = (() => {
     difficult: { label: "Difficult", cls: "bg-rose-500/20 text-rose-300 border-rose-400/30" },
     grindy:    { label: "Grindy",    cls: "bg-amber-500/20 text-amber-300 border-amber-400/30" },
     silly:     { label: "Silly",     cls: "bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/30" },
-    live:      { label: "Live Play", cls: "bg-cyan-500/20 text-cyan-300 border-cyan-400/30" }
+    live:      { label: "Live Play", cls: "bg-cyan-500/20 text-cyan-300 border-cyan-400/30" },
+    daily:     { label: "Daily",     cls: "bg-yellow-400/20 text-yellow-200 border-yellow-300/35" }
   };
 
   const DEFS = [
@@ -614,7 +672,29 @@ const AchievementsStore = (() => {
     { id: "live_rounds_10",  cat: "live", icon: "📡", title: "Live Regular",        desc: "Complete 10 Live Play rounds",                         target: 10, metric: p => p.liveRounds },
     { id: "live_wins_10",    cat: "live", icon: "🥇", title: "Ten-Time Live Champ", desc: "Win 10 Live Play rounds",                              target: 10, metric: p => p.liveWins },
     { id: "live_tie",        cat: "live", icon: "👯", title: "Photo Finish",        desc: "Tie for 1st place in a Live Play round",               target: 1,  metric: p => p.liveTies },
-    { id: "live_close_win",  cat: "live", icon: "😅", title: "Nerves of Steel",     desc: "Win a Live Play round by 1 to 3 points",               target: 1,  metric: p => p.liveCloseWins }
+    { id: "live_close_win",  cat: "live", icon: "😅", title: "Nerves of Steel",     desc: "Win a Live Play round by 1 to 3 points",               target: 1,  metric: p => p.liveCloseWins },
+
+    // ---- DAILY (20) ----
+    { id: "daily_play_3",      cat: "daily", icon: "📅", title: "Getting Habitual",   desc: "Complete Daily Puzzles on 3 different days",                target: 3,   metric: p => p.dailyDaysCompleted },
+    { id: "daily_play_10",     cat: "daily", icon: "🗓️", title: "Ten-Day Regular",    desc: "Complete Daily Puzzles on 10 different days",               target: 10,  metric: p => p.dailyDaysCompleted },
+    { id: "daily_play_25",     cat: "daily", icon: "📆", title: "Daily Veteran",      desc: "Complete Daily Puzzles on 25 different days",               target: 25,  metric: p => p.dailyDaysCompleted },
+    { id: "daily_play_50",     cat: "daily", icon: "🏛️", title: "Fifty Days Strong",  desc: "Complete Daily Puzzles on 50 different days",               target: 50,  metric: p => p.dailyDaysCompleted },
+    { id: "daily_streak_3",    cat: "daily", icon: "🔥", title: "Three-Day Flame",    desc: "Reach a 3-day Daily Puzzle streak",                         target: 3,   metric: p => p.bestDailyStreak },
+    { id: "daily_streak_14",   cat: "daily", icon: "☄️", title: "Fortnight Fire",     desc: "Reach a 14-day Daily Puzzle streak",                        target: 14,  metric: p => p.bestDailyStreak },
+    { id: "daily_score_40",    cat: "daily", icon: "🥉", title: "Daily Bronze",       desc: "Score 40+ points in a Daily Puzzle",                        target: 40,  metric: p => p.bestDailyScore },
+    { id: "daily_score_75",    cat: "daily", icon: "🥈", title: "Daily Silver",       desc: "Score 75+ points in a Daily Puzzle",                        target: 75,  metric: p => p.bestDailyScore },
+    { id: "daily_score_120",   cat: "daily", icon: "🥇", title: "Daily Gold",         desc: "Score 120+ points in a Daily Puzzle",                       target: 120, metric: p => p.bestDailyScore },
+    { id: "daily_words_20",    cat: "daily", icon: "✍️", title: "Daily Wordsmith",    desc: "Find 20+ words in a single Daily Puzzle",                   target: 20,  metric: p => p.bestDailyWords },
+    { id: "daily_words_35",    cat: "daily", icon: "⚡", title: "Daily Dynamo",       desc: "Find 35+ words in a single Daily Puzzle",                   target: 35,  metric: p => p.bestDailyWords },
+    { id: "daily_long_7",      cat: "daily", icon: "📏", title: "Daily Big Find",     desc: "Find a 7+ letter word in a Daily Puzzle",                   target: 7,   metric: p => p.bestDailyWordLen },
+    { id: "daily_clean",       cat: "daily", icon: "🧼", title: "Daily Precision",    desc: "Finish a Daily Puzzle (10+ words) with 0 invalid guesses",  target: 1,   metric: p => p.dailyCleanRounds },
+    { id: "daily_no_hint",     cat: "daily", icon: "🧠", title: "Pure Daily",         desc: "Score 50+ points in a Daily Puzzle with 0 hints",           target: 1,   metric: p => p.dailyNoHint50 },
+    { id: "daily_replay_beat", cat: "daily", icon: "🔄", title: "Second Wind",        desc: "Beat your official 1st score on a Daily Puzzle replay",     target: 1,   metric: p => p.dailyReplayBeats },
+    { id: "daily_weekend",     cat: "daily", icon: "🌅", title: "Weekend Warrior",    desc: "Complete a Daily Puzzle on a Saturday or Sunday",           target: 1,   metric: p => p.dailyWeekendDays },
+    { id: "daily_rank_join",   cat: "daily", icon: "🌐", title: "On the Board",       desc: "Post an official score to the Daily Top 100 ranking",       target: 1,   metric: p => p.dailyRankSubmits },
+    { id: "daily_rank_top10",  cat: "daily", icon: "🔟", title: "Daily Top 10",       desc: "Place in the Top 10 on the Daily ranking",                  target: 1,   metric: p => p.dailyTop10Finishes },
+    { id: "daily_rank_podium", cat: "daily", icon: "🏆", title: "Daily Podium",       desc: "Place in the Top 3 on the Daily ranking",                   target: 1,   metric: p => p.dailyTop3Finishes },
+    { id: "daily_rank_1",      cat: "daily", icon: "👑", title: "Daily #1",           desc: "Claim the #1 spot on the Daily ranking",                    target: 1,   metric: p => p.dailyFirstPlaces }
   ];
 
   function defaultData() {
@@ -684,7 +764,19 @@ const AchievementsStore = (() => {
         bestLiveWinStreak: 0,
         maxLiveLobbySize: 0,
         bestLiveUnique: 0,
-        bestLiveMargin: 0
+        bestLiveMargin: 0,
+        dailyDaysCompleted: 0,
+        bestDailyScore: 0,
+        bestDailyWords: 0,
+        bestDailyWordLen: 0,
+        dailyCleanRounds: 0,
+        dailyNoHint50: 0,
+        dailyReplayBeats: 0,
+        dailyWeekendDays: 0,
+        dailyRankSubmits: 0,
+        dailyTop10Finishes: 0,
+        dailyTop3Finishes: 0,
+        dailyFirstPlaces: 0
       }
     };
   }
@@ -766,6 +858,16 @@ const AchievementsStore = (() => {
     }
     if (ctx.mode === "survival" && ctx.gridSize >= 6) p.survivalMaxGrid = true;
     if (ctx.dailyStreak) p.bestDailyStreak = Math.max(p.bestDailyStreak, ctx.dailyStreak);
+    if (ctx.mode === "daily") {
+      p.dailyDaysCompleted = Math.max(p.dailyDaysCompleted, Number(ctx.dailyTotalDays) || 1);
+      p.bestDailyScore = Math.max(p.bestDailyScore, Number(ctx.score) || 0);
+      p.bestDailyWords = Math.max(p.bestDailyWords, Number(ctx.wordCount) || 0);
+      p.bestDailyWordLen = Math.max(p.bestDailyWordLen, Number(ctx.longestLen) || 0);
+      if (ctx.wordCount >= 10 && ctx.invalids === 0) p.dailyCleanRounds++;
+      if (ctx.score >= 50 && ctx.hints === 0) p.dailyNoHint50++;
+      if (ctx.dailyReplayBeat) p.dailyReplayBeats++;
+      if (ctx.dailyIsWeekend) p.dailyWeekendDays++;
+    }
 
     if (ctx.wordCount >= 5 && ctx.invalids === 0) p.cleanRounds++;
     if (ctx.wordCount >= 20 && ctx.invalids === 0) p.sharpshooterRounds++;
@@ -866,5 +968,342 @@ const AchievementsStore = (() => {
     }).join("");
   }
 
-  return { load, evaluateRound, renderDockCount, renderScreen, setFilter };
+  function evaluateDailyRank({ dateKey, rank, totalPlayers } = {}) {
+    const r = Number(rank) || 0;
+    if (r < 1) return [];
+    const data = load();
+    const p = data.progress;
+    p.dailyRankSubmits = Math.max(p.dailyRankSubmits, 1);
+    if (r <= 10) p.dailyTop10Finishes = Math.max(p.dailyTop10Finishes, 1);
+    if (r <= 3) p.dailyTop3Finishes = Math.max(p.dailyTop3Finishes, 1);
+    if (r === 1) p.dailyFirstPlaces = Math.max(p.dailyFirstPlaces, 1);
+
+    const newlyUnlocked = [];
+    DEFS.forEach(def => {
+      if (!data.unlocked[def.id] && def.metric(p) >= def.target) {
+        data.unlocked[def.id] = Date.now();
+        newlyUnlocked.push(def);
+      }
+    });
+
+    save(data);
+    renderDockCount();
+    return newlyUnlocked;
+  }
+
+  return { load, evaluateRound, evaluateDailyRank, renderDockCount, renderScreen, setFilter };
+})();
+
+// =========================================================================
+// DAILY TOP 100 LEADERBOARD UI CONTROLLER
+// =========================================================================
+const DailyLeaderboardUI = (() => {
+  let activeTab = "today";
+  let modalWired = false;
+  let lastFetchKey = "";
+  const cache = new Map(); // dateKey -> { ts, res }
+
+  function rankEntries(entries, myUid = "") {
+    if (window.LiveParty && typeof window.LiveParty.rankDailyEntries === "function") {
+      return window.LiveParty.rankDailyEntries(entries, myUid);
+    }
+    const list = Array.isArray(entries) ? entries.slice() : [];
+    list.sort((a, b) => {
+      const scoreDiff = (Number(b.score) || 0) - (Number(a.score) || 0);
+      if (scoreDiff !== 0) return scoreDiff;
+      const wordDiff = (Number(b.wordCount) || 0) - (Number(a.wordCount) || 0);
+      if (wordDiff !== 0) return wordDiff;
+      const aMs = (Number(a.createdAtMs) || 0) > 0 ? Number(a.createdAtMs) : Number.MAX_SAFE_INTEGER;
+      const bMs = (Number(b.createdAtMs) || 0) > 0 ? Number(b.createdAtMs) : Number.MAX_SAFE_INTEGER;
+      if (aMs !== bMs) return aMs - bMs;
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
+    const top = list.slice(0, 100).map((e, idx) => ({ ...e, rank: idx + 1 }));
+    const myEntry = myUid ? (top.find((e) => e.uid === myUid) || null) : null;
+    return { entries: top, myRank: myEntry ? myEntry.rank : 0, myEntry };
+  }
+
+  function getAvatarSvg(avatarId) {
+    if (typeof AvatarStore !== "undefined" && typeof AvatarStore.getSvgById === "function") {
+      return AvatarStore.getSvgById(avatarId);
+    }
+    return "🎮";
+  }
+
+  function hasCustomName() {
+    if (typeof AvatarStore !== "undefined" && typeof AvatarStore.hasCustomName === "function") {
+      return AvatarStore.hasCustomName();
+    }
+    return true;
+  }
+
+  function getDateKeyForTab(tab) {
+    if (tab === "yesterday") {
+      return DailyStore.getYesterdayDateKey();
+    }
+    return typeof getTodayDateKey === "function" ? getTodayDateKey() : formatDateKey(new Date());
+  }
+
+  function renderRowsHtml(entries, myUid = "") {
+    if (!Array.isArray(entries) || !entries.length) return "";
+    return entries.map((e, idx) => {
+      const rank = Number(e.rank) || (idx + 1);
+      const isMe = !!(myUid && e.uid === myUid);
+      const rankLabel = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : `#${rank}`;
+      const rowCls = isMe
+        ? "border-[#32f58c]/70 bg-gradient-to-r from-[#234f6e]/90 to-[#2a1869]/90"
+        : "border-white/10 bg-[#170b42]/75";
+      const longestText = e.longest ? ` · ${escapeHtml(String(e.longest).toUpperCase())}` : "";
+      return `
+        <div class="flex items-center justify-between gap-2 rounded-xl border ${rowCls} px-2.5 py-1.5">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-7 shrink-0 text-center text-xs font-black tabular-nums ${rank <= 3 ? "text-base leading-none" : "text-purple-200"}">${rankLabel}</span>
+            <span class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#2d0854]">${getAvatarSvg(e.avatarId)}</span>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1 min-w-0">
+                <span class="truncate text-xs font-black ${isMe ? "text-[#32f58c]" : "text-white"}">${escapeHtml(e.name || "Player")}</span>
+                ${isMe ? '<span class="shrink-0 rounded bg-[#32f58c] px-1 py-0.2 text-[8px] font-black uppercase text-[#170838]">YOU</span>' : ""}
+              </div>
+              <div class="truncate text-[10px] font-semibold text-purple-200/80">${Number(e.wordCount) || 0} words${longestText}</div>
+            </div>
+          </div>
+          <div class="shrink-0 text-right">
+            <div class="font-display text-sm font-black leading-none tabular-nums ${isMe ? "text-[#ffe600]" : "text-white"}">${Number(e.score) || 0}</div>
+            <div class="text-[9px] font-bold uppercase text-purple-200/70">pts</div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function appendUnlockedBanner(newlyUnlocked) {
+    if (!Array.isArray(newlyUnlocked) || !newlyUnlocked.length) return;
+    const achBanner = document.getElementById("newAchBanner");
+    if (!achBanner) return;
+    const extra = newlyUnlocked.map(a => `${a.icon} ${a.title}`).join(" · ");
+    if (!achBanner.classList.contains("hidden") && achBanner.textContent) {
+      achBanner.textContent = `${achBanner.textContent} · ${extra}`;
+    } else {
+      achBanner.textContent = `🏅 Achievement${newlyUnlocked.length > 1 ? "s" : ""} Unlocked: ${extra}`;
+      achBanner.classList.remove("hidden");
+    }
+  }
+
+  function updateLobbyBadgeFromCache(dateKey) {
+    const dk = dateKey || getDateKeyForTab("today");
+    const badge = document.getElementById("dailyLobbyRankBadge");
+    if (!badge) return;
+    const cached = cache.get(dk);
+    if (cached && cached.res && cached.res.ok && cached.res.myRank > 0) {
+      badge.textContent = `#${cached.res.myRank} · View →`;
+    } else if (cached && cached.res && cached.res.ok && cached.res.total > 0) {
+      badge.textContent = `${cached.res.total} ranked · View →`;
+    } else {
+      badge.textContent = "View →";
+    }
+  }
+
+  function toggleSetNameBtn(id, show) {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("hidden", !show);
+  }
+
+  async function ensureTodaySubmitted(dateKey) {
+    if (!window.LiveParty || typeof window.LiveParty.submitDailyScore !== "function") return;
+    const rec = DailyStore.getDayRecord(dateKey);
+    if (!rec || DailyStore.isDateSynced(dateKey)) return;
+    const name = (typeof AvatarStore !== "undefined" && AvatarStore.getNickname) ? AvatarStore.getNickname() : "You";
+    const avatarId = (typeof AvatarStore !== "undefined" && AvatarStore.getCurrent) ? AvatarStore.getCurrent().id : "shiba_pup";
+    const subRes = await window.LiveParty.submitDailyScore({
+      dateKey,
+      score: Number(rec.firstScore) || 0,
+      wordCount: Number(rec.words) || 0,
+      longest: String(rec.longest || ""),
+      name,
+      avatarId
+    });
+    if (subRes && subRes.ok) {
+      DailyStore.markDateSynced(dateKey);
+    }
+  }
+
+  async function syncAndLoadForScoreboard(dateKey) {
+    const dk = dateKey || getDateKeyForTab("today");
+    const listEl = document.getElementById("dailyScoreboardRankList");
+    const pillEl = document.getElementById("dailyYourRankPill");
+    if (pillEl) pillEl.textContent = "Syncing…";
+    if (listEl) {
+      listEl.innerHTML = '<div class="py-4 text-center text-xs font-bold text-purple-200/80">Loading today\'s Top 100…</div>';
+    }
+    toggleSetNameBtn("btnDailyRankSetName", !hasCustomName());
+
+    if (!window.LiveParty || typeof window.LiveParty.fetchDailyLeaderboard !== "function") {
+      if (pillEl) pillEl.textContent = "Offline";
+      if (listEl) {
+        listEl.innerHTML = '<div class="py-4 text-center text-xs font-bold text-purple-200/80">Rankings available when online.</div>';
+      }
+      return;
+    }
+
+    await ensureTodaySubmitted(dk);
+    const res = await window.LiveParty.fetchDailyLeaderboard(dk, 100);
+    if (res && res.ok) {
+      cache.set(dk, { ts: Date.now(), res });
+      updateLobbyBadgeFromCache(dk);
+      if (pillEl) {
+        pillEl.textContent = res.myRank > 0 ? `You: #${res.myRank} / ${res.total}` : `${res.total} players`;
+      }
+      if (listEl) {
+        listEl.innerHTML = res.entries.length
+          ? renderRowsHtml(res.entries, res.myUid)
+          : '<div class="py-4 text-center text-xs font-bold text-purple-200/80">No scores posted yet today!</div>';
+      }
+      if (res.myRank > 0) {
+        const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
+        appendUnlockedBanner(newly);
+      }
+    } else {
+      if (pillEl) pillEl.textContent = "Offline";
+      if (listEl) {
+        listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">${escapeHtml((res && res.message) || "Rankings unavailable right now.")}</div>`;
+      }
+    }
+  }
+
+  async function loadModalTab(tab, forceRefresh = false) {
+    activeTab = tab === "yesterday" ? "yesterday" : "today";
+    const tToday = document.getElementById("dailyLbTabToday");
+    const tYest = document.getElementById("dailyLbTabYesterday");
+    if (tToday) tToday.classList.toggle("active", activeTab === "today");
+    if (tYest) tYest.classList.toggle("active", activeTab === "yesterday");
+
+    const dk = getDateKeyForTab(activeTab);
+    lastFetchKey = dk;
+    const summaryEl = document.getElementById("dailyLbSummary");
+    const listEl = document.getElementById("dailyLbList");
+    toggleSetNameBtn("btnDailyLbSetName", activeTab === "today" && !hasCustomName());
+
+    const cached = cache.get(dk);
+    if (!forceRefresh && cached && Date.now() - cached.ts < 30000 && cached.res && cached.res.ok) {
+      const res = cached.res;
+      if (summaryEl) {
+        summaryEl.textContent = res.myRank > 0
+          ? `${dk} · You ranked #${res.myRank} of ${res.total}`
+          : `${dk} · Top ${res.total} official 1st-try scores`;
+      }
+      if (listEl) {
+        listEl.innerHTML = res.entries.length
+          ? renderRowsHtml(res.entries, res.myUid)
+          : '<div class="py-6 text-center text-xs font-bold text-purple-200/80">No scores recorded for this day yet.</div>';
+      }
+      return;
+    }
+
+    if (summaryEl) summaryEl.textContent = `${dk} · Loading Top 100…`;
+    if (listEl) {
+      listEl.innerHTML = '<div class="py-6 text-center text-xs font-bold text-purple-200/80">Fetching leaderboard…</div>';
+    }
+
+    if (!window.LiveParty || typeof window.LiveParty.fetchDailyLeaderboard !== "function") {
+      if (summaryEl) summaryEl.textContent = `${dk} · Offline`;
+      if (listEl) {
+        listEl.innerHTML = '<div class="py-6 text-center text-xs font-bold text-purple-200/80">Daily Rankings need an internet connection.</div>';
+      }
+      return;
+    }
+
+    if (activeTab === "today") {
+      await ensureTodaySubmitted(dk);
+    }
+    const res = await window.LiveParty.fetchDailyLeaderboard(dk, 100);
+    if (lastFetchKey !== dk) return;
+    if (res && res.ok) {
+      cache.set(dk, { ts: Date.now(), res });
+      if (activeTab === "today") {
+        updateLobbyBadgeFromCache(dk);
+        if (res.myRank > 0) {
+          const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
+          appendUnlockedBanner(newly);
+        }
+      }
+      if (summaryEl) {
+        summaryEl.textContent = res.myRank > 0
+          ? `${dk} · You ranked #${res.myRank} of ${res.total}`
+          : `${dk} · Top ${res.total} official 1st-try scores`;
+      }
+      if (listEl) {
+        listEl.innerHTML = res.entries.length
+          ? renderRowsHtml(res.entries, res.myUid)
+          : '<div class="py-6 text-center text-xs font-bold text-purple-200/80">No scores recorded for this day yet.</div>';
+      }
+    } else {
+      if (summaryEl) summaryEl.textContent = `${dk} · Unavailable`;
+      if (listEl) {
+        listEl.innerHTML = `<div class="py-6 text-center text-xs font-bold text-purple-200/80">${escapeHtml((res && res.message) || "Could not load Daily Ranking right now.")}</div>`;
+      }
+    }
+  }
+
+  function openModal(tab = "today") {
+    const modal = document.getElementById("dailyLeaderboardModal");
+    if (!modal) return;
+    modal.classList.remove("hidden");
+    loadModalTab(tab, false);
+  }
+
+  function closeModal() {
+    const modal = document.getElementById("dailyLeaderboardModal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  function promptSetNameForRanking() {
+    if (typeof AvatarStore === "undefined" || typeof AvatarStore.openModal !== "function") return;
+    AvatarStore.openModal({
+      requireCustomName: true,
+      promptText: "Pick a display name for the Daily Top 100 leaderboard!",
+      onComplete: () => {
+        toggleSetNameBtn("btnDailyRankSetName", false);
+        toggleSetNameBtn("btnDailyLbSetName", false);
+        const modal = document.getElementById("dailyLeaderboardModal");
+        if (modal && !modal.classList.contains("hidden")) {
+          loadModalTab(activeTab, true);
+        } else if (typeof State !== "undefined" && State.screen === "scoreboard" && State.config.mode === "daily") {
+          syncAndLoadForScoreboard(State.dailyDateKey);
+        }
+      }
+    });
+  }
+
+  function bindModalEvents() {
+    if (modalWired) return;
+    modalWired = true;
+    const bind = (id, fn) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("click", fn);
+    };
+    bind("btnOpenDailyLeaderboard", () => openModal("today"));
+    bind("btnDailyRankFullModal", () => openModal("today"));
+    bind("btnCloseDailyLb", closeModal);
+    bind("dailyLbTabToday", () => loadModalTab("today", false));
+    bind("dailyLbTabYesterday", () => loadModalTab("yesterday", false));
+    bind("btnDailyLbRefresh", () => loadModalTab(activeTab, true));
+    bind("btnDailyRankSetName", promptSetNameForRanking);
+    bind("btnDailyLbSetName", promptSetNameForRanking);
+    const modal = document.getElementById("dailyLeaderboardModal");
+    if (modal) {
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeModal();
+      });
+    }
+  }
+
+  return {
+    rankEntries,
+    renderRowsHtml,
+    syncAndLoadForScoreboard,
+    openModal,
+    closeModal,
+    bindModalEvents,
+    updateLobbyBadgeFromCache
+  };
 })();

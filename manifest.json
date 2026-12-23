@@ -1,7 +1,7 @@
 {
   "name": "Poggle Party",
   "short_name": "Poggle",
-  "description": "Offline-ready Poggle Party word game with 84K word bank, Survival Mode, Daily Puzzle, 100 Achievements, and built-in British voiceovers.",
+  "description": "Offline-ready Poggle Party word game with 84K word bank, Survival Mode, Daily Puzzle, 120 Achievements, and built-in British voiceovers.",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait",

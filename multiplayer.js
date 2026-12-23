@@ -10,6 +10,10 @@ import {
   doc,
   collection,
   getDoc,
+  getDocs,
+  query,
+  orderBy,
+  limit,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -32,6 +36,7 @@ const OperationType = {
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const VALID_CODE_RX = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
 const VALID_WORD_RX = /^[a-z]{3,24}$/;
+const VALID_DATE_KEY_RX = /^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
 const MAX_PLAYERS = 8;
 const MAX_BOTS = 3;
 const MAX_CLOCK_SYNC_RTT_MS = 8000;
@@ -1124,6 +1129,146 @@ function subscribe(fn) {
   return () => listeners.delete(fn);
 }
 
+function rankDailyEntries(entries, myUid = "") {
+  const list = Array.isArray(entries) ? entries.slice() : [];
+  list.sort((a, b) => {
+    const scoreDiff = (Number(b.score) || 0) - (Number(a.score) || 0);
+    if (scoreDiff !== 0) return scoreDiff;
+    const wordDiff = (Number(b.wordCount) || 0) - (Number(a.wordCount) || 0);
+    if (wordDiff !== 0) return wordDiff;
+    const aMs = (Number(a.createdAtMs) || 0) > 0 ? Number(a.createdAtMs) : Number.MAX_SAFE_INTEGER;
+    const bMs = (Number(b.createdAtMs) || 0) > 0 ? Number(b.createdAtMs) : Number.MAX_SAFE_INTEGER;
+    if (aMs !== bMs) return aMs - bMs;
+    return String(a.name || "").localeCompare(String(b.name || ""));
+  });
+  const top = list.slice(0, 100).map((e, idx) => ({ ...e, rank: idx + 1 }));
+  const myEntry = myUid ? (top.find((e) => e.uid === myUid) || null) : null;
+  return { entries: top, myRank: myEntry ? myEntry.rank : 0, myEntry };
+}
+
+async function submitDailyScore({ dateKey, score, wordCount, longest, name, avatarId } = {}) {
+  const dk = String(dateKey || "").trim();
+  if (!VALID_DATE_KEY_RX.test(dk)) {
+    return { ok: false, message: "Invalid daily date key." };
+  }
+  const session = await ensureAnonymousSession();
+  if (!session.ok || !auth || !auth.currentUser || !db) {
+    return { ok: false, offline: true, message: session.message || "Daily rankings unavailable offline." };
+  }
+  const uid = auth.currentUser.uid;
+  const safeName = sanitizeName(name);
+  const safeAvatarId = sanitizeAvatarId(avatarId);
+  const safeWordCount = clampInt(wordCount, 0, 400, 0);
+  const rawLongest = String(longest || "").toLowerCase().replace(/[^a-z]/g, "").slice(0, 24);
+  let safeScore = 0;
+  let safeLongest = "";
+  if (safeWordCount > 0) {
+    safeLongest = rawLongest.length >= 3 ? rawLongest : "word";
+    const maxPts = Math.min(6400, safeWordCount * 16, safeWordCount * Math.max(1, safeLongest.length - 2));
+    safeScore = clampInt(score, safeWordCount, maxPts, safeWordCount);
+  }
+
+  try {
+    const ref = doc(db, "dailyScores", dk, "entries", uid);
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      return { ok: true, alreadySubmitted: true, uid };
+    }
+    await setDoc(ref, {
+      uid,
+      dateKey: dk,
+      name: safeName,
+      avatarId: safeAvatarId,
+      score: safeScore,
+      wordCount: safeWordCount,
+      longest: safeLongest,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    return { ok: true, alreadySubmitted: false, uid };
+  } catch (_) {
+    return { ok: false, message: "Could not sync score right now." };
+  }
+}
+
+async function updateDailyProfile({ dateKey, name, avatarId } = {}) {
+  const dk = String(dateKey || "").trim();
+  if (!auth || !auth.currentUser || !db || !VALID_DATE_KEY_RX.test(dk)) return;
+  try {
+    const uid = auth.currentUser.uid;
+    const ref = doc(db, "dailyScores", dk, "entries", uid);
+    const existing = await getDoc(ref);
+    if (!existing.exists()) return;
+    await updateDoc(ref, {
+      name: sanitizeName(name),
+      avatarId: sanitizeAvatarId(avatarId),
+      updatedAt: serverTimestamp()
+    });
+  } catch (_) {}
+}
+
+async function fetchDailyLeaderboard(dateKey, maxEntries = 100) {
+  const dk = String(dateKey || "").trim();
+  if (!VALID_DATE_KEY_RX.test(dk)) {
+    return { ok: false, entries: [], total: 0, myUid: "", myRank: 0, myEntry: null, message: "Invalid daily date key." };
+  }
+  const session = await ensureAnonymousSession();
+  if (!session.ok || !auth || !auth.currentUser || !db) {
+    return {
+      ok: false,
+      entries: [],
+      total: 0,
+      myUid: "",
+      myRank: 0,
+      myEntry: null,
+      message: session.message || "Daily rankings unavailable offline."
+    };
+  }
+  try {
+    const cap = clampInt(maxEntries, 1, 100, 100);
+    const q = query(collection(db, "dailyScores", dk, "entries"), orderBy("score", "desc"), limit(cap));
+    const snap = await getDocs(q);
+    const list = [];
+    snap.forEach((d) => {
+      const data = d.data() || {};
+      const createdAtMs = (data.createdAt && typeof data.createdAt.toMillis === "function")
+        ? data.createdAt.toMillis()
+        : 0;
+      list.push({
+        uid: typeof data.uid === "string" && data.uid ? data.uid : d.id,
+        dateKey: typeof data.dateKey === "string" ? data.dateKey : dk,
+        name: sanitizeName(data.name || "Player"),
+        avatarId: sanitizeAvatarId(data.avatarId || "shiba_pup"),
+        score: Number(data.score) || 0,
+        wordCount: Number(data.wordCount) || 0,
+        longest: typeof data.longest === "string" ? data.longest : "",
+        createdAtMs
+      });
+    });
+    const myUid = auth.currentUser.uid;
+    const ranked = rankDailyEntries(list, myUid);
+    return {
+      ok: true,
+      dateKey: dk,
+      entries: ranked.entries,
+      total: ranked.entries.length,
+      myUid,
+      myRank: ranked.myRank,
+      myEntry: ranked.myEntry
+    };
+  } catch (_) {
+    return {
+      ok: false,
+      entries: [],
+      total: 0,
+      myUid: "",
+      myRank: 0,
+      myEntry: null,
+      message: "Could not load Daily Ranking right now."
+    };
+  }
+}
+
 window.LiveParty = {
   subscribe,
   getState,
@@ -1144,7 +1289,11 @@ window.LiveParty = {
   isSubmitWindowClosed: () => isLocalSubmitWindowClosed(state.room),
   getSubmitWindowRemainingMs: () => getSubmitWindowRemainingMs(state.room),
   finishRoomRound,
-  returnToRoomLobby
+  returnToRoomLobby,
+  rankDailyEntries,
+  submitDailyScore,
+  updateDailyProfile,
+  fetchDailyLeaderboard
 };
 
 async function init() {

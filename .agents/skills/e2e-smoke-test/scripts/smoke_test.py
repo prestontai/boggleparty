@@ -347,17 +347,17 @@ def run_e2e_checks(base_url: str) -> None:
             page.click("#btnLobbyOpenAch")
             assert_visible(page, "#screenAchievements")
             assert_visible(page, "#btnHeaderLobby")
-            assert page.locator("#achievementsGrid > *").count() == 100, "Expected 100 achievements in 'all' view"
+            assert page.locator("#achievementsGrid > *").count() == 120, "Expected 120 achievements in 'all' view"
             assert_no_overflow(page, "achievements screen mobile")
-            for cat in ("easy", "difficult", "grindy", "silly", "live"):
+            for cat in ("easy", "difficult", "grindy", "silly", "live", "daily"):
                 page.click(f'#achFilterGroup [data-afilter="{cat}"]')
                 cnt = page.locator("#achievementsGrid > *").count()
                 assert cnt == 20, f"Expected 20 achievements in '{cat}' filter, got {cnt}"
             page.click('#achFilterGroup [data-afilter="all"]')
-            assert page.locator("#achievementsGrid > *").count() == 100, "Expected 100 achievements after reset to 'all'"
+            assert page.locator("#achievementsGrid > *").count() == 120, "Expected 120 achievements after reset to 'all'"
             page.click("#btnAchBack")
             assert_visible(page, "#screenLobby")
-            print("PASS [4/11]: Achievements Screen (100 total, 20 per category filter)")
+            print("PASS [4/11]: Achievements Screen (120 total, 20 per category filter)")
 
             # 5. Party Mode Full Gameplay Loop
             page.click('#modeGroup [data-mode="party"]')
@@ -554,8 +554,19 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#screenLobby")
             print(f"PASS [7/11]: Survival Mode Core Experience (Hard tier, scaling drain, blinking swap warn={warn_cnt}, word='{surv_word}')")
 
-            # 8. Daily Puzzle Core Experience
+            # 8. Daily Puzzle Core Experience & Top 100 Ranking
             page.click('#modeGroup [data-mode="daily"]')
+            assert_visible(page, "#btnOpenDailyLeaderboard")
+            assert_in_viewport(page, "#btnStartGame", "daily lobby mobile")
+            assert_no_overflow(page, "daily lobby mobile")
+            page.click("#btnOpenDailyLeaderboard")
+            assert_visible(page, "#dailyLeaderboardModal")
+            assert_visible(page, "#dailyLbTabToday")
+            assert_visible(page, "#dailyLbTabYesterday")
+            assert_no_overflow(page, "daily leaderboard modal mobile")
+            page.click("#btnCloseDailyLb")
+            assert_hidden(page, "#dailyLeaderboardModal")
+
             page.click("#btnStartGame")
             assert_visible(page, "#screenGame")
             assert page.evaluate("() => State.activeGridSize === 4"), "Expected State.activeGridSize === 4 in Daily mode"
@@ -573,9 +584,104 @@ def run_e2e_checks(base_url: str) -> None:
             assert page.evaluate("() => State.foundWords.length === 1"), f"Daily swipe failed for '{daily_word}'"
             page.click("#btnEndNow")
             assert_visible(page, "#screenScoreboard")
+            assert_visible(page, "#dailyRankCard")
+            assert_no_overflow(page, "daily scoreboard mobile")
+
+            rank_ok = page.evaluate(
+                """() => {
+                  const sample = [
+                    { uid: "c", name: "Carl", score: 50, wordCount: 10, createdAtMs: 300 },
+                    { uid: "b", name: "Bea", score: 50, wordCount: 10, createdAtMs: 100 },
+                    { uid: "d", name: "Dan", score: 50, wordCount: 12, createdAtMs: 500 },
+                    { uid: "a", name: "Ace", score: 80, wordCount: 15, createdAtMs: 900 },
+                    { uid: "e", name: "Abe", score: 50, wordCount: 10, createdAtMs: 100 }
+                  ];
+                  const res = DailyLeaderboardUI.rankEntries(sample, "b");
+                  const order = res.entries.map(x => x.uid).join(",");
+                  const big = Array.from({ length: 125 }, (_, i) => ({
+                    uid: "u" + i, name: "P" + i, score: i, wordCount: 1, createdAtMs: 1000
+                  }));
+                  const capped = DailyLeaderboardUI.rankEntries(big, "u124");
+                  return order === "a,d,e,b,c" && res.myRank === 4 && capped.entries.length === 100 && capped.myRank === 1;
+                }"""
+            )
+            assert rank_ok, "DailyLeaderboardUI.rankEntries tie-break or Top-100 cap failed"
+
+            daily_ach_res = page.evaluate(
+                """() => {
+                  const KEY = "poggle_party_achievements_v1";
+                  const prev = localStorage.getItem(KEY);
+                  try {
+                    localStorage.removeItem(KEY);
+                    const r1 = AchievementsStore.evaluateRound({
+                      mode: "daily",
+                      gridSize: 4,
+                      durationSec: 90,
+                      minLen: 3,
+                      botSkill: "sharp",
+                      score: 78,
+                      wordCount: 22,
+                      longWordsCount: 2,
+                      uniqueCount: 0,
+                      longestLen: 7,
+                      maxStreak: 2,
+                      isPartyWin: false,
+                      beatHardBots: false,
+                      winMargin: -1,
+                      playerCount: 1,
+                      dailyStreak: 3,
+                      dailyTotalDays: 3,
+                      dailyReplayBeat: true,
+                      dailyIsWeekend: true,
+                      rotates: 0,
+                      hints: 0,
+                      pauses: 0,
+                      invalids: 0,
+                      dupes: 0,
+                      maxSameStart: 2,
+                      foundQu: false,
+                      foundRare: false,
+                      foundPalindrome: false,
+                      foundVowelHeavy: false,
+                      foundDoubleLetter: false,
+                      foundPluralPair: false,
+                      usedKeyboard: false
+                    });
+                    const r2 = AchievementsStore.evaluateDailyRank({ dateKey: "2026-12-23", rank: 1, totalPlayers: 5 });
+                    return [...r1, ...r2].map(a => a.id).filter(id => id.startsWith("daily_"));
+                  } finally {
+                    if (prev === null) localStorage.removeItem(KEY);
+                    else localStorage.setItem(KEY, prev);
+                    AchievementsStore.renderDockCount();
+                  }
+                }"""
+            )
+            expected_daily_ids = {
+                "daily_1",
+                "daily_play_3",
+                "daily_streak_3",
+                "daily_score_40",
+                "daily_score_75",
+                "daily_words_20",
+                "daily_long_7",
+                "daily_clean",
+                "daily_no_hint",
+                "daily_replay_beat",
+                "daily_weekend",
+                "daily_rank_join",
+                "daily_rank_top10",
+                "daily_rank_podium",
+                "daily_rank_1",
+            }
+            unlocked_daily_ids = set(daily_ach_res)
+            missing_daily = sorted(expected_daily_ids - unlocked_daily_ids)
+            unexpected_daily = sorted(unlocked_daily_ids - expected_daily_ids)
+            assert not missing_daily, f"Missing unlocked Daily achievements: {missing_daily} (got {sorted(unlocked_daily_ids)})"
+            assert not unexpected_daily, f"Unexpected unlocked Daily achievements: {unexpected_daily}"
+
             page.click("#btnBackLobby")
             assert_visible(page, "#screenLobby")
-            print(f"PASS [8/11]: Daily Puzzle Core Experience (deterministic board, word='{daily_word}')")
+            print(f"PASS [8/11]: Daily Puzzle Core Experience (Top 100 modal & card, tie-break/cap, daily achievements, word='{daily_word}')")
 
             # 9. Stats, History, Reload Persistence & Mode Filters
             page.reload(wait_until="domcontentloaded")

@@ -223,6 +223,20 @@
         if (window.LiveParty && typeof window.LiveParty.updateMyProfile === "function") {
           try { window.LiveParty.updateMyProfile({ name: currentNickname, avatarId: currentId }); } catch (_) {}
         }
+        if (
+          window.LiveParty
+          && typeof window.LiveParty.updateDailyProfile === "function"
+          && typeof getTodayDateKey === "function"
+          && typeof DailyStore !== "undefined"
+          && typeof DailyStore.getDayRecord === "function"
+        ) {
+          try {
+            const today = getTodayDateKey();
+            if (DailyStore.getDayRecord(today)) {
+              window.LiveParty.updateDailyProfile({ dateKey: today, name: currentNickname, avatarId: currentId });
+            }
+          } catch (_) {}
+        }
       }
 
       function setNickname(raw) {

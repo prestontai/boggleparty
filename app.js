@@ -1853,6 +1853,12 @@
         const liveHumanCount = isLiveRound ? players.filter(p => p.isHuman).length : 0;
         const liveBotCount = isLiveRound ? players.filter(p => !p.isHuman).length : 0;
 
+        const [dy, dm, dd] = (State.config.mode === "daily" && State.dailyDateKey)
+          ? State.dailyDateKey.split("-").map(Number)
+          : [0, 0, 0];
+        const dailyDow = dy ? new Date(dy, dm - 1, dd).getDay() : -1;
+        const dailyIsWeekend = dailyDow === 0 || dailyDow === 6;
+
         const newlyUnlocked = AchievementsStore.evaluateRound({
           mode: State.config.mode,
           gridSize: logicalGridSize,
@@ -1870,6 +1876,9 @@
           winMargin,
           playerCount: players.length,
           dailyStreak: dailyMeta ? dailyMeta.streak : 0,
+          dailyTotalDays: dailyMeta ? dailyMeta.totalDays : DailyStore.getTotalDaysCompleted(),
+          dailyReplayBeat: !!(dailyMeta && dailyMeta.beatFirstOnReplay),
+          dailyIsWeekend,
           rotates: State.rotatesThisRound,
           hints: State.hintsThisRound,
           pauses: State.pausesThisRound,
@@ -1903,6 +1912,20 @@
           }
         }
         els.scoreboardStatsLine.textContent = `You found ${youObj.words.length} of ${State.solvedWords.size} possible words${isNewBest ? " · 🏆 New Personal Best!" : ""}`;
+      }
+
+      const dailyRankCard = document.getElementById("dailyRankCard");
+      const isDailyBoard = State.config.mode === "daily";
+      if (dailyRankCard) dailyRankCard.classList.toggle("hidden", !isDailyBoard);
+      if (els.podiumGrid) {
+        els.podiumGrid.classList.toggle("flex-1", !isDailyBoard);
+        els.podiumGrid.classList.toggle("md:grid", !isDailyBoard);
+        els.podiumGrid.classList.toggle("md:grid-cols-2", !isDailyBoard);
+        els.podiumGrid.classList.toggle("shrink-0", isDailyBoard);
+        els.podiumGrid.classList.toggle("max-h-[42%]", isDailyBoard);
+      }
+      if (isDailyBoard && (shouldRecord || !isLiveRefresh) && typeof DailyLeaderboardUI !== "undefined") {
+        DailyLeaderboardUI.syncAndLoadForScoreboard(State.dailyDateKey);
       }
 
       if (isLiveRefresh) return;
@@ -2525,6 +2548,7 @@
     HistoryStore.renderLobbyStrip();
     AchievementsStore.renderDockCount();
     DailyStore.renderLobbyBadge();
+    if (typeof DailyLeaderboardUI !== "undefined") DailyLeaderboardUI.bindModalEvents();
 
     // Safe in-place asset refresh: fetches latest index.html & manifest.json and updates SW cache
     // WITHOUT clearing localStorage scores/history/achievements or deleting offline assets if offline.
@@ -2639,10 +2663,19 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v67";
+    const APP_VERSION = "v68";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v68",
+        date: "Dec 23, 2026",
+        title: "Daily Top 100 Ranking & Daily Achievements (120 Total)",
+        items: [
+          "Added Daily Top 100 ranking (Today & Yesterday tabs, official 1st-try score per day, live scoreboard card)",
+          "Added 20 new Daily Puzzle achievements in the Trophy Room (120 total across 6 categories)"
+        ]
+      },
       {
         version: "v67",
         date: "Dec 23, 2026",

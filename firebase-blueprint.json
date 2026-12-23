@@ -218,6 +218,77 @@
         "score",
         "updatedAt"
       ]
+    },
+    "DailyScoreEntry": {
+      "title": "Daily Puzzle Official Score Entry",
+      "description": "Write-once official first-attempt Daily Puzzle score for a player on a given dateKey, used for the Daily Top 100 ranking. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated player UID matching document ID (immutable)",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Puzzle date key matching path (valid calendar YYYY-MM-DD in 2020-2099; create restricted to -48h/+24h of server request.time, immutable)",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display nickname (1 to 10 printable ASCII characters, non-blank, no HTML/control/bidi chars)",
+          "minLength": 1,
+          "maxLength": 10,
+          "pattern": "^[ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]{1,10}$"
+        },
+        "avatarId": {
+          "type": "string",
+          "description": "Cartoon avatar identifier",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+        },
+        "score": {
+          "type": "integer",
+          "description": "Official first-attempt score (0-6400, <= wordCount * 16, <= wordCount * (longest.length - 2) and >= wordCount when wordCount > 0, immutable)",
+          "minimum": 0,
+          "maximum": 6400
+        },
+        "wordCount": {
+          "type": "integer",
+          "description": "Official first-attempt word count (0-400, immutable)",
+          "minimum": 0,
+          "maximum": 400
+        },
+        "longest": {
+          "type": "string",
+          "description": "Longest valid lowercase ASCII word found (0-24 chars; empty when wordCount == 0, >= 3 chars when > 0, immutable)",
+          "maxLength": 24,
+          "pattern": "^[a-z]{0,24}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Firestore server timestamp of official submission (immutable; stored natively as Timestamp)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Firestore server timestamp of last profile/entry update (equals request.time; stored natively as Timestamp)"
+        }
+      },
+      "required": [
+        "uid",
+        "dateKey",
+        "name",
+        "avatarId",
+        "score",
+        "wordCount",
+        "longest",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -232,6 +303,10 @@
     "/rooms/{roomCode}/submissions/{playerUid}": {
       "schema": "RoomSubmission",
       "description": "Sealed per-player final words subcollection (readable by owner, by room members who already submitted for current boardNum, or after submit window closes; atomically written with RoomPlayer)"
+    },
+    "/dailyScores/{dateKey}/entries/{playerUid}": {
+      "schema": "DailyScoreEntry",
+      "description": "Write-once Daily Puzzle official first-attempt scores for Top 100 leaderboard (authenticated get/list with limit 1-100, owner-only create and profile-only update, no delete)"
     }
   }
 }

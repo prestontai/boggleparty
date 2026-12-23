@@ -46,11 +46,25 @@ rules_version = '2';
 //   - score: int (required, 0-99999, <= wordCount * 24)
 //   - updatedAt: timestamp (required, equals request.time on create/update)
 //
-// Security note (Live Play — client-direct Firestore, no server-side adjudication):
-//   Because Live Play uses client-direct Firestore with no Cloud Functions /
-//   Admin SDK, board-path legality, dictionary membership, and liveScore
-//   calculation remain client-trusted (live in-game roster scores can be
-//   inflated up to liveWordCount * 24; playing -> finished and playing -> lobby
+// Collection: dailyScores/{dateKey}/entries
+// Document ID: {playerUid} — authenticated player's UID (write-once official 1st attempt per day)
+// Fields (9 total, PII-free):
+//   - uid: string (required, immutable, matches document ID, 1-128 chars)
+//   - dateKey: string (required, immutable, matches path YYYY-MM-DD in 2020-2099)
+//   - name: string (required, printable ASCII 1-10 chars excluding HTML/control/bidi, non-blank)
+//   - avatarId: string (required, ^[a-zA-Z0-9_-]{1,32}$)
+//   - score: int (required, immutable, 0-6400, <= wordCount * 16; >= wordCount when wordCount > 0)
+//   - wordCount: int (required, immutable, 0-400)
+//   - longest: string (required, immutable, ^[a-z]{0,24}$; '' when wordCount == 0, >= 3 chars when > 0)
+//   - createdAt: timestamp (required, immutable, equals request.time on create)
+//   - updatedAt: timestamp (required, equals request.time on create/update)
+//
+// Security note (Live Play & Daily Top 100 — client-direct Firestore, no server-side adjudication):
+//   Because Live Play and Daily Rankings use client-direct Firestore with no
+//   Cloud Functions / Admin SDK, board-path legality, dictionary membership, and
+//   liveScore / daily score calculation remain client-trusted (live in-game
+//   roster scores can be inflated up to liveWordCount * 24; daily scores up to
+//   wordCount * 16 and capped at 6400; playing -> finished and playing -> lobby
 //   require >= 2s elapsed, while finished -> lobby is immediate so hosts can
 //   return to the lobby cleanly). Sealing plaintext wordsCsv in
 //   /submissions/{playerUid} blocks word-sniping during the post-round window
@@ -102,6 +116,13 @@ rules_version = '2';
 //   - delete:   Owner when room no longer exists, OR sole host deleting self atomically with room deletion,
 //               OR host cleaning up a non-member orphan doc in 'lobby' or as sole remaining member.
 //
+// /dailyScores/{dateKey}/entries/{playerUid}
+//   - get:    Authenticated user for a valid dateKey (YYYY-MM-DD in 2020-2099)
+//   - list:   Authenticated user for a valid dateKey with request.query.limit between 1 and 100
+//   - create: Owner only, valid schema, createdAt/updatedAt == request.time (write-once official score)
+//   - update: Owner only, profile-only (name, avatarId, updatedAt); score/wordCount/longest/uid/dateKey/createdAt immutable
+//   - delete: Denied (false)
+//
 // Default: Deny all other paths.
 // ===============================================================
 
@@ -136,6 +157,57 @@ service cloud.firestore {
 
     function areImmutableFieldsUnchanged(fields) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string
+        && dateKey.matches('^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$');
+    }
+
+    function isCurrentDailyDate(dateKey) {
+      return isValidDateKey(dateKey)
+        && timestamp.date(int(dateKey[0:4]), int(dateKey[5:7]), int(dateKey[8:10])) >= request.time - duration.value(48, 'h')
+        && timestamp.date(int(dateKey[0:4]), int(dateKey[5:7]), int(dateKey[8:10])) <= request.time + duration.value(24, 'h');
+    }
+
+    function isValidDailyEntry(data, dateKey, playerUid) {
+      return data.keys().hasAll([
+          'uid', 'dateKey', 'name', 'avatarId', 'score', 'wordCount',
+          'longest', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'dateKey', 'name', 'avatarId', 'score', 'wordCount',
+          'longest', 'createdAt', 'updatedAt'
+        ])
+        && isValidDateKey(dateKey)
+        && data.dateKey is string
+        && data.dateKey == dateKey
+        && data.uid is string
+        && data.uid == playerUid
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.name is string
+        && data.name.matches('^[ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]{1,10}$')
+        && data.name.trim().size() >= 1
+        && data.avatarId is string
+        && data.avatarId.matches('^[a-zA-Z0-9_-]{1,32}$')
+        && data.wordCount is int
+        && data.wordCount >= 0 && data.wordCount <= 400
+        && data.score is int
+        && data.score >= 0 && data.score <= 6400
+        && data.score <= data.wordCount * 16
+        && data.longest is string
+        && data.longest.matches('^[a-z]{0,24}$')
+        && (
+          (data.wordCount == 0 && data.score == 0 && data.longest == '')
+          || (
+            data.wordCount > 0
+            && data.score >= data.wordCount
+            && data.longest.size() >= 3
+            && data.score <= data.wordCount * (data.longest.size() - 2)
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isSubmitWindowOpen(room) {
@@ -560,6 +632,30 @@ service cloud.firestore {
 
         allow delete: if canDeleteSubmissionDoc(roomCode, playerUid);
       }
+    }
+
+    match /dailyScores/{dateKey}/entries/{playerUid} {
+      allow get: if isAuthenticated() && isValidDateKey(dateKey);
+
+      allow list: if isAuthenticated()
+        && isValidDateKey(dateKey)
+        && request.query.limit is int
+        && request.query.limit >= 1
+        && request.query.limit <= 100;
+
+      allow create: if isOwner(playerUid)
+        && isCurrentDailyDate(dateKey)
+        && isValidDailyEntry(request.resource.data, dateKey, playerUid)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isOwner(playerUid)
+        && isValidDailyEntry(request.resource.data, dateKey, playerUid)
+        && areImmutableFieldsUnchanged(['uid', 'dateKey', 'score', 'wordCount', 'longest', 'createdAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'avatarId', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
     }
 
     match /{document=**} {
