@@ -2932,10 +2932,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v75";
+    const APP_VERSION = "v76";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v76",
+        date: "Dec 23, 2026",
+        title: "Live Play Copy Polish",
+        items: [
+          "Updated Live Play subtitle to say Online"
+        ]
+      },
       {
         version: "v75",
         date: "Dec 23, 2026",
@@ -3037,7 +3045,7 @@
         date: "Dec 22, 2026",
         title: "Live Play (Online Multiplayer)",
         items: [
-          "Host or join live Party Rooms over Wi-Fi or cellular with QR code scan, image upload, or invite link (2–8 players + 0–3 optional bots)",
+          "Host or join live Party Rooms online with QR code scan, image upload, or invite link (2–8 players + 0–3 optional bots)",
           "Synced 3-2-1 round countdown, live mid-round leaderboard, and true 2× Unique word bonuses on the scoreboard"
         ]
       },
