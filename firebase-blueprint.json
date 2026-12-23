@@ -78,6 +78,16 @@
           "enum": ["casual", "sharp", "pro"],
           "maxLength": 16
         },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether room appears in Open Rooms listing while in lobby (immutable; private rooms are joinable only via code, link, or QR)"
+        },
+        "tzOffsetMin": {
+          "type": "integer",
+          "description": "Host UTC offset minutes from Date.getTimezoneOffset() for local ordering of open lobbies (immutable, -840 to 840)",
+          "minimum": -840,
+          "maximum": 840
+        },
         "createdAt": {
           "type": "string",
           "description": "Firestore server timestamp when room was created (immutable; stored natively as Timestamp)"
@@ -101,6 +111,8 @@
         "timerSec",
         "botCount",
         "botSkill",
+        "isPublic",
+        "tzOffsetMin",
         "createdAt",
         "updatedAt"
       ]
@@ -310,7 +322,7 @@
   "firestore": {
     "/rooms/{roomCode}": {
       "schema": "Room",
-      "description": "Live Party Rooms accessible by 6-character room code when non-existent, in lobby, or caller is in memberIds (list restricted to memberIds)"
+      "description": "Live Party Rooms accessible by 6-character room code when non-existent, in lobby, or caller is in memberIds; list allowed for memberIds OR public lobby rooms (status == 'lobby' && isPublic == true, limit 1-30)"
     },
     "/rooms/{roomCode}/players/{playerUid}": {
       "schema": "RoomPlayer",

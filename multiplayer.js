@@ -12,6 +12,7 @@ import {
   getDoc,
   getDocs,
   query,
+  where,
   orderBy,
   limit,
   setDoc,
@@ -39,6 +40,7 @@ const VALID_WORD_RX = /^[a-z]{3,24}$/;
 const VALID_DATE_KEY_RX = /^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
 const MAX_PLAYERS = 8;
 const MAX_BOTS = 3;
+const OPEN_ROOM_MAX_AGE_MS = 20 * 60 * 1000;
 const MAX_CLOCK_SYNC_RTT_MS = 8000;
 const MAX_CLOCK_OFFSET_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_BASE_URL = "https://prestontai.github.io/poggleparty/";
@@ -602,6 +604,13 @@ async function createRoom(opts = {}) {
   const timerSec = [30, 60, 90, 120, 180].includes(Number(opts.timerSec)) ? Number(opts.timerSec) : 90;
   const botCount = clampInt(opts.botCount, 0, MAX_BOTS, 0);
   const botSkill = ["casual", "sharp", "pro"].includes(opts.botSkill) ? opts.botSkill : "sharp";
+  const isPublic = opts.isPublic !== false;
+  const tzOffsetMin = clampInt(
+    opts.tzOffsetMin !== undefined ? opts.tzOffsetMin : new Date().getTimezoneOffset(),
+    -840,
+    840,
+    0
+  );
   const name = sanitizeName(opts.name);
   const avatarId = sanitizeAvatarId(opts.avatarId);
 
@@ -640,6 +649,8 @@ async function createRoom(opts = {}) {
     timerSec,
     botCount,
     botSkill,
+    isPublic,
+    tzOffsetMin,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
   };
@@ -1335,6 +1346,109 @@ async function fetchDailyLeaderboard(dateKey, maxEntries = 100) {
   }
 }
 
+function sortAndFilterOpenRooms(rooms, opts = {}) {
+  const nowMs = opts.nowMs !== undefined ? Number(opts.nowMs) : Date.now();
+  const myTz = opts.myTzOffsetMin !== undefined ? Number(opts.myTzOffsetMin) : new Date().getTimezoneOffset();
+  const myUid = typeof opts.myUid === "string" ? opts.myUid : "";
+  const maxAgeMs = opts.maxAgeMs !== undefined ? Number(opts.maxAgeMs) : OPEN_ROOM_MAX_AGE_MS;
+  const list = Array.isArray(rooms) ? rooms : [];
+
+  const filtered = [];
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    if (!r || r.status !== "lobby" || r.isPublic !== true) continue;
+    const members = Array.isArray(r.memberIds) ? r.memberIds : [];
+    if (myUid && members.includes(myUid)) continue;
+    const humanCount = members.length;
+    const botCount = clampInt(r.botCount, 0, MAX_BOTS, 0);
+    const totalSlots = humanCount + botCount;
+    if (totalSlots >= MAX_PLAYERS) continue;
+    const updatedAtMs = Number(r.updatedAtMs) || 0;
+    if (updatedAtMs <= 0 || (nowMs - updatedAtMs) > maxAgeMs) continue;
+    filtered.push({
+      roomCode: String(r.roomCode || ""),
+      hostUid: String(r.hostUid || ""),
+      hostName: typeof r.hostName === "string" ? r.hostName : "",
+      hostAvatarId: typeof r.hostAvatarId === "string" ? r.hostAvatarId : "",
+      memberIds: members.slice(),
+      humanCount,
+      botCount,
+      totalSlots,
+      gridSize: Number(r.gridSize) || 4,
+      minLen: Number(r.minLen) || 3,
+      timerSec: Number(r.timerSec) || 90,
+      botSkill: typeof r.botSkill === "string" ? r.botSkill : "sharp",
+      isPublic: true,
+      tzOffsetMin: clampInt(r.tzOffsetMin, -840, 840, 0),
+      updatedAtMs
+    });
+  }
+
+  filtered.sort((a, b) => {
+    const aDist = Math.abs(a.tzOffsetMin - myTz);
+    const bDist = Math.abs(b.tzOffsetMin - myTz);
+    if (aDist !== bDist) return aDist - bDist;
+    if (b.updatedAtMs !== a.updatedAtMs) return b.updatedAtMs - a.updatedAtMs;
+    return a.roomCode.localeCompare(b.roomCode);
+  });
+  return filtered;
+}
+
+async function fetchOpenRooms(maxRooms = 30) {
+  const session = await ensureAnonymousSession();
+  if (!session.ok || !auth || !auth.currentUser || !db) {
+    return {
+      ok: false,
+      rooms: [],
+      message: session.message || "Open rooms unavailable offline."
+    };
+  }
+  try {
+    const cap = clampInt(maxRooms, 1, 30, 30);
+    const q = query(
+      collection(db, "rooms"),
+      where("status", "==", "lobby"),
+      where("isPublic", "==", true),
+      limit(cap)
+    );
+    const snap = await getDocs(q);
+    const raw = [];
+    snap.forEach((d) => {
+      const data = d.data() || {};
+      const updatedAtMs = (data.updatedAt && typeof data.updatedAt.toMillis === "function")
+        ? data.updatedAt.toMillis()
+        : 0;
+      raw.push({
+        ...data,
+        roomCode: typeof data.roomCode === "string" && data.roomCode ? data.roomCode : d.id,
+        updatedAtMs
+      });
+    });
+    const filtered = sortAndFilterOpenRooms(raw, {
+      nowMs: getServerNowMs(),
+      myTzOffsetMin: new Date().getTimezoneOffset(),
+      myUid: auth.currentUser.uid,
+      maxAgeMs: OPEN_ROOM_MAX_AGE_MS
+    });
+    const hostProfiles = await fetchProfilesByUids(filtered.map((r) => r.hostUid));
+    const rooms = filtered.map((r) => {
+      const prof = r.hostUid ? hostProfiles.get(r.hostUid) : null;
+      return {
+        ...r,
+        hostName: sanitizeName((prof && prof.name) || "Host"),
+        hostAvatarId: sanitizeAvatarId((prof && prof.avatarId) || "shiba_pup")
+      };
+    });
+    return { ok: true, rooms };
+  } catch (_) {
+    return {
+      ok: false,
+      rooms: [],
+      message: "Could not load open rooms right now."
+    };
+  }
+}
+
 window.LiveParty = {
   subscribe,
   getState,
@@ -1357,6 +1471,8 @@ window.LiveParty = {
   getSubmitWindowRemainingMs: () => getSubmitWindowRemainingMs(state.room),
   finishRoomRound,
   returnToRoomLobby,
+  sortAndFilterOpenRooms,
+  fetchOpenRooms,
   rankDailyEntries,
   resolveDailyEntriesWithProfiles,
   submitDailyScore,

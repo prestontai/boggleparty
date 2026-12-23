@@ -14,7 +14,9 @@ const LiveRoomController = (() => {
     players: [],
     isHost: false
   };
-  let activeTab = "host";
+  let activeTab = "join";
+  let selectedRoomPublic = true;
+  let openRoomsFetchSeq = 0;
   let pendingRoomCode = "";
   let pendingJoinAttempted = false;
   let activeRoundKey = "";
@@ -207,9 +209,70 @@ const LiveRoomController = (() => {
     }, 2800);
   }
 
+  function renderOpenRooms(rooms, message = "") {
+    const listEl = document.getElementById("openRoomsList");
+    const countEl = document.getElementById("openRoomsCount");
+    if (!listEl) return;
+    if (countEl) {
+      countEl.textContent = Array.isArray(rooms) && rooms.length > 0 ? String(rooms.length) : "";
+    }
+    if (message) {
+      listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">${escapeHtml(message)}</div>`;
+      return;
+    }
+    if (!Array.isArray(rooms) || !rooms.length) {
+      listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">No open rooms right now — create one on Host!</div>`;
+      return;
+    }
+    listEl.innerHTML = rooms.map(r => {
+      const ruleText = `${Number(r.gridSize) || 4}×${Number(r.gridSize) || 4} · ${Number(r.timerSec) || 90}s · ${Number(r.minLen) || 3}+`;
+      const botsNote = r.botCount > 0 ? ` · +${r.botCount}B` : "";
+      return `
+        <div class="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#170b42]/80 px-2.5 py-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#2d0854]">${getAvatarSvg(r.hostAvatarId)}</span>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="truncate text-xs font-black text-white">${escapeHtml(r.hostName || "Host")}</span>
+                <span class="shrink-0 rounded bg-white/10 px-1 py-0.2 text-[9px] font-bold text-[#ffe600] tabular-nums">${Number(r.totalSlots) || 1}/${MAX_PLAYERS}</span>
+              </div>
+              <div class="truncate text-[10px] font-semibold text-purple-200/80">${ruleText}${botsNote}</div>
+            </div>
+          </div>
+          <button type="button" data-join-room-code="${escapeHtml(r.roomCode)}" class="bp-cta font-display shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold">Join</button>
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function loadOpenRooms() {
+    if (isInRoom()) return;
+    const seq = ++openRoomsFetchSeq;
+    const listEl = document.getElementById("openRoomsList");
+    if (listEl) {
+      listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">Checking open rooms…</div>`;
+    }
+    if (!window.LiveParty || typeof window.LiveParty.fetchOpenRooms !== "function") {
+      renderOpenRooms([], "Open rooms available when online.");
+      return;
+    }
+    const res = await window.LiveParty.fetchOpenRooms(30);
+    if (seq !== openRoomsFetchSeq) return;
+    if (res && res.ok) {
+      renderOpenRooms(res.rooms || []);
+    } else {
+      renderOpenRooms([], (res && res.message) || "Could not load open rooms right now.");
+    }
+  }
+
   function setTab(tab) {
-    activeTab = tab === "join" ? "join" : "host";
-    if (activeTab !== "join") stopScanner();
+    if (isInRoom()) {
+      activeTab = "host";
+      stopScanner();
+    } else {
+      activeTab = tab === "host" ? "host" : "join";
+      if (activeTab !== "join") stopScanner();
+    }
     const tHost = document.getElementById("partyTabHost");
     const tJoin = document.getElementById("partyTabJoin");
     const pHost = document.getElementById("partyPanelHost");
@@ -218,7 +281,11 @@ const LiveRoomController = (() => {
     if (tJoin) tJoin.classList.toggle("active", activeTab === "join");
     if (pHost) pHost.classList.toggle("hidden", activeTab !== "host");
     if (pJoin) pJoin.classList.toggle("hidden", activeTab !== "join");
-    if (activeTab === "host") renderUI();
+    if (activeTab === "host") {
+      renderUI();
+    } else {
+      loadOpenRooms();
+    }
   }
 
   function setRuleButtonsDisabled(disabled) {
@@ -315,6 +382,29 @@ const LiveRoomController = (() => {
       }
     }
 
+    const tabBar = document.getElementById("partyTabBar");
+    if (tabBar) tabBar.classList.toggle("hidden", inRoom);
+    const closeBtn = document.getElementById("btnClosePartyRoom");
+    if (closeBtn) {
+      if (inRoom) {
+        closeBtn.textContent = "To Lobby";
+        closeBtn.className = "rounded-lg border border-[#32f58c]/55 bg-[#32f58c]/20 px-2.5 py-1 text-xs font-extrabold text-[#32f58c] hover:bg-[#32f58c]/30";
+      } else {
+        closeBtn.textContent = "✕";
+        closeBtn.className = "rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-extrabold text-white hover:bg-white/20";
+      }
+    }
+    const pHost = document.getElementById("partyPanelHost");
+    const pJoin = document.getElementById("partyPanelJoin");
+    if (inRoom) {
+      activeTab = "host";
+      if (pHost) pHost.classList.remove("hidden");
+      if (pJoin) pJoin.classList.add("hidden");
+    } else {
+      if (pHost) pHost.classList.toggle("hidden", activeTab !== "host");
+      if (pJoin) pJoin.classList.toggle("hidden", activeTab !== "join");
+    }
+
     const hostIntro = document.getElementById("partyHostIntro");
     const activeRoomBox = document.getElementById("partyActiveRoom");
     if (hostIntro) hostIntro.classList.toggle("hidden", inRoom);
@@ -332,7 +422,8 @@ const LiveRoomController = (() => {
       const rulesEl = document.getElementById("roomRulesSummary");
       if (rulesEl) {
         const sk = formatBotSkillLabel(room.botSkill);
-        rulesEl.textContent = `Party · ${room.gridSize}×${room.gridSize} · ${room.timerSec}s · ${room.minLen}+ · ${humanCount}P${botCount ? ` + ${botCount} ${sk} Bot${botCount > 1 ? "s" : ""}` : ""}`;
+        const visLabel = room.isPublic === false ? "🔒 Private" : "🌐 Public";
+        rulesEl.textContent = `${visLabel} · ${room.gridSize}×${room.gridSize} · ${room.timerSec}s · ${room.minLen}+ · ${humanCount}P${botCount ? ` + ${botCount} ${sk} Bot${botCount > 1 ? "s" : ""}` : ""}`;
       }
       const shareBtn = document.getElementById("btnNativeShareRoom");
       if (shareBtn) shareBtn.classList.toggle("hidden", typeof navigator.share !== "function");
@@ -910,40 +1001,7 @@ const LiveRoomController = (() => {
     scanTimer = setTimeout(tick, 200);
   }
 
-  function scanImageFile(file) {
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = async () => {
-      let decoded = null;
-      try {
-        if (typeof BarcodeDetector !== "undefined") {
-          try {
-            const det = new BarcodeDetector({ formats: ["qr_code"] });
-            const hits = await det.detect(img);
-            if (hits && hits.length > 0 && hits[0].rawValue) decoded = hits[0].rawValue;
-          } catch (_) {}
-        }
-        if (!decoded && typeof QRCode !== "undefined") {
-          decoded = QRCode.decodeImageElement(img);
-        }
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-      if (!decoded) {
-        showStatus("roomJoinStatus", "No QR code detected in that image — try a clearer photo or room code.", true);
-        return;
-      }
-      handleDecodedText(decoded);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      showStatus("roomJoinStatus", "Could not read that image file.", true);
-    };
-    img.src = url;
-  }
-
-  function openModal(tab = "host") {
+  function openModal(tab) {
     wireEvents();
     const modal = document.getElementById("partyRoomModal");
     if (!modal) return;
@@ -951,7 +1009,8 @@ const LiveRoomController = (() => {
     if (jStatus) jStatus.classList.add("hidden");
     const aStatus = document.getElementById("partyAuthStatus");
     if (aStatus && !lpState.initError && !lpState.authError) aStatus.classList.add("hidden");
-    setTab(tab);
+    const targetTab = tab || (isInRoom() ? "host" : "join");
+    setTab(targetTab);
     modal.classList.remove("hidden");
     renderUI();
     if (window.LiveParty && !lpState.user && typeof window.LiveParty.ensureSession === "function") {
@@ -1013,7 +1072,7 @@ const LiveRoomController = (() => {
       if (el) el.addEventListener("click", fn);
     };
 
-    bind("btnOpenPartyRoom", () => openModal("host"));
+    bind("btnOpenPartyRoom", () => openModal());
     bind("btnPartyOpenQr", () => openModal("host"));
     bind("btnClosePartyRoom", closeModal);
     const modal = document.getElementById("partyRoomModal");
@@ -1021,6 +1080,24 @@ const LiveRoomController = (() => {
 
     bind("partyTabHost", () => setTab("host"));
     bind("partyTabJoin", () => setTab("join"));
+
+    const visGroup = document.getElementById("roomVisibilityGroup");
+    const visHint = document.getElementById("roomVisibilityHint");
+    if (visGroup) {
+      visGroup.querySelectorAll("[data-room-vis]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedRoomPublic = btn.dataset.roomVis !== "private";
+          visGroup.querySelectorAll("[data-room-vis]").forEach(b => {
+            b.classList.toggle("active", (b.dataset.roomVis !== "private") === selectedRoomPublic);
+          });
+          if (visHint) {
+            visHint.textContent = selectedRoomPublic
+              ? "Shows in Open Rooms · also joinable by QR, link, or code"
+              : "Hidden from Open Rooms · join by QR, link, or code only";
+          }
+        });
+      });
+    }
 
     const createLiveRoomNow = async () => {
       if (!window.LiveParty) {
@@ -1037,6 +1114,7 @@ const LiveRoomController = (() => {
           timerSec: State.config.timerSec,
           botCount: 0,
           botSkill: State.config.botSkill,
+          isPublic: selectedRoomPublic,
           name: profile.name,
           avatarId: profile.avatarId
         });
@@ -1066,14 +1144,20 @@ const LiveRoomController = (() => {
     bind("btnPartyLeaveBanner", leaveCurrentRoom);
     bind("menuBtnLeaveRoom", leaveCurrentRoom);
 
-    bind("btnStartQrScan", startScanner);
+    bind("btnStartQrScan", () => {
+      if (scanning) stopScanner();
+      else startScanner();
+    });
     bind("btnStopQrScan", stopScanner);
-    const imgInput = document.getElementById("inputQrImage");
-    if (imgInput) {
-      imgInput.addEventListener("change", (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (file) scanImageFile(file);
-        e.target.value = "";
+    bind("btnRefreshOpenRooms", loadOpenRooms);
+
+    const openRoomsList = document.getElementById("openRoomsList");
+    if (openRoomsList) {
+      openRoomsList.addEventListener("click", (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest("[data-join-room-code]") : null;
+        if (!btn) return;
+        const code = btn.getAttribute("data-join-room-code") || "";
+        if (code) attemptJoin(code);
       });
     }
 

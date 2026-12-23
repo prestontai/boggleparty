@@ -2663,10 +2663,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v70";
+    const APP_VERSION = "v71";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v71",
+        date: "Dec 23, 2026",
+        title: "Live Play Redesign & Open Rooms",
+        items: [
+          "Live Play now opens to Join with a live Open Rooms list, compact code + camera scanner, Public/Private room hosting, and a To Lobby button when in a room"
+        ]
+      },
       {
         version: "v70",
         date: "Dec 23, 2026",

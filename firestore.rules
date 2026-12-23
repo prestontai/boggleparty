@@ -7,7 +7,7 @@ rules_version = '2';
 // Collection: rooms
 // Document ID: {roomCode} — 6-character unambiguous uppercase code
 //              (^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$)
-// Fields (15 total, PII-free):
+// Fields (17 total, PII-free):
 //   - roomCode: string (required, immutable, matches document ID)
 //   - hostUid: string (required, 1-128 chars, must be in memberIds)
 //   - memberIds: list<string> (required, 1-8 unique UIDs, FIFO order preserved)
@@ -21,6 +21,8 @@ rules_version = '2';
 //   - timerSec: int (required, enum: 30 | 60 | 90 | 120 | 180; immutable during playing/finished)
 //   - botCount: int (required, 0-3, memberIds.size() + botCount <= 8; immutable during playing/finished)
 //   - botSkill: string (required, enum: 'casual' | 'sharp' | 'pro'; immutable during playing/finished)
+//   - isPublic: bool (required, immutable; true lists in Open Rooms while in lobby)
+//   - tzOffsetMin: int (required, immutable, -840..840; host UTC offset minutes)
 //   - createdAt: timestamp (required, immutable, equals request.time on create)
 //   - updatedAt: timestamp (required, equals request.time on create/update)
 //
@@ -81,7 +83,7 @@ rules_version = '2';
 // ===============================================================
 // /rooms/{roomCode}
 //   - get:    Authenticated user when room does not exist yet, is in 'lobby', or caller is in memberIds
-//   - list:   Authenticated user whose UID is in resource.data.memberIds (no global enumeration)
+//   - list:   Authenticated user whose UID is in resource.data.memberIds OR public lobby room (status == 'lobby' && isPublic == true, limit 1-30)
 //   - create: Authenticated creator as sole member & host in 'lobby' (boardNum == 0, valid schema)
 //   - update: Exactly one of 4 narrow branches (all require isValidRoom & updatedAt == request.time):
 //               (1) Host strict state-machine transition:
@@ -273,12 +275,14 @@ service cloud.firestore {
       return data.keys().hasAll([
           'roomCode', 'hostUid', 'memberIds', 'status', 'boardNum',
           'roundSeed', 'roundStartAt', 'finishedAt', 'gridSize', 'minLen',
-          'timerSec', 'botCount', 'botSkill', 'createdAt', 'updatedAt'
+          'timerSec', 'botCount', 'botSkill', 'isPublic', 'tzOffsetMin',
+          'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'roomCode', 'hostUid', 'memberIds', 'status', 'boardNum',
           'roundSeed', 'roundStartAt', 'finishedAt', 'gridSize', 'minLen',
-          'timerSec', 'botCount', 'botSkill', 'createdAt', 'updatedAt'
+          'timerSec', 'botCount', 'botSkill', 'isPublic', 'tzOffsetMin',
+          'createdAt', 'updatedAt'
         ])
         && roomCode.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$')
         && data.roomCode is string
@@ -308,6 +312,9 @@ service cloud.firestore {
         && data.memberIds.size() + data.botCount <= 8
         && data.botSkill is string
         && data.botSkill in ['casual', 'sharp', 'pro']
+        && data.isPublic is bool
+        && data.tzOffsetMin is int
+        && data.tzOffsetMin >= -840 && data.tzOffsetMin <= 840
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -373,7 +380,7 @@ service cloud.firestore {
 
     function isHostNormalUpdate() {
       return resource.data.hostUid == request.auth.uid
-        && areImmutableFieldsUnchanged(['roomCode', 'hostUid', 'memberIds', 'createdAt'])
+        && areImmutableFieldsUnchanged(['roomCode', 'hostUid', 'memberIds', 'isPublic', 'tzOffsetMin', 'createdAt'])
         && (
           // lobby -> lobby: rules/bots editable; round state locked
           (
@@ -551,7 +558,16 @@ service cloud.firestore {
         );
 
       allow list: if isAuthenticated()
-        && request.auth.uid in resource.data.memberIds;
+        && (
+          request.auth.uid in resource.data.memberIds
+          || (
+            resource.data.status == 'lobby'
+            && resource.data.isPublic == true
+            && request.query.limit is int
+            && request.query.limit >= 1
+            && request.query.limit <= 30
+          )
+        );
 
       allow create: if isAuthenticated()
         && isValidRoom(request.resource.data, roomCode)

@@ -767,7 +767,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v70</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v71</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>
@@ -799,17 +799,59 @@
         <div id="partySignedInPanel" class="space-y-3">
           <div id="partyAuthStatus" class="hidden rounded-xl border border-rose-400/35 bg-rose-950/50 px-3 py-2 text-center text-[11px] font-bold text-rose-200"></div>
 
-          <div class="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-[#170838] bg-[#240544]/90 p-1">
-            <button id="partyTabHost" type="button" class="seg-btn active rounded-xl py-1.5 text-xs font-extrabold">Host / Room</button>
-            <button id="partyTabJoin" type="button" class="seg-btn rounded-xl py-1.5 text-xs font-extrabold">Scan / Join</button>
+          <div id="partyTabBar" class="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-[#170838] bg-[#240544]/90 p-1">
+            <button id="partyTabJoin" type="button" class="seg-btn active rounded-xl py-1.5 text-xs font-extrabold">Join</button>
+            <button id="partyTabHost" type="button" class="seg-btn rounded-xl py-1.5 text-xs font-extrabold">Host</button>
           </div>
 
-          <!-- TAB 1: HOST / ACTIVE ROOM -->
-          <div id="partyPanelHost" class="space-y-3">
+          <!-- TAB 1: JOIN (DEFAULT) -->
+          <div id="partyPanelJoin" class="space-y-3">
+            <div class="space-y-2 rounded-2xl border border-white/15 bg-black/25 p-2.5">
+              <div class="flex items-center gap-1.5">
+                <input id="roomJoinInput" type="text" autocomplete="off" spellcheck="false" placeholder="Room code or link" class="min-w-0 flex-1 rounded-xl border-2 border-white/20 bg-[#1c0638] px-3 py-2 text-xs font-bold text-white placeholder-white/40 focus:border-[#32f58c] focus:outline-none" />
+                <button id="btnJoinLiveRoom" type="button" class="bp-cta font-display shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold">Join</button>
+                <button id="btnStartQrScan" type="button" title="Scan QR Code" aria-label="Scan QR Code" class="seg-btn shrink-0 rounded-xl px-2.5 py-2 text-sm font-extrabold leading-none">📷</button>
+              </div>
+
+              <div id="qrScannerBox" class="hidden space-y-2 pt-1">
+                <div class="qr-viewfinder">
+                  <video id="qrVideo" playsinline muted autoplay class="h-full w-full object-cover"></video>
+                  <div class="qr-corner tl"></div>
+                  <div class="qr-corner tr"></div>
+                  <div class="qr-corner bl"></div>
+                  <div class="qr-corner br"></div>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span id="qrScanStatus" class="text-[11px] font-bold text-slate-200 truncate">Point camera at a Room QR…</span>
+                  <button id="btnStopQrScan" type="button" class="shrink-0 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-white/20">Stop</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="roomJoinStatus" class="hidden text-center text-[11px] font-bold text-amber-300"></div>
+
+            <div class="space-y-2 rounded-2xl border border-white/15 bg-black/25 p-2.5">
+              <div class="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="text-xs font-extrabold text-[#ffe600]">Open Rooms</span>
+                  <span id="openRoomsCount" class="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 tabular-nums"></span>
+                </div>
+                <button id="btnRefreshOpenRooms" type="button" title="Refresh open rooms" aria-label="Refresh open rooms" class="shrink-0 rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-xs font-extrabold text-white hover:bg-white/20">↻</button>
+              </div>
+              <div id="openRoomsList" class="max-h-[34vh] space-y-1.5 overflow-y-auto pr-0.5"></div>
+            </div>
+          </div>
+
+          <!-- TAB 2: HOST / ACTIVE ROOM -->
+          <div id="partyPanelHost" class="hidden space-y-3">
             <div id="partyHostIntro" class="rounded-2xl border border-white/15 bg-black/25 p-3.5 text-center space-y-2.5">
               <div class="text-2xl leading-none">🎉</div>
-              <p class="text-xs font-bold text-white leading-relaxed">
-                Create a live Party Room and show the QR code so friends on Wi-Fi or cellular can scan right into your Lobby.
+              <div id="roomVisibilityGroup" class="grid grid-cols-2 gap-1.5">
+                <button type="button" data-room-vis="public" class="seg-btn active rounded-xl py-2 text-xs font-extrabold">🌐 Public</button>
+                <button type="button" data-room-vis="private" class="seg-btn rounded-xl py-2 text-xs font-extrabold">🔒 Private</button>
+              </div>
+              <p id="roomVisibilityHint" class="text-[11px] font-bold text-purple-200/90 leading-snug">
+                Shows in Open Rooms · also joinable by QR, link, or code
               </p>
               <button id="btnCreateLiveRoom" type="button" class="bp-cta font-display w-full rounded-2xl px-4 py-3 text-sm font-bold">
                 🎉 Create Live Play Room
@@ -834,41 +876,6 @@
               </div>
               <div id="partyShareFeedback" class="hidden text-center text-[11px] font-bold text-[#32f58c]"></div>
             </div>
-          </div>
-
-          <!-- TAB 2: SCAN / JOIN -->
-          <div id="partyPanelJoin" class="hidden space-y-3">
-            <div class="space-y-2 rounded-2xl border border-white/15 bg-black/25 p-3">
-              <div class="grid grid-cols-2 gap-2">
-                <button id="btnStartQrScan" type="button" class="bp-cta font-display rounded-xl py-2.5 px-2 text-xs font-bold">📷 Scan Camera</button>
-                <label for="inputQrImage" class="seg-btn flex cursor-pointer items-center justify-center rounded-xl py-2.5 px-2 text-xs font-extrabold text-cyan-200">🖼️ QR Image</label>
-                <input id="inputQrImage" type="file" accept="image/*" class="hidden" />
-              </div>
-
-              <div id="qrScannerBox" class="hidden space-y-2 pt-1">
-                <div class="qr-viewfinder">
-                  <video id="qrVideo" playsinline muted autoplay class="h-full w-full object-cover"></video>
-                  <div class="qr-corner tl"></div>
-                  <div class="qr-corner tr"></div>
-                  <div class="qr-corner bl"></div>
-                  <div class="qr-corner br"></div>
-                </div>
-                <div class="flex items-center justify-between gap-2">
-                  <span id="qrScanStatus" class="text-[11px] font-bold text-slate-200 truncate">Point camera at a Room QR…</span>
-                  <button id="btnStopQrScan" type="button" class="shrink-0 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-white/20">Stop</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="space-y-2 rounded-2xl border border-white/15 bg-black/25 p-3">
-              <label for="roomJoinInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-purple-200">Or Enter Room Code / Paste Link</label>
-              <div class="flex items-center gap-2">
-                <input id="roomJoinInput" type="text" autocomplete="off" spellcheck="false" placeholder="Room code (e.g. K7M4XP) or link" class="min-w-0 flex-1 rounded-xl border-2 border-white/20 bg-[#1c0638] px-3 py-2 text-xs font-bold text-white placeholder-white/40 focus:border-[#32f58c] focus:outline-none" />
-                <button id="btnJoinLiveRoom" type="button" class="bp-cta font-display shrink-0 rounded-xl px-4 py-2 text-xs font-bold">Join</button>
-              </div>
-            </div>
-
-            <div id="roomJoinStatus" class="hidden text-center text-[11px] font-bold text-amber-300"></div>
           </div>
         </div>
       </div>
