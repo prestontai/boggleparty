@@ -569,7 +569,7 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#screenLobby")
             print("PASS [10/11]: Desktop Viewport (1280x800) & 5x5 / 6x6 Boards")
 
-            # 11. Online Live Party Rooms (Auth Gate, QR Round-Trip, Deterministic Bots, Deep Link)
+            # 11. Live Play Multiplayer (Zero-Sign-In Modal, QR Round-Trip, Deterministic Bots, Deep Link)
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_function(
                 "() => typeof window.LiveParty !== 'undefined' && window.LiveParty.getState().ready === true",
@@ -584,11 +584,15 @@ def run_e2e_checks(base_url: str) -> None:
             )
             assert parse_ok, "window.LiveParty.parseRoomInput failed validation"
 
+            for removed_sel in ("#btnGoogleSignIn", "#partyAuthPanel", "#btnPartySignOut"):
+                assert page.locator(removed_sel).count() == 0, f"Expected removed sign-in element '{removed_sel}' to be absent"
+
             page.click("#btnOpenPartyRoom")
             assert_visible(page, "#partyRoomModal")
-            assert_visible(page, "#partyAuthPanel")
-            assert_visible(page, "#btnGoogleSignIn")
-            assert_hidden(page, "#partySignedInPanel")
+            assert_visible(page, "#partySignedInPanel")
+            assert_visible(page, "#partyTabHost")
+            assert_visible(page, "#partyTabJoin")
+            assert_visible(page, "#btnCreateLiveRoom")
             assert_no_overflow(page, "party room modal mobile")
             page.click("#btnClosePartyRoom")
             assert_hidden(page, "#partyRoomModal")
@@ -680,13 +684,13 @@ def run_e2e_checks(base_url: str) -> None:
                 )
                 assert "room=" not in page_b.evaluate("() => window.location.search"), "Expected ?room= stripped from URL after boot"
                 assert_visible(page_b, "#partyRoomModal")
-                assert_visible(page_b, "#partyAuthPanel")
-                auth_status = (page_b.locator("#partyAuthStatus").text_content() or "").strip()
-                assert "K7M4XP" in auth_status, f"Expected #partyAuthStatus to mention K7M4XP, got '{auth_status}'"
+                assert_visible(page_b, "#partyPanelJoin")
+                prefilled = page_b.locator("#roomJoinInput").input_value()
+                assert prefilled == "K7M4XP", f"Expected #roomJoinInput prefilled with 'K7M4XP', got '{prefilled}'"
                 assert_no_overflow(page_b, "party room deep link mobile")
             finally:
                 ctx_b.close()
-            print("PASS [11/11]: Online Live Party Rooms (LiveParty ready, Auth Gate, QR 0°/90° decode, 0–3 deterministic bots, ?room= deep link)")
+            print("PASS [11/11]: Live Play Multiplayer (LiveParty ready, no sign-in UI, QR 0°/90° decode, 0–3 deterministic bots, ?room= deep link)")
         finally:
             browser.close()
 

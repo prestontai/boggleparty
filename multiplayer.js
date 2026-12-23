@@ -1,10 +1,8 @@
-// Live Party Rooms client module (Firestore + Google Sign-In)
+// Live Play multiplayer client module (Firestore + silent Anonymous Auth)
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import {
   getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut as fbSignOut,
+  signInAnonymously,
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import {
@@ -43,6 +41,7 @@ const FALLBACK_BASE_URL = "https://prestontai.github.io/boggleparty/";
 const state = {
   ready: false,
   initError: null,
+  authError: "",
   user: null, // { uid, displayName, isAnonymous }
   roomCode: "",
   room: null,
@@ -54,6 +53,7 @@ const state = {
 let app = null;
 let auth = null;
 let db = null;
+let authPromise = null;
 let unsubRoom = null;
 let unsubPlayers = null;
 let unsubSubmissions = null;
@@ -81,6 +81,7 @@ function getState() {
   return {
     ready: state.ready,
     initError: state.initError,
+    authError: state.authError,
     user: state.user ? { ...state.user } : null,
     roomCode: state.roomCode,
     room: state.room ? { ...state.room, memberIds: (state.room.memberIds || []).slice() } : null,
@@ -431,7 +432,12 @@ function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
 
       if (Array.isArray(data.memberIds)) {
         const memberSet = new Set(data.memberIds);
-        data.memberIds.forEach((m) => { if (typeof m === "string" && m) seenMemberIds.add(m); });
+        data.memberIds.forEach((m) => {
+          if (typeof m === "string" && m) {
+            seenMemberIds.add(m);
+            cleanedOrphans.delete(m);
+          }
+        });
         if (auth.currentUser && data.hostUid === auth.currentUser.uid && data.status === "lobby") {
           seenMemberIds.forEach((pid) => {
             if (!memberSet.has(pid) && !cleanedOrphans.has(pid)) {
@@ -532,78 +538,54 @@ function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
   );
 }
 
-async function signInWithGoogle() {
-  if (!auth) return { ok: false, message: "Multiplayer is still loading. Please try again." };
-
-  const standaloneUrl = new URL(window.location.href);
-  if (standaloneUrl.hostname === "127.0.0.1") {
-    standaloneUrl.hostname = "localhost";
-    window.location.replace(standaloneUrl.toString());
-    return { ok: false, redirecting: true, message: "Opening localhost for sign-in…" };
+async function ensureAnonymousSession() {
+  if (!auth) {
+    return { ok: false, message: "Live Play is still loading. Please try again." };
   }
+  if (auth.currentUser) {
+    if (state.authError) {
+      state.authError = "";
+      emit();
+    }
+    return { ok: true, uid: auth.currentUser.uid };
+  }
+  if (authPromise) return authPromise;
 
-  const inIframe = (() => {
-    try { return window.self !== window.top; } catch (_) { return true; }
+  authPromise = (async () => {
+    try {
+      const cred = await signInAnonymously(auth);
+      state.user = {
+        uid: cred.user.uid,
+        displayName: "Player",
+        isAnonymous: true
+      };
+      state.authError = "";
+      state.lastError = "";
+      emit();
+      return { ok: true, uid: cred.user.uid };
+    } catch (err) {
+      const code = err && err.code ? err.code : "";
+      let message = "Could not connect to Live Play right now.";
+      if (code === "auth/operation-not-allowed" || code === "auth/admin-restricted-operation") {
+        message = "Anonymous guest access is not enabled yet — enable Anonymous Sign-In in project Authentication settings.";
+      } else if (code === "auth/network-request-failed") {
+        message = "Could not reach Live Play servers — check your internet connection.";
+      }
+      state.authError = message;
+      emit();
+      return { ok: false, message };
+    } finally {
+      authPromise = null;
+    }
   })();
-  if (inIframe) {
-    return {
-      ok: false,
-      needsBrowserOpen: true,
-      standaloneUrl: standaloneUrl.toString(),
-      message: "Sign-in popups are blocked inside embedded previews."
-    };
-  }
 
-  try {
-    const provider = new GoogleAuthProvider();
-    await signInWithPopup(auth, provider);
-    state.lastError = "";
-    emit();
-    return { ok: true };
-  } catch (err) {
-    const code = err && err.code ? err.code : "";
-    if (
-      code === "auth/popup-blocked" ||
-      code === "auth/popup-closed-by-user" ||
-      code === "auth/cancelled-popup-request" ||
-      code === "auth/unauthorized-domain"
-    ) {
-      const msg = code === "auth/unauthorized-domain"
-        ? "This domain is not authorized for Google Sign-In yet."
-        : "Sign-in popup was closed or blocked. Try again or open in a standalone browser tab.";
-      return {
-        ok: false,
-        needsBrowserOpen: true,
-        standaloneUrl: standaloneUrl.toString(),
-        message: msg
-      };
-    }
-    if (code === "auth/operation-not-allowed") {
-      return {
-        ok: false,
-        message: "Google Sign-In is not enabled yet for this project."
-      };
-    }
-    return { ok: false, message: (err && err.message) ? err.message : "Sign-in failed." };
-  }
-}
-
-async function signOut() {
-  if (state.roomCode) {
-    try { await leaveRoom(); } catch (_) {}
-  }
-  detachRoomListeners();
-  if (auth) await fbSignOut(auth);
-  state.user = null;
-  state.roomCode = "";
-  state.room = null;
-  state.players = [];
-  emit();
+  return authPromise;
 }
 
 async function createRoom(opts = {}) {
-  if (!auth || !auth.currentUser) {
-    return { ok: false, message: "Please sign in first." };
+  const session = await ensureAnonymousSession();
+  if (!session.ok || !auth || !auth.currentUser) {
+    return { ok: false, message: session.message || "Could not connect to Live Play." };
   }
   if (state.roomCode) {
     try { await leaveRoom(); } catch (_) {}
@@ -694,12 +676,13 @@ async function createRoom(opts = {}) {
 }
 
 async function joinRoom(rawCodeOrUrl, profile = {}) {
-  if (!auth || !auth.currentUser) {
-    return { ok: false, message: "Please sign in first." };
-  }
   const code = parseRoomInput(rawCodeOrUrl);
   if (!code) {
     return { ok: false, message: "Enter a valid 6-character room code or invite link." };
+  }
+  const session = await ensureAnonymousSession();
+  if (!session.ok || !auth || !auth.currentUser) {
+    return { ok: false, message: session.message || "Could not connect to Live Play." };
   }
 
   if (state.roomCode && state.roomCode !== code) {
@@ -1147,8 +1130,7 @@ window.LiveParty = {
   parseRoomInput,
   getShareUrl,
   getServerNowMs,
-  signInWithGoogle,
-  signOut,
+  ensureSession: ensureAnonymousSession,
   createRoom,
   joinRoom,
   leaveRoom,

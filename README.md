@@ -34,20 +34,20 @@ Zero-build static PWA (no bundler or `npm` install needed; Tailwind CSS via CDN)
 | [styles.css](styles.css) | Custom theme tokens, 3D tile states, animations, and 7 seasonal themes |
 | [app.js](app.js) | Game state, swipe/tap/keyboard input, bots, scoreboard, seasonal themes, settings, and patch notes |
 | [storage.js](storage.js) | Shared formatting/escaping helpers, `DailyStore`, `HistoryStore`, and `AchievementsStore` |
-| [live-room.js](live-room.js) | Live Play UI controller (QR hosting/scanning, invite links, auth gate, room sync) |
-| [multiplayer.js](multiplayer.js) | Firebase Auth (Google Sign-In) & Firestore real-time client module (`window.LiveParty`) |
+| [live-room.js](live-room.js) | Live Play UI controller (QR hosting/scanning, invite links, room sync) |
+| [multiplayer.js](multiplayer.js) | Firebase Auth (silent Anonymous Auth) & Firestore real-time client module (`window.LiveParty`) |
 | [qr.js](qr.js) | Zero-dependency ISO/IEC 18004 QR code encoder & decoder (Versions 1–10) |
 | [engine.js](engine.js) | Dictionary trie loader, seeded RNG, board generator, dead-tile repair, and solver |
 | [data.js](data.js) | Compressed 84K word bank and common-word frequency list |
 | [audio.js](audio.js) | Web Audio SFX synthesizer and 12 embedded base64 British voiceover clips |
 | [avatars.js](avatars.js) | 8 cartoon SVG avatars, nickname persistence, live profile sync, and promo cards |
-| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v64"`, cross-origin API bypass) |
+| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v65"`, cross-origin API bypass) |
 | [manifest.json](manifest.json) | PWA web app manifest |
-| [firestore.rules](firestore.rules) | Cloud Firestore security rules for `/rooms/{roomCode}` and `/players/{playerUid}` |
+| [firestore.rules](firestore.rules) | Cloud Firestore security rules for `/rooms`, `/players`, and sealed `/submissions` |
 
 ## Local Development
 
-Serve the repo root over HTTP (use **`http://localhost:8000`** — not `127.0.0.1` — when testing Google Sign-In popups):
+Serve the repo root over HTTP:
 
 ```bash
 python3 -m http.server 8000
@@ -63,4 +63,4 @@ Before committing or pushing any changes, run the E2E smoke test suite:
 python3 .agents/skills/e2e-smoke-test/scripts/smoke_test.py
 ```
 
-This runs 3 static checks (`node --check` on all root `*.js` files, `manifest.json` schema, and `sw.js` `CORE_ASSETS` / `MODULAR_ASSETS` parity + API bypass guard) and 11 headless Chromium E2E scenarios covering Lobby, Mode Controls, Modals, Achievements, Party Gameplay, Scoreboard/Path Tracing/Rematch, Survival Mode, Daily Puzzle, Stats/Persistence, Desktop `5×5`/`6×6` boards, and Live Play multiplayer (auth gate, QR `0°/90°` decode, deterministic `0–3` bots, and `?room=` deep links). See [.agents/skills/e2e-smoke-test/SKILL.md](.agents/skills/e2e-smoke-test/SKILL.md) for details.
+This runs 3 static checks (`node --check` on all root `*.js` files, `manifest.json` schema, and `sw.js` `CORE_ASSETS` / `MODULAR_ASSETS` parity + API bypass guard) and 11 headless Chromium E2E scenarios covering Lobby, Mode Controls, Modals, Achievements, Party Gameplay, Scoreboard/Path Tracing/Rematch, Survival Mode, Daily Puzzle, Stats/Persistence, Desktop `5×5`/`6×6` boards, and Live Play multiplayer (zero-sign-in modal, QR `0°/90°` decode, deterministic `0–3` bots, and `?room=` deep links). See [.agents/skills/e2e-smoke-test/SKILL.md](.agents/skills/e2e-smoke-test/SKILL.md) for details.

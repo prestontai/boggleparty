@@ -16,6 +16,7 @@ const LiveRoomController = (() => {
   };
   let activeTab = "host";
   let pendingRoomCode = "";
+  let pendingJoinAttempted = false;
   let activeRoundKey = "";
   let waitingGraceTimer = null;
   let postWindowTimer = null;
@@ -183,17 +184,16 @@ const LiveRoomController = (() => {
     if (hdrBtn) hdrBtn.classList.toggle("party-active", inRoom);
     if (hdrLbl) hdrLbl.textContent = inRoom ? `${lpState.roomCode} · ${totalSlots}/${MAX_PLAYERS}` : "Live Play";
 
-    const authPanel = document.getElementById("partyAuthPanel");
-    const signedPanel = document.getElementById("partySignedInPanel");
-    if (authPanel) authPanel.classList.toggle("hidden", !!lpState.user);
-    if (signedPanel) signedPanel.classList.toggle("hidden", !lpState.user);
-    const userLbl = document.getElementById("partyUserLabel");
-    if (userLbl && lpState.user) {
-      userLbl.textContent = `Signed in as ${lpState.user.displayName || "Player"}`;
-    }
-
-    if (lpState.initError) {
-      showStatus("partyAuthStatus", `Multiplayer unavailable: ${lpState.initError}`, true);
+    const statusErr = lpState.initError
+      ? `Multiplayer unavailable: ${lpState.initError}`
+      : (lpState.authError || "");
+    const statusEl = document.getElementById("partyAuthStatus");
+    if (statusEl) {
+      if (statusErr) {
+        showStatus("partyAuthStatus", statusErr, true);
+      } else {
+        statusEl.classList.add("hidden");
+      }
     }
 
     const hostIntro = document.getElementById("partyHostIntro");
@@ -409,9 +409,10 @@ const LiveRoomController = (() => {
       }
     }
 
-    if (pendingRoomCode && lpState.user && !isInRoom()) {
+    if (pendingRoomCode && nextState.ready && !isInRoom() && (nextState.user || !pendingJoinAttempted)) {
       const code = pendingRoomCode;
       pendingRoomCode = "";
+      pendingJoinAttempted = true;
       attemptJoin(code);
     }
 
@@ -420,13 +421,6 @@ const LiveRoomController = (() => {
 
   async function attemptJoin(raw) {
     if (!window.LiveParty) return;
-    if (!lpState.user) {
-      const code = window.LiveParty.parseRoomInput(raw);
-      if (code) pendingRoomCode = code;
-      openModal("join");
-      showStatus("partyAuthStatus", "Sign in with Google to join room " + (code || "") + ".", false);
-      return;
-    }
     const joinBtn = document.getElementById("btnJoinLiveRoom");
     if (joinBtn) joinBtn.disabled = true;
     try {
@@ -804,9 +798,14 @@ const LiveRoomController = (() => {
     if (!modal) return;
     const jStatus = document.getElementById("roomJoinStatus");
     if (jStatus) jStatus.classList.add("hidden");
+    const aStatus = document.getElementById("partyAuthStatus");
+    if (aStatus && !lpState.initError && !lpState.authError) aStatus.classList.add("hidden");
     setTab(tab);
     modal.classList.remove("hidden");
     renderUI();
+    if (window.LiveParty && !lpState.user && typeof window.LiveParty.ensureSession === "function") {
+      window.LiveParty.ensureSession().catch(() => {});
+    }
   }
 
   function closeModal() {
@@ -841,10 +840,11 @@ const LiveRoomController = (() => {
         const code = String(raw).toUpperCase().replace(/[^A-Z0-9]/g, "");
         if (VALID_ROOM_CODE_RX.test(code)) {
           pendingRoomCode = code;
+          pendingJoinAttempted = false;
           openModal("join");
-          if (!lpState.user) {
-            showStatus("partyAuthStatus", "Sign in with Google to join room " + code + ".", false);
-          }
+          const inp = document.getElementById("roomJoinInput");
+          if (inp) inp.value = code;
+          showStatus("roomJoinStatus", "Connecting to room " + code + "…", false);
         }
         if (window.location.protocol === "http:" || window.location.protocol === "https:") {
           window.history.replaceState(null, "", window.location.pathname);
@@ -871,49 +871,11 @@ const LiveRoomController = (() => {
     bind("partyTabHost", () => setTab("host"));
     bind("partyTabJoin", () => setTab("join"));
 
-    bind("btnGoogleSignIn", async () => {
+    bind("btnCreateLiveRoom", async () => {
       if (!window.LiveParty) {
         showStatus("partyAuthStatus", "Still connecting — please try again in a moment.", true);
         return;
       }
-      const btn = document.getElementById("btnGoogleSignIn");
-      if (btn) btn.disabled = true;
-      try {
-        const res = await window.LiveParty.signInWithGoogle();
-        if (res.ok) {
-          const s = document.getElementById("partyAuthStatus");
-          if (s) s.classList.add("hidden");
-          const bw = document.getElementById("partyBrowserAuthWrap");
-          if (bw) bw.classList.add("hidden");
-        } else if (!res.redirecting) {
-          showStatus("partyAuthStatus", res.message || "Sign-in failed.", true);
-          if (res.needsBrowserOpen && res.standaloneUrl) {
-            const bw = document.getElementById("partyBrowserAuthWrap");
-            const link = document.getElementById("linkOpenBrowserAuth");
-            if (link) {
-              const target = new URL(res.standaloneUrl);
-              if (pendingRoomCode) target.searchParams.set("room", pendingRoomCode);
-              link.href = target.toString();
-            }
-            if (bw) bw.classList.remove("hidden");
-          }
-        }
-      } finally {
-        if (btn) btn.disabled = false;
-      }
-    });
-
-    bind("btnPartySignOut", async () => {
-      if (window.LiveParty) {
-        try { await window.LiveParty.signOut(); } catch (_) {}
-      }
-      activeRoundKey = "";
-      State.isLiveRound = false;
-      renderUI();
-    });
-
-    bind("btnCreateLiveRoom", async () => {
-      if (!window.LiveParty) return;
       const createBtn = document.getElementById("btnCreateLiveRoom");
       if (createBtn) createBtn.disabled = true;
       try {
@@ -928,12 +890,14 @@ const LiveRoomController = (() => {
           avatarId: profile.avatarId
         });
         if (!res.ok) {
-          showShareFeedback(res.message || "Could not create room.", true);
+          showStatus("partyAuthStatus", res.message || "Could not create room.", true);
         } else {
+          const aStatus = document.getElementById("partyAuthStatus");
+          if (aStatus) aStatus.classList.add("hidden");
           showShareFeedback(`Room ${res.roomCode} ready! Show QR or share link.`);
         }
       } catch (_) {
-        showShareFeedback("Could not create room right now. Please retry.", true);
+        showStatus("partyAuthStatus", "Could not create room right now. Please retry.", true);
       } finally {
         if (createBtn) createBtn.disabled = false;
       }

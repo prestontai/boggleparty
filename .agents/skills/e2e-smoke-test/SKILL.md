@@ -53,7 +53,7 @@ scenarios passing, `0` page/console errors, and `0` failed local requests.
 | 8 | Daily Puzzle | Deterministic seeded 4×4 board matches `createSeededRng("poggle_daily_" + dateKey)`, swipe submission, round completion |
 | 9 | Stats & Persistence (`#screenStats`) | Full page reload keeps saved nickname and match history; JSON export/import buttons absent; `party`, `survival`, `daily`, and `all` filters each return recorded rounds |
 | 10 | Desktop & Large Boards | 1280×800 viewport with 5×5 (25 tiles) and 6×6 (36 tiles) Party boards, 0 dead tiles, no horizontal overflow |
-| 11 | Online Live Party Rooms | `window.LiveParty` initializes and parses `?room=` / bare room codes; `#btnOpenPartyRoom` opens `#partyRoomModal` Google Sign-In auth gate with no overflow (390×844); QR SVG `0°` & `90°` decode round-trip for `?room=K7M4XP`; deterministic `buildBotsForRound` (3-bot cap); second context deep link `?room=K7M4XP` strips URL param and opens auth prompt naming `K7M4XP` |
+| 11 | Live Play Multiplayer | `window.LiveParty` initializes and parses `?room=` / bare room codes; no `#btnGoogleSignIn` / `#partyAuthPanel` / `#btnPartySignOut` rendered; `#btnOpenPartyRoom` opens `#partyRoomModal` directly to Host/Scan tabs and Create button with no overflow (390×844); QR SVG `0°` & `90°` decode round-trip for `?room=K7M4XP`; deterministic `buildBotsForRound` (3-bot cap); second context deep link `?room=K7M4XP` strips URL param, opens `#partyPanelJoin`, and pre-fills `#roomJoinInput` with `K7M4XP` |
 
 ## Manual / Visual Checks (for UI, CSS, or Audio Changes)
 

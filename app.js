@@ -2418,10 +2418,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v64";
+    const APP_VERSION = "v65";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v65",
+        date: "Dec 22, 2026",
+        title: "Zero-Sign-In Live Play",
+        items: [
+          "Removed Google Sign-In — Live Play now connects silently in the background for instant QR and invite-link multiplayer"
+        ]
+      },
       {
         version: "v64",
         date: "Dec 22, 2026",

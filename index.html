@@ -718,7 +718,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v64</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v65</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>
@@ -746,31 +746,9 @@
           <button id="btnClosePartyRoom" type="button" class="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-extrabold text-white hover:bg-white/20">✕</button>
         </div>
 
-        <!-- Signed-Out Auth Gate -->
-        <div id="partyAuthPanel" class="space-y-3">
-          <div class="rounded-2xl border border-white/15 bg-black/25 p-4 text-center space-y-3">
-            <div class="text-3xl leading-none">🌐</div>
-            <p class="text-xs font-bold text-white leading-relaxed">
-              Sign in with Google to host or join a live Party Room over Wi-Fi or cellular — synced countdown, live scores, and real <b>2× Unique</b> word bonuses.
-            </p>
-            <button id="btnGoogleSignIn" type="button" class="bp-cta font-display w-full rounded-2xl px-4 py-3 text-sm font-bold">
-              Sign in with Google
-            </button>
-            <div id="partyBrowserAuthWrap" class="hidden">
-              <a id="linkOpenBrowserAuth" href="#" target="_blank" rel="noopener noreferrer" class="inline-block rounded-xl border border-cyan-300/50 bg-cyan-500/20 px-3.5 py-2 text-xs font-extrabold text-cyan-100 hover:bg-cyan-500/30">
-                Open in Browser to Sign In
-              </a>
-            </div>
-            <div id="partyAuthStatus" class="hidden text-[11px] font-bold text-amber-300"></div>
-          </div>
-        </div>
-
-        <!-- Signed-In Room Controls -->
-        <div id="partySignedInPanel" class="hidden space-y-3">
-          <div class="flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-black/25 px-3 py-1.5 text-[11px]">
-            <span id="partyUserLabel" class="truncate font-bold text-purple-100">Signed in</span>
-            <button id="btnPartySignOut" type="button" class="shrink-0 font-extrabold text-rose-300 hover:text-rose-200">Sign out</button>
-          </div>
+        <!-- Live Play Controls (silent guest session, no sign-in required) -->
+        <div id="partySignedInPanel" class="space-y-3">
+          <div id="partyAuthStatus" class="hidden rounded-xl border border-rose-400/35 bg-rose-950/50 px-3 py-2 text-center text-[11px] font-bold text-rose-200"></div>
 
           <div class="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-[#170838] bg-[#240544]/90 p-1">
             <button id="partyTabHost" type="button" class="seg-btn active rounded-xl py-1.5 text-xs font-extrabold">Host / Room</button>
