@@ -347,16 +347,17 @@ def run_e2e_checks(base_url: str) -> None:
             page.click("#btnLobbyOpenAch")
             assert_visible(page, "#screenAchievements")
             assert_visible(page, "#btnHeaderLobby")
-            assert page.locator("#achievementsGrid > *").count() == 80, "Expected 80 achievements in 'all' view"
-            for cat in ("easy", "difficult", "grindy", "silly"):
+            assert page.locator("#achievementsGrid > *").count() == 100, "Expected 100 achievements in 'all' view"
+            assert_no_overflow(page, "achievements screen mobile")
+            for cat in ("easy", "difficult", "grindy", "silly", "live"):
                 page.click(f'#achFilterGroup [data-afilter="{cat}"]')
                 cnt = page.locator("#achievementsGrid > *").count()
                 assert cnt == 20, f"Expected 20 achievements in '{cat}' filter, got {cnt}"
             page.click('#achFilterGroup [data-afilter="all"]')
-            assert page.locator("#achievementsGrid > *").count() == 80, "Expected 80 achievements after reset to 'all'"
+            assert page.locator("#achievementsGrid > *").count() == 100, "Expected 100 achievements after reset to 'all'"
             page.click("#btnAchBack")
             assert_visible(page, "#screenLobby")
-            print("PASS [4/11]: Achievements Screen (80 total, 20 per category filter)")
+            print("PASS [4/11]: Achievements Screen (100 total, 20 per category filter)")
 
             # 5. Party Mode Full Gameplay Loop
             page.click('#modeGroup [data-mode="party"]')
@@ -729,6 +730,79 @@ def run_e2e_checks(base_url: str) -> None:
                 }"""
             )
             assert stars_ok, "Lobby win stars tracking/idempotency/tie check failed"
+
+            # Live Play achievements evaluation (isolated — restores localStorage afterwards)
+            live_ach_res = page.evaluate(
+                """() => {
+                  const KEY = "poggle_party_achievements_v1";
+                  const prev = localStorage.getItem(KEY);
+                  try {
+                    const unlocked = AchievementsStore.evaluateRound({
+                      mode: "party",
+                      gridSize: 4,
+                      durationSec: 90,
+                      minLen: 3,
+                      botSkill: "sharp",
+                      score: 40,
+                      wordCount: 8,
+                      longWordsCount: 1,
+                      uniqueCount: 5,
+                      longestLen: 6,
+                      maxStreak: 2,
+                      isPartyWin: true,
+                      beatHardBots: false,
+                      winMargin: 0,
+                      playerCount: 4,
+                      dailyStreak: 0,
+                      rotates: 0,
+                      hints: 0,
+                      pauses: 0,
+                      invalids: 0,
+                      dupes: 0,
+                      maxSameStart: 2,
+                      foundQu: false,
+                      foundRare: false,
+                      foundPalindrome: false,
+                      foundVowelHeavy: false,
+                      foundDoubleLetter: false,
+                      foundPluralPair: false,
+                      usedKeyboard: false,
+                      isLiveRound: true,
+                      isLiveHost: true,
+                      isLiveRematch: true,
+                      isLiveWin: true,
+                      isLiveTieFirst: true,
+                      liveHumanCount: 2,
+                      liveBotCount: 2,
+                      liveLobbyStars: 3,
+                      liveWinStreak: 2
+                    });
+                    return unlocked.map(a => a.id);
+                  } finally {
+                    if (prev === null) localStorage.removeItem(KEY);
+                    else localStorage.setItem(KEY, prev);
+                    AchievementsStore.renderDockCount();
+                  }
+                }"""
+            )
+            expected_live_ids = {
+                "live_first",
+                "live_host_1",
+                "live_win_1",
+                "live_human_win",
+                "live_rematch",
+                "live_stars_3",
+                "live_streak_2",
+                "live_squad_4",
+                "live_hybrid_win",
+                "live_clean_win",
+                "live_tie",
+            }
+            unlocked_live_ids = {aid for aid in live_ach_res if aid.startswith("live_")}
+            missing_live_ids = sorted(expected_live_ids - unlocked_live_ids)
+            unexpected_live_ids = sorted(unlocked_live_ids - expected_live_ids)
+            assert not missing_live_ids, f"Missing unlocked Live Play achievements: {missing_live_ids} (got {sorted(unlocked_live_ids)})"
+            assert not unexpected_live_ids, f"Unexpected unlocked Live Play achievements: {unexpected_live_ids}"
 
             # Second independent browser context opening ?room=K7M4XP deep link (default nickname 'You')
             ctx_b = browser.new_context(viewport={"width": 390, "height": 844})

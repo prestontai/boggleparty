@@ -22,6 +22,11 @@ const LiveRoomController = (() => {
   let postWindowTimer = null;
   let waitingGraceExpired = false;
   let starsRoomCode = "";
+  let myWinStreak = 0;
+  let lastRoundRoom = "";
+  let lastRoundSeed = "";
+  let lastRoundBoardNum = 0;
+  let currentRoundIsRematch = false;
   const roomStars = new Map(); // playerId -> winCount
   const recordedStarRounds = new Set(); // "roomCode|boardNum"
   const peerWordsCache = new Map();
@@ -35,15 +40,24 @@ const LiveRoomController = (() => {
   let subscribed = false;
   let subscribeAttempts = 0;
 
+  function resetRematchTracking() {
+    lastRoundRoom = "";
+    lastRoundSeed = "";
+    lastRoundBoardNum = 0;
+    currentRoundIsRematch = false;
+  }
+
   function syncStarsStorageForRoom(roomCode) {
     if (!roomCode) {
       starsRoomCode = "";
+      myWinStreak = 0;
       roomStars.clear();
       recordedStarRounds.clear();
       return;
     }
     if (roomCode === starsRoomCode) return;
     starsRoomCode = roomCode;
+    myWinStreak = 0;
     roomStars.clear();
     recordedStarRounds.clear();
     try {
@@ -59,6 +73,9 @@ const LiveRoomController = (() => {
       if (parsed && Array.isArray(parsed.rounds)) {
         parsed.rounds.forEach(r => { if (typeof r === "string") recordedStarRounds.add(r); });
       }
+      if (parsed && Number.isFinite(Number(parsed.streak)) && Number(parsed.streak) > 0) {
+        myWinStreak = Math.floor(Number(parsed.streak));
+      }
     } catch (_) {}
   }
 
@@ -69,7 +86,7 @@ const LiveRoomController = (() => {
       roomStars.forEach((v, k) => { if (v > 0) counts[k] = v; });
       sessionStorage.setItem(
         "poggle_room_stars_" + starsRoomCode,
-        JSON.stringify({ counts, rounds: Array.from(recordedStarRounds) })
+        JSON.stringify({ counts, rounds: Array.from(recordedStarRounds), streak: myWinStreak })
       );
     } catch (_) {}
   }
@@ -97,6 +114,12 @@ const LiveRoomController = (() => {
         roomStars.set(p.id, (roomStars.get(p.id) || 0) + 1);
       }
     });
+    const me = rankedPlayers.find(p => p && p.isYou);
+    if (me && Number(me.total) === topTotal) {
+      myWinStreak++;
+    } else if (me) {
+      myWinStreak = 0;
+    }
     persistStars();
     renderUI();
   }
@@ -428,6 +451,7 @@ const LiveRoomController = (() => {
       State.isLiveRound = false;
       State.liveRoomCode = "";
       activeRoundKey = "";
+      resetRematchTracking();
       if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
       if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
       showScreen("lobby");
@@ -464,6 +488,14 @@ const LiveRoomController = (() => {
         if (startMs > 0) {
           const key = `${r.roomCode}|${r.boardNum}|${r.roundSeed}`;
           if (key !== activeRoundKey) {
+            currentRoundIsRematch = !!(
+              r.roomCode === lastRoundRoom
+              && r.roundSeed === lastRoundSeed
+              && (Number(r.boardNum) || 0) > lastRoundBoardNum
+            );
+            lastRoundRoom = r.roomCode;
+            lastRoundSeed = r.roundSeed;
+            lastRoundBoardNum = Number(r.boardNum) || 0;
             activeRoundKey = key;
             peerWordsCache.clear();
             waitingGraceExpired = false;
@@ -501,6 +533,7 @@ const LiveRoomController = (() => {
           State.inCountdown = false;
           State.isLiveRound = false;
           activeRoundKey = "";
+          resetRematchTracking();
           peerWordsCache.clear();
           if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
           if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
@@ -729,6 +762,7 @@ const LiveRoomController = (() => {
     State.liveRoomCode = "";
     State.liveRoundNum = 0;
     syncStarsStorageForRoom("");
+    resetRematchTracking();
     if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
     if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
     if (window.LiveParty) {
@@ -1087,6 +1121,8 @@ const LiveRoomController = (() => {
     consumeUrlParamsOnBoot,
     recordRoundWinners,
     getStars,
-    renderStarBadgeHtml
+    renderStarBadgeHtml,
+    isCurrentRoundRematch: () => currentRoundIsRematch,
+    getMyWinStreak: () => myWinStreak
   };
 })();

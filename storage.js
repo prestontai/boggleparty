@@ -490,7 +490,7 @@ const HistoryStore = (() => {
 })();
 
 // =========================================================================
-// ACHIEVEMENTS & TROPHY ROOM STORE (80 MILESTONES: 20 PER CATEGORY)
+// ACHIEVEMENTS & TROPHY ROOM STORE (100 MILESTONES: 20 PER CATEGORY)
 // =========================================================================
 const AchievementsStore = (() => {
   const STORAGE_KEY = "poggle_party_achievements_v1";
@@ -501,7 +501,8 @@ const AchievementsStore = (() => {
     easy:      { label: "Easy",      cls: "bg-emerald-500/20 text-emerald-300 border-emerald-400/30" },
     difficult: { label: "Difficult", cls: "bg-rose-500/20 text-rose-300 border-rose-400/30" },
     grindy:    { label: "Grindy",    cls: "bg-amber-500/20 text-amber-300 border-amber-400/30" },
-    silly:     { label: "Silly",     cls: "bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/30" }
+    silly:     { label: "Silly",     cls: "bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/30" },
+    live:      { label: "Live Play", cls: "bg-cyan-500/20 text-cyan-300 border-cyan-400/30" }
   };
 
   const DEFS = [
@@ -591,7 +592,29 @@ const AchievementsStore = (() => {
     { id: "pause_fan",      cat: "silly", icon: "⏸️", title: "Hold That Thought",    desc: "Pause the game 3+ times in a single round",         target: 3,  metric: p => p.maxPausesInRound },
     { id: "hint_addict",    cat: "silly", icon: "🔦", title: "Lamp Lover",           desc: "Tap the lightbulb hint 5+ times in one round",      target: 5,  metric: p => p.maxHintsInRound },
     { id: "kbd_warrior",    cat: "silly", icon: "⌨️", title: "Keyboard Warrior",     desc: "Submit a valid word by typing on a keyboard",       target: 1,  metric: p => p.keyboardRounds },
-    { id: "close_call",     cat: "silly", icon: "😅", title: "By a Whisker",         desc: "Win a Party round by 3 points or fewer",            target: 1,  metric: p => p.closeCallWins }
+    { id: "close_call",     cat: "silly", icon: "😅", title: "By a Whisker",         desc: "Win a Party round by 3 points or fewer",            target: 1,  metric: p => p.closeCallWins },
+
+    // ---- LIVE PLAY (20) ----
+    { id: "live_first",      cat: "live", icon: "🌐", title: "Online Debut",        desc: "Complete your first Live Play round",                  target: 1,  metric: p => p.liveRounds },
+    { id: "live_host_1",     cat: "live", icon: "👑", title: "Party Host",          desc: "Host and complete a Live Play round",                  target: 1,  metric: p => p.liveHostRounds },
+    { id: "live_guest_1",    cat: "live", icon: "🎟️", title: "Crash the Party",     desc: "Join a friend's Live Play room and finish a round",    target: 1,  metric: p => p.liveGuestRounds },
+    { id: "live_win_1",      cat: "live", icon: "🏆", title: "First Live Victory",  desc: "Win a Live Play round",                                target: 1,  metric: p => p.liveWins },
+    { id: "live_human_win",  cat: "live", icon: "🤝", title: "Human Touch",         desc: "Win a Live Play round with 2+ human players",          target: 1,  metric: p => p.liveHumanWins },
+    { id: "live_rematch",    cat: "live", icon: "🔁", title: "Run It Back",         desc: "Play a Live Play rematch on the same board",           target: 1,  metric: p => p.liveRematchRounds },
+    { id: "live_stars_3",    cat: "live", icon: "⭐", title: "Hat Trick",           desc: "Earn 3+ ★ stars in a single Live Play lobby",          target: 3,  metric: p => p.bestLiveLobbyStars },
+    { id: "live_stars_5",    cat: "live", icon: "🌟", title: "Lobby Legend",        desc: "Earn 5+ ★ stars in a single Live Play lobby",          target: 5,  metric: p => p.bestLiveLobbyStars },
+    { id: "live_streak_2",   cat: "live", icon: "🔥", title: "Back-to-Back",        desc: "Win 2 Live Play rounds in a row in one lobby",         target: 2,  metric: p => p.bestLiveWinStreak },
+    { id: "live_streak_3",   cat: "live", icon: "⚡", title: "Unstoppable",         desc: "Win 3 Live Play rounds in a row in one lobby",         target: 3,  metric: p => p.bestLiveWinStreak },
+    { id: "live_squad_4",    cat: "live", icon: "🎉", title: "Squad Up",            desc: "Finish a Live Play round with 4+ total players",       target: 4,  metric: p => p.maxLiveLobbySize },
+    { id: "live_full_house", cat: "live", icon: "🏟️", title: "Packed House",        desc: "Finish a Live Play round with 6+ total players",       target: 6,  metric: p => p.maxLiveLobbySize },
+    { id: "live_hybrid_win", cat: "live", icon: "🤖", title: "Humans vs. Machines", desc: "Win a Live Play round with both humans and bots",      target: 1,  metric: p => p.liveHybridWins },
+    { id: "live_unique_10",  cat: "live", icon: "💎", title: "Original Thinker",    desc: "Score 10+ unique (2×) words in a Live Play round",     target: 10, metric: p => p.bestLiveUnique },
+    { id: "live_blowout_25", cat: "live", icon: "💥", title: "Dominant Force",      desc: "Win a Live Play round by 25+ points over 2nd place",   target: 25, metric: p => p.bestLiveMargin },
+    { id: "live_clean_win",  cat: "live", icon: "🧼", title: "Flawless Victory",    desc: "Win a Live Play round (5+ words) with 0 invalid guesses", target: 1, metric: p => p.liveCleanWins },
+    { id: "live_rounds_10",  cat: "live", icon: "📡", title: "Live Regular",        desc: "Complete 10 Live Play rounds",                         target: 10, metric: p => p.liveRounds },
+    { id: "live_wins_10",    cat: "live", icon: "🥇", title: "Ten-Time Live Champ", desc: "Win 10 Live Play rounds",                              target: 10, metric: p => p.liveWins },
+    { id: "live_tie",        cat: "live", icon: "👯", title: "Photo Finish",        desc: "Tie for 1st place in a Live Play round",               target: 1,  metric: p => p.liveTies },
+    { id: "live_close_win",  cat: "live", icon: "😅", title: "Nerves of Steel",     desc: "Win a Live Play round by 1 to 3 points",               target: 1,  metric: p => p.liveCloseWins }
   ];
 
   function defaultData() {
@@ -646,7 +669,22 @@ const AchievementsStore = (() => {
         nightOwlRounds: 0,
         earlyBirdRounds: 0,
         lunchRounds: 0,
-        keyboardRounds: 0
+        keyboardRounds: 0,
+        liveRounds: 0,
+        liveHostRounds: 0,
+        liveGuestRounds: 0,
+        liveWins: 0,
+        liveHumanWins: 0,
+        liveHybridWins: 0,
+        liveRematchRounds: 0,
+        liveCleanWins: 0,
+        liveTies: 0,
+        liveCloseWins: 0,
+        bestLiveLobbyStars: 0,
+        bestLiveWinStreak: 0,
+        maxLiveLobbySize: 0,
+        bestLiveUnique: 0,
+        bestLiveMargin: 0
       }
     };
   }
@@ -706,6 +744,25 @@ const AchievementsStore = (() => {
       p.hardWins++;
       if (ctx.playerCount >= 4) p.hard4pWins++;
       if (ctx.hints === 0) p.hardNoHintWins++;
+    }
+    if (ctx.isLiveRound) {
+      p.liveRounds++;
+      if (ctx.isLiveHost) p.liveHostRounds++;
+      else p.liveGuestRounds++;
+      if (ctx.isLiveRematch) p.liveRematchRounds++;
+      p.maxLiveLobbySize = Math.max(p.maxLiveLobbySize, Number(ctx.playerCount) || 0);
+      p.bestLiveUnique = Math.max(p.bestLiveUnique, Number(ctx.uniqueCount) || 0);
+      p.bestLiveLobbyStars = Math.max(p.bestLiveLobbyStars, Number(ctx.liveLobbyStars) || 0);
+      p.bestLiveWinStreak = Math.max(p.bestLiveWinStreak, Number(ctx.liveWinStreak) || 0);
+      if (ctx.isLiveTieFirst) p.liveTies++;
+      if (ctx.isLiveWin) {
+        p.liveWins++;
+        if ((Number(ctx.liveHumanCount) || 0) >= 2) p.liveHumanWins++;
+        if ((Number(ctx.liveHumanCount) || 0) >= 2 && (Number(ctx.liveBotCount) || 0) >= 1) p.liveHybridWins++;
+        if (ctx.wordCount >= 5 && ctx.invalids === 0) p.liveCleanWins++;
+        if (ctx.winMargin > 0) p.bestLiveMargin = Math.max(p.bestLiveMargin, ctx.winMargin);
+        if (ctx.winMargin >= 1 && ctx.winMargin <= 3) p.liveCloseWins++;
+      }
     }
     if (ctx.mode === "survival" && ctx.gridSize >= 6) p.survivalMaxGrid = true;
     if (ctx.dailyStreak) p.bestDailyStreak = Math.max(p.bestDailyStreak, ctx.dailyStreak);

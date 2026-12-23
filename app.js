@@ -1846,6 +1846,12 @@
           if (startCounts[ch] > maxSameStart) maxSameStart = startCounts[ch];
         });
         const winMargin = (isMultiplayer && yourRank === 1 && players.length > 1) ? (players[0].total - players[1].total) : -1;
+        const topTotal = players.length ? (Number(players[0].total) || 0) : 0;
+        const topTiedCount = topTotal > 0 ? players.filter(p => Number(p.total) === topTotal).length : 0;
+        const isLiveWin = isLiveRound && players.length >= 2 && topTotal > 0 && Number(youObj.total) === topTotal;
+        const isLiveTieFirst = isLiveWin && topTiedCount >= 2;
+        const liveHumanCount = isLiveRound ? players.filter(p => p.isHuman).length : 0;
+        const liveBotCount = isLiveRound ? players.filter(p => !p.isHuman).length : 0;
 
         const newlyUnlocked = AchievementsStore.evaluateRound({
           mode: State.config.mode,
@@ -1876,7 +1882,16 @@
           foundVowelHeavy,
           foundDoubleLetter,
           foundPluralPair,
-          usedKeyboard: State.usedKeyboardThisRound
+          usedKeyboard: State.usedKeyboardThisRound,
+          isLiveRound,
+          isLiveHost: isLiveRound && typeof LiveRoomController !== "undefined" && LiveRoomController.isHost(),
+          isLiveRematch: isLiveRound && typeof LiveRoomController !== "undefined" && LiveRoomController.isCurrentRoundRematch(),
+          isLiveWin,
+          isLiveTieFirst,
+          liveHumanCount,
+          liveBotCount,
+          liveLobbyStars: isLiveRound && typeof LiveRoomController !== "undefined" ? LiveRoomController.getStars(youObj.id) : 0,
+          liveWinStreak: isLiveRound && typeof LiveRoomController !== "undefined" ? LiveRoomController.getMyWinStreak() : 0
         });
         const achBanner = document.getElementById("newAchBanner");
         if (achBanner) {
@@ -2624,10 +2639,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v66";
+    const APP_VERSION = "v67";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v67",
+        date: "Dec 23, 2026",
+        title: "Live Play Achievements (100 Total)",
+        items: [
+          "Added 20 new Live Play multiplayer achievements in the Trophy Room (100 total across 5 categories)"
+        ]
+      },
       {
         version: "v66",
         date: "Dec 22, 2026",

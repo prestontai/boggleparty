@@ -1,6 +1,6 @@
 # Poggle Party
 
-Offline-capable, zero-build word game PWA with **84,040** words, **Party**, **Survival**, **Daily Puzzle**, **80 Achievements**, **Live Play** (online QR & link multiplayer), and built-in British voiceover callouts.
+Offline-capable, zero-build word game PWA with **84,040** words, **Party**, **Survival**, **Daily Puzzle**, **100 Achievements**, **Live Play** (online QR & link multiplayer), and built-in British voiceover callouts.
 
 ## Features
 
@@ -12,7 +12,7 @@ Offline-capable, zero-build word game PWA with **84,040** words, **Party**, **Su
 - **84,040-Word Offline Dictionary & Zero Dead Letters:** Compressed prefix-encoded word bank (`data.js`) and trie solver (`engine.js`) ensure every tile on every board participates in at least one valid word.
 - **Tactile Controls & Feedback:** 8-way swipe with inscribed-circle hitboxes and rubber-band trail, tap-to-spell, full keyboard support (`Enter` submit, `Space` rotate `90°`, `Esc` clear), hints, pause/resume, wake lock, and seasonal themes.
 - **Built-in Audio & British Voiceovers:** Procedural Web Audio SFX (`Soft Keys` / `Creamy`), `Chord` / `Minimal` word chimes, and 12 embedded base64 British woman MP3 voiceover clips.
-- **Progression & Personalization:** `80` achievements across 4 categories (`Easy`, `Difficult`, `Grindy`, `Silly`), `8` custom cartoon SVG avatars with custom nicknames (1–10 chars), and local lifetime stats/history stored in `localStorage` + `IndexedDB`.
+- **Progression & Personalization:** `100` achievements across 5 categories (`Easy`, `Difficult`, `Grindy`, `Silly`, `Live Play`), `8` custom cartoon SVG avatars with custom nicknames (1–10 chars), and local lifetime stats/history stored in `localStorage` + `IndexedDB`.
 
 ## Screenshots
 
@@ -41,7 +41,7 @@ Zero-build static PWA (no bundler or `npm` install needed; Tailwind CSS via CDN)
 | [data.js](data.js) | Compressed 84K word bank and common-word frequency list |
 | [audio.js](audio.js) | Web Audio SFX synthesizer and 12 embedded base64 British voiceover clips |
 | [avatars.js](avatars.js) | 8 cartoon SVG avatars, nickname persistence, live profile sync, and promo cards |
-| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v66"`, cross-origin API bypass) |
+| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v67"`, cross-origin API bypass) |
 | [manifest.json](manifest.json) | PWA web app manifest |
 | [firestore.rules](firestore.rules) | Cloud Firestore security rules for `/rooms`, `/players`, and sealed `/submissions` |
 
