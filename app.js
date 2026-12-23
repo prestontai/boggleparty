@@ -101,82 +101,10 @@
     };
 
 
-    // Deferred Page 2/3 scoreboard rendering (keeps t=0 transition instant on mobile)
-    let secondaryScoreboardTask = null;
-    let secondaryScoreboardRaf = 0;
-    let secondaryScoreboardTimer = 0;
-    function cancelSecondaryScoreboardRender() {
-      if (secondaryScoreboardRaf) { cancelAnimationFrame(secondaryScoreboardRaf); secondaryScoreboardRaf = 0; }
-      if (secondaryScoreboardTimer) { clearTimeout(secondaryScoreboardTimer); secondaryScoreboardTimer = 0; }
-      secondaryScoreboardTask = null;
-    }
-    function flushSecondaryScoreboardRender() {
-      if (secondaryScoreboardRaf) { cancelAnimationFrame(secondaryScoreboardRaf); secondaryScoreboardRaf = 0; }
-      if (secondaryScoreboardTimer) { clearTimeout(secondaryScoreboardTimer); secondaryScoreboardTimer = 0; }
-      if (typeof secondaryScoreboardTask === "function") {
-        const fn = secondaryScoreboardTask;
-        secondaryScoreboardTask = null;
-        fn();
-      }
-    }
-
-    // Choreographed GPU score count-up (tap-to-skip)
-    let scoreRevealRaf = 0;
-    let scoreRevealTargetEl = null;
-    let scoreRevealFinalVal = 0;
-    let lastLiveRevealedTotal = 0;
-    let liveRoundEndedAt = 0;
-    function cancelScoreReveal(snapFinal = false) {
-      if (scoreRevealRaf) {
-        cancelAnimationFrame(scoreRevealRaf);
-        scoreRevealRaf = 0;
-      }
-      if (snapFinal && scoreRevealTargetEl) {
-        scoreRevealTargetEl.textContent = String(scoreRevealFinalVal);
-      }
-      scoreRevealTargetEl = null;
-    }
-    function animateScoreCount(el, fromVal, toVal, durationMs = 850) {
-      cancelScoreReveal(false);
-      const target = Number(toVal) || 0;
-      const startVal = Number(fromVal) || 0;
-      if (!el) return;
-      const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (target <= startVal || reduceMotion || durationMs <= 0) {
-        el.textContent = String(target);
-        return;
-      }
-      scoreRevealTargetEl = el;
-      scoreRevealFinalVal = target;
-      const startedAt = performance.now();
-      let lastTickAt = 0;
-      let ticksPlayed = 0;
-      const step = (now) => {
-        const t = Math.min(1, Math.max(0, (now - startedAt) / durationMs));
-        const eased = 1 - Math.pow(1 - t, 3);
-        const cur = Math.round(startVal + (target - startVal) * eased);
-        el.textContent = String(cur);
-        if (t < 1 && ticksPlayed < 6 && (now - lastTickAt) >= 130) {
-          lastTickAt = now;
-          ticksPlayed++;
-          if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(Math.min(6, ticksPlayed));
-        }
-        if (t < 1) {
-          scoreRevealRaf = requestAnimationFrame(step);
-        } else {
-          scoreRevealRaf = 0;
-          el.textContent = String(target);
-          scoreRevealTargetEl = null;
-        }
-      };
-      scoreRevealRaf = requestAnimationFrame(step);
-    }
-
     // 3-Page Swipeable Results Pager (0: Results, 1: Almost Words, 2: Missed Words)
     let resultsPageIdx = 0;
     function setResultsPage(idx, playTick = true) {
       resultsPageIdx = Math.max(0, Math.min(2, Number(idx) || 0));
-      if (resultsPageIdx > 0) flushSecondaryScoreboardRender();
       const track = document.getElementById("resultsPagerTrack");
       const tabSum = document.getElementById("resultsTabSummary");
       const tabAlm = document.getElementById("resultsTabAlmost");
@@ -195,11 +123,6 @@
       if (tabSum) tabSum.addEventListener("click", () => setResultsPage(0, true));
       if (tabAlm) tabAlm.addEventListener("click", () => setResultsPage(1, true));
       if (tabMis) tabMis.addEventListener("click", () => setResultsPage(2, true));
-      if (els.podiumGrid) {
-        els.podiumGrid.addEventListener("click", () => {
-          if (scoreRevealRaf) cancelScoreReveal(true);
-        }, true);
-      }
       if (!vp) return;
       let startX = 0, startY = 0, tracking = false;
       vp.addEventListener("touchstart", (e) => {
@@ -221,13 +144,8 @@
     })();
 
     function showScreen(name) {
-      if (name !== "scoreboard") {
-        stopCelebration();
-        cancelSecondaryScoreboardRender();
-        cancelScoreReveal(false);
-      }
+      if (name !== "scoreboard") stopCelebration();
       if (name !== "game" && typeof WakeLockManager !== "undefined") WakeLockManager.release();
-      if (typeof invalidateBoardGeometry === "function") invalidateBoardGeometry();
       State.screen = name;
       const inGame = name === "game";
       const locked = name === "lobby" || name === "game" || name === "scoreboard";
@@ -688,8 +606,6 @@
 
     function startRound(reuseBoard = false, liveOpts = null) {
       clearTimers();
-      cancelSecondaryScoreboardRender();
-      cancelScoreReveal(false);
       if (newHighTimer) { clearTimeout(newHighTimer); newHighTimer = null; }
       if (boostTimer) { clearTimeout(boostTimer); boostTimer = null; }
       State.isPaused = false;
@@ -697,9 +613,6 @@
       State.isSwiping = false;
       State.activePointerId = null;
       State.roundRecorded = false;
-      lastHudSec = -1;
-      lastHudRatio = "";
-      lastHudTier = "";
       WakeLockManager.acquire();
       const ov = document.getElementById("pauseOverlay");
       const cdOv = document.getElementById("roundCountdownOverlay");
@@ -797,7 +710,6 @@
       els.boardWrap.classList.remove("board-rattle");
       void els.boardWrap.offsetWidth;
       els.boardWrap.classList.add("board-rattle");
-      boardAnimUntil = Date.now() + 460;
 
       AudioEngine.unlock();
       VoiceoverEngine.unlock();
@@ -909,8 +821,6 @@
 
     function endRound(skipRemoteFinish = false) {
       clearTimers();
-      liveRoundEndedAt = Date.now();
-      lastLiveRevealedTotal = 0;
       State.inCountdown = false;
       const cdOv = document.getElementById("roundCountdownOverlay");
       if (cdOv) cdOv.classList.add("hidden");
@@ -958,13 +868,6 @@
         const i = Number(el.dataset.idx);
         if (!Number.isNaN(i)) State.tileEls[i] = el;
       });
-      invalidateBoardGeometry();
-      prevSelectedIndices.clear();
-      prevLastIdx = -1;
-      prevLiveWord = "";
-      prevLivePts = "";
-      prevHasPath = null;
-      prevTapActionsHidden = null;
       updateSelectionVisuals();
     }
 
@@ -992,102 +895,38 @@
       HapticsEngine.trigger("select");
     }
 
-    let trailOuterPoly = null;
-    let trailInnerPoly = null;
-    let trailVisible = false;
-    let lastTrailPoints = "";
-    let trailRafId = 0;
-    const prevSelectedIndices = new Set();
-    let prevLastIdx = -1;
-    let prevLiveWord = "";
-    let prevLivePts = "";
-    let prevHasPath = null;
-    let prevTapActionsHidden = null;
-    let lastFeedbackTone = "neutral";
-    const FEEDBACK_TONE_CLASSES = ["feedback-neutral", "feedback-good", "feedback-warn", "feedback-bad"];
-
-    function ensureTrailPolylines() {
-      if (trailOuterPoly && trailInnerPoly && els.chainSvg.contains(trailOuterPoly)) return;
-      const ns = "http://www.w3.org/2000/svg";
-      trailOuterPoly = document.createElementNS(ns, "polyline");
-      trailOuterPoly.setAttribute("fill", "none");
-      trailOuterPoly.setAttribute("stroke", "rgba(56,189,248,0.88)");
-      trailOuterPoly.setAttribute("stroke-width", "9");
-      trailOuterPoly.setAttribute("stroke-linecap", "round");
-      trailOuterPoly.setAttribute("stroke-linejoin", "round");
-      trailOuterPoly.style.display = "none";
-
-      trailInnerPoly = document.createElementNS(ns, "polyline");
-      trailInnerPoly.setAttribute("fill", "none");
-      trailInnerPoly.setAttribute("stroke", "rgba(255,255,255,0.65)");
-      trailInnerPoly.setAttribute("stroke-width", "2.5");
-      trailInnerPoly.setAttribute("stroke-linecap", "round");
-      trailInnerPoly.setAttribute("stroke-linejoin", "round");
-      trailInnerPoly.style.display = "none";
-
-      els.chainSvg.appendChild(trailOuterPoly);
-      els.chainSvg.appendChild(trailInnerPoly);
-      trailVisible = false;
-      lastTrailPoints = "";
-    }
-
-    function cancelTrailRaf() {
-      if (trailRafId) {
-        cancelAnimationFrame(trailRafId);
-        trailRafId = 0;
-      }
-    }
-
-    function hideTrailPolylines() {
-      if (trailVisible && trailOuterPoly && trailInnerPoly) {
-        trailOuterPoly.style.display = "none";
-        trailInnerPoly.style.display = "none";
-        trailVisible = false;
-      }
-      lastTrailPoints = "";
-    }
-
     function renderSwipeSvgTrail() {
       const path = State.selectedPath;
       const showRubberBand = State.isSwiping && swipeGeometry && swipePointerRel && path.length >= 1;
       if (path.length < 2 && !showRubberBand) {
-        hideTrailPolylines();
+        els.chainSvg.innerHTML = "";
         return;
       }
       let pts;
       if (swipeGeometry) {
-        pts = [];
-        for (let i = 0; i < path.length; i++) {
-          const g = swipeGeometry.tiles[path[i]];
-          if (g) pts.push(`${g.relX},${g.relY}`);
-        }
+        pts = path.map(idx => {
+          const g = swipeGeometry.tiles[idx];
+          return g ? `${g.relX},${g.relY}` : null;
+        }).filter(Boolean);
       } else {
         const wrapRect = els.boardWrap.getBoundingClientRect();
-        pts = [];
-        for (let i = 0; i < path.length; i++) {
-          const el = State.tileEls[path[i]];
-          if (!el) continue;
+        pts = path.map(idx => {
+          const el = State.tileEls[idx];
+          if (!el) return null;
           const r = el.getBoundingClientRect();
-          pts.push(`${(r.left - wrapRect.left + r.width / 2).toFixed(1)},${(r.top - wrapRect.top + r.height / 2).toFixed(1)}`);
-        }
+          return `${(r.left - wrapRect.left + r.width / 2).toFixed(1)},${(r.top - wrapRect.top + r.height / 2).toFixed(1)}`;
+        }).filter(Boolean);
       }
-      if (showRubberBand) pts.push(swipePointerRel);
-      if (pts.length < 2) {
-        hideTrailPolylines();
+      const trailPts = showRubberBand ? [...pts, swipePointerRel] : pts;
+      if (trailPts.length < 2) {
+        els.chainSvg.innerHTML = "";
         return;
       }
-      ensureTrailPolylines();
-      const joined = pts.join(" ");
-      if (joined !== lastTrailPoints) {
-        trailOuterPoly.setAttribute("points", joined);
-        trailInnerPoly.setAttribute("points", joined);
-        lastTrailPoints = joined;
-      }
-      if (!trailVisible) {
-        trailOuterPoly.style.display = "";
-        trailInnerPoly.style.display = "";
-        trailVisible = true;
-      }
+      const joined = trailPts.join(" ");
+      els.chainSvg.innerHTML = `
+        <polyline points="${joined}" fill="none" stroke="rgba(56,189,248,0.88)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+        <polyline points="${joined}" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+      `;
     }
 
     function updateSelectionVisuals() {
@@ -1095,70 +934,35 @@
       const pathSet = path.length ? new Set(path) : null;
       const lastIdx = path.length ? path[path.length - 1] : -1;
 
-      // Remove .selected only from tiles that left the path
-      prevSelectedIndices.forEach(idx => {
-        if (!pathSet || !pathSet.has(idx)) {
-          const tile = State.tileEls[idx];
-          if (tile) tile.classList.remove("selected");
-          prevSelectedIndices.delete(idx);
-        }
-      });
-      // Add .selected only to newly entered tiles
-      if (pathSet) {
-        pathSet.forEach(idx => {
-          if (!prevSelectedIndices.has(idx)) {
-            const tile = State.tileEls[idx];
-            if (tile) tile.classList.add("selected");
-            prevSelectedIndices.add(idx);
-          }
-        });
-      }
-      // Swap .selected-last only when the last tile changed
-      if (lastIdx !== prevLastIdx) {
-        if (prevLastIdx !== -1) {
-          const oldLast = State.tileEls[prevLastIdx];
-          if (oldLast) oldLast.classList.remove("selected-last");
-        }
-        if (lastIdx !== -1) {
-          const newLast = State.tileEls[lastIdx];
-          if (newLast) newLast.classList.add("selected-last");
-        }
-        prevLastIdx = lastIdx;
+      for (let idx = 0; idx < State.tileEls.length; idx++) {
+        const tile = State.tileEls[idx];
+        if (!tile) continue;
+        tile.classList.toggle("selected", pathSet ? pathSet.has(idx) : false);
+        tile.classList.toggle("selected-last", idx === lastIdx);
       }
 
       renderSwipeSvgTrail();
 
-      // Update live word preview only when text/visibility changed
-      const word = path.length ? path.map(i => State.board[i]).join("") : "";
-      if (word !== prevLiveWord) {
-        els.liveWordText.textContent = word;
-        prevLiveWord = word;
-      }
-      const nextPts = word.length >= State.activeMinLen ? `+${basePoints(word)}` : "";
-      if (nextPts !== prevLivePts) {
-        if (nextPts) {
-          els.liveWordPts.textContent = nextPts;
-          els.liveWordPts.classList.remove("hidden");
-        } else {
-          els.liveWordPts.classList.add("hidden");
-        }
-        prevLivePts = nextPts;
+      // Update live word preview
+      const word = path.map(i => State.board[i]).join("");
+      els.liveWordText.textContent = word;
+      if (word.length >= State.activeMinLen) {
+        els.liveWordPts.textContent = `+${basePoints(word)}`;
+        els.liveWordPts.classList.remove("hidden");
+      } else {
+        els.liveWordPts.classList.add("hidden");
       }
 
-      const hasPath = path.length > 0;
-      if (hasPath !== prevHasPath) {
-        els.feedbackToast.classList.toggle("hidden", hasPath);
-        prevHasPath = hasPath;
-      }
-      const hideTapActions = !hasPath || State.isSwiping;
-      if (hideTapActions !== prevTapActionsHidden) {
-        els.tapActions.classList.toggle("hidden", hideTapActions);
-        prevTapActionsHidden = hideTapActions;
+      if (path.length > 0) {
+        els.feedbackToast.classList.add("hidden");
+        els.tapActions.classList.toggle("hidden", State.isSwiping);
+      } else {
+        els.feedbackToast.classList.remove("hidden");
+        els.tapActions.classList.add("hidden");
       }
     }
 
     function clearSelection() {
-      cancelTrailRaf();
       State.selectedPath = [];
       State.typedBuffer = "";
       updateSelectionVisuals();
@@ -1166,32 +970,24 @@
 
     function setFeedback(msg, tone = "neutral") {
       els.feedbackToast.textContent = msg;
-      const safeTone = (tone === "good" || tone === "warn" || tone === "bad") ? tone : "neutral";
-      if (safeTone !== lastFeedbackTone) {
-        els.feedbackToast.classList.remove(...FEEDBACK_TONE_CLASSES);
-        els.feedbackToast.classList.add(`feedback-${safeTone}`);
-        lastFeedbackTone = safeTone;
-      }
+      els.feedbackToast.className = "truncate text-xs font-bold " + (
+        tone === "good" ? "text-emerald-400" :
+        tone === "warn" ? "text-amber-300" :
+        tone === "bad" ? "text-rose-400" : "text-slate-400"
+      );
     }
 
     const ALL_FLASH_CLASSES = ["valid-expand", "valid-flash", "dup-expand", "dup-flash", "invalid-expand", "invalid-flash"];
     function flashTiles(indices, kind, colorDelayMs, totalMs) {
       const expandCls = `${kind}-expand`;
       const flashCls = `${kind}-flash`;
-      const targets = [];
       for (let i = 0; i < indices.length; i++) {
         const tile = State.tileEls[indices[i]];
         if (!tile) continue;
         clearTimeout(tile._flashT1);
         clearTimeout(tile._flashT2);
         tile.classList.remove(...ALL_FLASH_CLASSES);
-        targets.push(tile);
-      }
-      if (!targets.length) return;
-      // Single batched reflow for all submitted tiles
-      void els.boardGrid.offsetWidth;
-      for (let i = 0; i < targets.length; i++) {
-        const tile = targets[i];
+        void tile.offsetWidth;
         tile.classList.add(expandCls);
         tile._flashT1 = setTimeout(() => tile.classList.add(flashCls), colorDelayMs);
         tile._flashT2 = setTimeout(() => tile.classList.remove(expandCls, flashCls), totalMs);
@@ -1228,7 +1024,6 @@
         els.boardWrap.classList.remove("board-shake");
         void els.boardWrap.offsetWidth;
         els.boardWrap.classList.add("board-shake");
-        boardAnimUntil = Date.now() + 360;
         setFeedback(`"${word.toUpperCase()}" not in word bank`, "bad");
         return;
       }
@@ -1237,7 +1032,7 @@
       const pts = basePoints(word);
       State.foundSet.add(word);
       State.foundWords.unshift({ word, pts });
-      if (State.isLiveRound && State.timeLeft > 5 && typeof LiveRoomController !== "undefined") {
+      if (State.isLiveRound && typeof LiveRoomController !== "undefined") {
         const liveTotal = State.foundWords.reduce((s, item) => s + item.pts, 0);
         LiveRoomController.onValidWord(State.liveRoundNum, liveTotal, State.foundWords.length);
       }
@@ -1280,24 +1075,9 @@
     }
 
     // Pointer Swipe & Tap Handling
-    let boardAnimUntil = 0;
-    let cachedBoardGeometry = null;
     let swipeGeometry = null;
     let swipePointerRel = null;
-    function invalidateBoardGeometry() {
-      cachedBoardGeometry = null;
-    }
-    window.addEventListener("resize", invalidateBoardGeometry, { passive: true });
-    window.addEventListener("orientationchange", invalidateBoardGeometry, { passive: true });
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", invalidateBoardGeometry, { passive: true });
-    }
     function captureSwipeGeometry() {
-      const animating = Date.now() < boardAnimUntil;
-      if (!animating && cachedBoardGeometry && cachedBoardGeometry.tiles.length === State.tileEls.length) {
-        swipeGeometry = cachedBoardGeometry;
-        return;
-      }
       const wrapRect = els.boardWrap.getBoundingClientRect();
       const tiles = State.tileEls.map((el) => {
         if (!el) return null;
@@ -1310,9 +1090,7 @@
           relY: (r.top - wrapRect.top + r.height / 2).toFixed(1)
         };
       });
-      const geom = { wrapRect, tiles };
-      if (!animating) cachedBoardGeometry = geom;
-      swipeGeometry = geom;
+      swipeGeometry = { wrapRect, tiles };
     }
 
     function tileFromPoint(clientX, clientY, requireInnerHit = false, prevIdx = -1) {
@@ -1442,23 +1220,15 @@
       } else {
         changed = handleSwipeSample(e.clientX, e.clientY);
       }
-      // Update live fingertip rubber-band line via rAF so high-frequency pointermove never thrashes the DOM
+      // Update live fingertip rubber-band line even while gliding across the gap between tiles
       if (!changed && swipeGeometry && swipePointerRel && State.selectedPath.length >= 1) {
-        if (!trailRafId) {
-          trailRafId = requestAnimationFrame(() => {
-            trailRafId = 0;
-            if (State.isSwiping && swipeGeometry && swipePointerRel && State.selectedPath.length >= 1) {
-              renderSwipeSvgTrail();
-            }
-          });
-        }
+        renderSwipeSvgTrail();
       }
     });
 
     function finishSwipeGesture(e) {
       if (!State.isSwiping) return;
       if (e && State.activePointerId !== null && e.pointerId !== State.activePointerId) return;
-      cancelTrailRaf();
       State.isSwiping = false;
       State.activePointerId = null;
       swipeGeometry = null;
@@ -1636,31 +1406,24 @@
     // =========================================================================
     // 10. HUD, WORD BANK & PARTY ROSTER RENDERING
     // =========================================================================
-    let lastHudSec = -1;
-    let lastHudRatio = "";
-    let lastHudTier = "";
-    const HUD_TIMER_CLASSES = ["hud-timer-normal", "hud-timer-warn", "hud-timer-urgent"];
-
     function updateHUD() {
       const displaySec = State.timeLeft > 0 ? Math.ceil(State.timeLeft) : 0;
-      if (displaySec !== lastHudSec) {
-        els.hudTimer.textContent = formatTime(displaySec);
-        lastHudSec = displaySec;
-      }
-      const ratio = Math.max(0, Math.min(1, State.timeLeft / Math.max(1, State.maxTime)));
-      const ratioStr = ratio.toFixed(4);
-      if (ratioStr !== lastHudRatio) {
-        els.timerBar.style.transform = `scaleX(${ratioStr})`;
-        lastHudRatio = ratioStr;
+      els.hudTimer.textContent = formatTime(displaySec);
+      const pct = Math.max(0, Math.min(100, (State.timeLeft / Math.max(1, State.maxTime)) * 100));
+      els.timerBar.style.width = `${pct}%`;
+
+      if (displaySec <= 10) {
+        els.timerBox.classList.add("timer-urgent");
+        els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-rose-300 tabular-nums leading-none";
+      } else if (displaySec <= 20) {
+        els.timerBox.classList.remove("timer-urgent");
+        els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-[#ffe600] tabular-nums leading-none";
+      } else {
+        els.timerBox.classList.remove("timer-urgent");
+        els.hudTimer.className = "font-display text-xl font-bold tracking-wider text-white tabular-nums leading-none";
       }
 
-      const tier = displaySec <= 10 ? "urgent" : displaySec <= 20 ? "warn" : "normal";
-      if (tier !== lastHudTier) {
-        els.timerBox.classList.toggle("timer-urgent", tier === "urgent");
-        els.hudTimer.classList.remove(...HUD_TIMER_CLASSES);
-        els.hudTimer.classList.add(`hud-timer-${tier}`);
-        lastHudTier = tier;
-      }
+
     }
 
     function renderPartyRoster() {
@@ -1912,9 +1675,7 @@
         if (waiting) {
           waitBanner.textContent = !dictReady
             ? "Loading dictionary…"
-            : (Date.now() - liveRoundEndedAt < 1400
-                ? "Tallying final scores…"
-                : "Syncing final words with room…");
+            : "Syncing final words with room…";
           waitBanner.classList.remove("hidden");
         } else if (isLiveRound && !dictReady) {
           waitBanner.textContent = "Dictionary still loading — peer words unavailable.";
@@ -1973,10 +1734,8 @@
           ? LiveRoomController.renderStarBadgeHtml(LiveRoomController.getStars(p.id))
           : "";
         const pendingTag = p.isPending ? ' <span class="text-amber-300 text-[10px]">(syncing…)</span>' : "";
-        const slotCls = !isLiveRefresh ? "podium-slot-in" : "";
-        const slotStyle = !isLiveRefresh ? `style="animation-delay:${idx * 60}ms"` : "";
         return `
-        <div ${p.isYou ? 'data-podium-card-you="1" ' : ""}class="podium-card ${slotCls} shrink-0 rounded-2xl ${cardStyle} overflow-hidden" ${slotStyle}>
+        <div class="podium-card shrink-0 rounded-2xl ${cardStyle} overflow-hidden">
           <button type="button" data-podium-toggle="${idx}" aria-expanded="false" class="w-full p-2.5 sm:p-3 text-left hover:brightness-105 active:brightness-95 transition">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
@@ -1992,7 +1751,7 @@
                 </div>
               </div>
               <div class="text-right shrink-0">
-                <div data-podium-score="${p.isYou ? "you" : idx}" class="text-2xl font-black leading-none tabular-nums ${p.isYou ? "text-[#ffe600]" : (idx === 0 ? "text-amber-200" : "text-white")}">${p.total}</div>
+                <div class="text-2xl font-black leading-none ${p.isYou ? "text-[#ffe600]" : (idx === 0 ? "text-amber-200" : "text-white")}">${p.total}</div>
                 <div class="text-[10px] uppercase tracking-wider text-slate-300">pts</div>
               </div>
             </div>
@@ -2015,24 +1774,6 @@
         </div>
       `;
       }).join("");
-
-      const youScoreEl = els.podiumGrid.querySelector('[data-podium-score="you"]');
-      const youCardEl = els.podiumGrid.querySelector('[data-podium-card-you="1"]');
-      if (!isLiveRefresh && youPlayer) {
-        lastLiveRevealedTotal = Number(youPlayer.total) || 0;
-        if (youScoreEl && lastLiveRevealedTotal > 0) {
-          youScoreEl.textContent = "0";
-          animateScoreCount(youScoreEl, 0, lastLiveRevealedTotal, 850);
-        }
-      } else if (isLiveRefresh && youPlayer) {
-        const nextTotal = Number(youPlayer.total) || 0;
-        if (nextTotal > lastLiveRevealedTotal && youScoreEl) {
-          youScoreEl.textContent = String(lastLiveRevealedTotal);
-          animateScoreCount(youScoreEl, lastLiveRevealedTotal, nextTotal, 550);
-          if (youCardEl) youCardEl.classList.add("rank-slot-pop");
-        }
-        lastLiveRevealedTotal = nextTotal;
-      }
 
       els.podiumGrid.querySelectorAll("[data-podium-toggle]").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -2189,98 +1930,91 @@
 
       if (isLiveRefresh) return;
 
-      cancelSecondaryScoreboardRender();
-      secondaryScoreboardTask = () => {
-        // Missed Words + "Almost Had It" (5+ letter extensions of words you found)
-        const foundList = Array.from(State.foundSet).filter(w => w.length >= 3).sort((a, b) => b.length - a.length);
-        const missed = [];
-        for (const [w, path] of State.solvedWords.entries()) {
-          if (!State.foundSet.has(w)) {
-            let nearMissFrom = null;
-            if (w.length >= 5 && foundList.length) {
-              for (const f of foundList) {
-                if (f.length < w.length && (w.startsWith(f) || w.endsWith(f))) {
-                  nearMissFrom = f;
-                  break;
-                }
+      // Missed Words + "Almost Had It" (5+ letter extensions of words you found)
+      const foundList = Array.from(State.foundSet).filter(w => w.length >= 3).sort((a, b) => b.length - a.length);
+      const missed = [];
+      for (const [w, path] of State.solvedWords.entries()) {
+        if (!State.foundSet.has(w)) {
+          let nearMissFrom = null;
+          if (w.length >= 5 && foundList.length) {
+            for (const f of foundList) {
+              if (f.length < w.length && (w.startsWith(f) || w.endsWith(f))) {
+                nearMissFrom = f;
+                break;
               }
             }
-            missed.push({ word: w, pts: basePoints(w), path, nearMissFrom });
           }
+          missed.push({ word: w, pts: basePoints(w), path, nearMissFrom });
         }
-        missed.sort((a, b) => b.word.length - a.word.length || a.word.localeCompare(b.word));
-        const mBadge = document.getElementById("resultsMissedCountBadge");
-        if (mBadge) mBadge.textContent = `(${missed.length})`;
-        const almostWords = missed.filter(m => m.nearMissFrom).slice(0, 60);
-        const aBadge = document.getElementById("resultsAlmostCountBadge");
-        if (aBadge) aBadge.textContent = `(${almostWords.length})`;
-        const topMissed = missed.slice(0, 120);
+      }
+      missed.sort((a, b) => b.word.length - a.word.length || a.word.localeCompare(b.word));
+      const mBadge = document.getElementById("resultsMissedCountBadge");
+      if (mBadge) mBadge.textContent = `(${missed.length})`;
+      const almostWords = missed.filter(m => m.nearMissFrom).slice(0, 60);
+      const aBadge = document.getElementById("resultsAlmostCountBadge");
+      if (aBadge) aBadge.textContent = `(${almostWords.length})`;
+      const topMissed = missed.slice(0, 120);
 
-        // Middle Page: Dedicated Almost Words (extensions of words you found)
-        if (els.almostWordsList) {
-          if (!almostWords.length) {
-            els.almostWordsList.innerHTML = `<p class="text-xs text-slate-300/85">No near-miss word extensions this round — swipe → to see all Missed Words.</p>`;
-          } else {
-            els.almostWordsList.innerHTML = almostWords.map((m, i) => `
-              <button data-almost-idx="${i}" class="almost-word-btn rounded-lg border border-amber-300/45 bg-[#2a1948] px-2.5 py-1 text-xs font-bold text-amber-100 hover:border-amber-200 hover:bg-amber-400/20 transition">
-                <span class="uppercase">${m.word}</span>
-                <span class="ml-1 text-[10px] text-amber-300/80">← ${m.nearMissFrom.toUpperCase()}</span>
-                <span class="ml-1 text-[10px] font-black text-emerald-300">+${m.pts}</span>
-              </button>
-            `).join("");
-          }
-        }
-
-        // Last Page: All Missed Words
-        if (!topMissed.length) {
-          els.missedWordsList.innerHTML = `<p class="text-xs text-emerald-300">Incredible — zero missed words!</p>`;
+      // Middle Page: Dedicated Almost Words (extensions of words you found)
+      if (els.almostWordsList) {
+        if (!almostWords.length) {
+          els.almostWordsList.innerHTML = `<p class="text-xs text-slate-300/85">No near-miss word extensions this round — swipe → to see all Missed Words.</p>`;
         } else {
-          els.missedWordsList.innerHTML = topMissed.map((m, i) => `
-            <button data-miss-idx="${i}" class="missed-word-btn rounded-lg border ${m.nearMissFrom ? "border-amber-300/40 bg-[#261b42]" : "border-white/10 bg-[#1e2436]"} px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/15 transition">
-              ${m.nearMissFrom ? `<span class="mr-0.5 text-[10px]">🎯</span>` : ""}<span class="uppercase">${m.word}</span>
-              <span class="ml-1 text-[10px] text-amber-300">+${m.pts}</span>
+          els.almostWordsList.innerHTML = almostWords.map((m, i) => `
+            <button data-almost-idx="${i}" class="almost-word-btn rounded-lg border border-amber-300/45 bg-[#2a1948] px-2.5 py-1 text-xs font-bold text-amber-100 hover:border-amber-200 hover:bg-amber-400/20 transition">
+              <span class="uppercase">${m.word}</span>
+              <span class="ml-1 text-[10px] text-amber-300/80">← ${m.nearMissFrom.toUpperCase()}</span>
+              <span class="ml-1 text-[10px] font-black text-emerald-300">+${m.pts}</span>
             </button>
           `).join("");
         }
+      }
 
-        // 10% chance silly fake ad on results screen
-        if (typeof FakeAds !== "undefined" && FakeAds.maybeRender) {
-          FakeAds.maybeRender();
-        }
+      // Last Page: All Missed Words
+      if (!topMissed.length) {
+        els.missedWordsList.innerHTML = `<p class="text-xs text-emerald-300">Incredible — zero missed words!</p>`;
+      } else {
+        els.missedWordsList.innerHTML = topMissed.map((m, i) => `
+          <button data-miss-idx="${i}" class="missed-word-btn rounded-lg border ${m.nearMissFrom ? "border-amber-300/40 bg-[#261b42]" : "border-white/10 bg-[#1e2436]"} px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/15 transition">
+            ${m.nearMissFrom ? `<span class="mr-0.5 text-[10px]">🎯</span>` : ""}<span class="uppercase">${m.word}</span>
+            <span class="ml-1 text-[10px] text-amber-300">+${m.pts}</span>
+          </button>
+        `).join("");
+      }
 
-        // Render Mini Boards (Almost page + Missed page)
-        if (els.almostMiniBoardTitle) els.almostMiniBoardTitle.textContent = "Tap a word to trace path";
-        if (els.almostMiniBoardGrid) renderMiniBoard([], els.almostMiniBoardGrid);
-        if (els.almostWordsList) {
-          els.almostWordsList.querySelectorAll(".almost-word-btn").forEach(btn => {
-            btn.addEventListener("click", () => {
-              const item = almostWords[Number(btn.dataset.almostIdx)];
-              if (!item) return;
-              if (els.almostMiniBoardTitle) {
-                els.almostMiniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts · from ${item.nearMissFrom.toUpperCase()})`;
-              }
-              renderMiniBoard(item.path, els.almostMiniBoardGrid);
-              AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
-            });
-          });
-        }
+      // 10% chance silly fake ad on results screen
+      if (typeof FakeAds !== "undefined" && FakeAds.maybeRender) {
+        FakeAds.maybeRender();
+      }
 
-        if (els.miniBoardTitle) els.miniBoardTitle.textContent = "Tap a word to trace path";
-        renderMiniBoard([], els.miniBoardGrid);
-        els.missedWordsList.querySelectorAll(".missed-word-btn").forEach(btn => {
+      // Render Mini Boards (Almost page + Missed page)
+      if (els.almostMiniBoardTitle) els.almostMiniBoardTitle.textContent = "Tap a word to trace path";
+      if (els.almostMiniBoardGrid) renderMiniBoard([], els.almostMiniBoardGrid);
+      if (els.almostWordsList) {
+        els.almostWordsList.querySelectorAll(".almost-word-btn").forEach(btn => {
           btn.addEventListener("click", () => {
-            const item = topMissed[Number(btn.dataset.missIdx)];
+            const item = almostWords[Number(btn.dataset.almostIdx)];
             if (!item) return;
-            const fromNote = item.nearMissFrom ? ` · from ${item.nearMissFrom.toUpperCase()}` : "";
-            els.miniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts${fromNote})`;
-            renderMiniBoard(item.path, els.miniBoardGrid);
+            if (els.almostMiniBoardTitle) {
+              els.almostMiniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts · from ${item.nearMissFrom.toUpperCase()})`;
+            }
+            renderMiniBoard(item.path, els.almostMiniBoardGrid);
             AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
           });
         });
-      };
-      secondaryScoreboardRaf = requestAnimationFrame(() => {
-        secondaryScoreboardRaf = 0;
-        secondaryScoreboardTimer = setTimeout(flushSecondaryScoreboardRender, 0);
+      }
+
+      if (els.miniBoardTitle) els.miniBoardTitle.textContent = "Tap a word to trace path";
+      renderMiniBoard([], els.miniBoardGrid);
+      els.missedWordsList.querySelectorAll(".missed-word-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const item = topMissed[Number(btn.dataset.missIdx)];
+          if (!item) return;
+          const fromNote = item.nearMissFrom ? ` · from ${item.nearMissFrom.toUpperCase()}` : "";
+          els.miniBoardTitle.textContent = `Path: ${item.word.toUpperCase()} (+${item.pts} pts${fromNote})`;
+          renderMiniBoard(item.path, els.miniBoardGrid);
+          AudioEngine.tileSelect(Math.min(6, item.word.length - 3));
+        });
       });
     }
 
@@ -2371,12 +2105,7 @@
         startBtn.textContent = "START ROUND";
         startBtn.disabled = false;
       }
-      if (isDaily) {
-        DailyStore.renderLobbyBadge();
-        if (typeof DailyLeaderboardUI !== "undefined" && typeof DailyLeaderboardUI.prefetchToday === "function") {
-          DailyLeaderboardUI.prefetchToday();
-        }
-      }
+      if (isDaily) DailyStore.renderLobbyBadge();
       if (typeof LiveRoomController !== "undefined") LiveRoomController.renderUI();
     }
 
@@ -2506,13 +2235,13 @@
 
     // Always-Auto Seasonal Theme Engine (Feb CNY, Mar Spring, Jun Summer, Sep Fall, Oct Halloween, Nov Thanksgiving, Dec Christmas)
     const SEASON_META = {
-      cny:          { icon: "🧧", label: "Chinese New Year", meta: "#e81c24", emojis: ["🧧", "🏮", "🐉", "🎆", "🪙", "✨"], mode: "rise",  count: 10, garland: "cny" },
-      spring:       { icon: "🌸", label: "Spring",           meta: "#7ad8b9", emojis: ["🌸", "🌷", "🦋", "🌼", "✨"],       mode: "fall",  count: 9,  garland: "" },
-      summer:       { icon: "☀️", label: "Summer",           meta: "#24b6f0", emojis: ["☀️", "🫧", "🌴", "🏖️", "🍦"],       mode: "rise",  count: 9,  garland: "" },
-      fall:         { icon: "🍂", label: "Fall",             meta: "#ff7324", emojis: ["🍂", "🍁", "🌰", "🌾", "✨"],       mode: "fall",  count: 10, garland: "" },
-      halloween:    { icon: "🎃", label: "Halloween",        meta: "#1f0a40", emojis: ["👻", "🦇", "🎃", "🌙", "✨"],       mode: "float", count: 9,  garland: "" },
-      thanksgiving: { icon: "🦃", label: "Thanksgiving",     meta: "#f29d4b", emojis: ["🦃", "🥧", "🌽", "🍁", "🍂", "✨"], mode: "fall",  count: 10, garland: "" },
-      christmas:    { icon: "🎄", label: "Christmas",        meta: "#6ec8ff", emojis: ["❄️", "❅", "❆", "❄️", "⛄", "❄️", "✨", "🎄", "🎁"], mode: "fall", count: 10, garland: "xmas" },
+      cny:          { icon: "🧧", label: "Chinese New Year", meta: "#e81c24", emojis: ["🧧", "🏮", "🐉", "🎆", "🪙", "✨"], mode: "rise",  count: 18, garland: "cny" },
+      spring:       { icon: "🌸", label: "Spring",           meta: "#7ad8b9", emojis: ["🌸", "🌷", "🦋", "🌼", "✨"],       mode: "fall",  count: 14, garland: "" },
+      summer:       { icon: "☀️", label: "Summer",           meta: "#24b6f0", emojis: ["☀️", "🫧", "🌴", "🏖️", "🍦"],       mode: "rise",  count: 14, garland: "" },
+      fall:         { icon: "🍂", label: "Fall",             meta: "#ff7324", emojis: ["🍂", "🍁", "🌰", "🌾", "✨"],       mode: "fall",  count: 15, garland: "" },
+      halloween:    { icon: "🎃", label: "Halloween",        meta: "#1f0a40", emojis: ["👻", "🦇", "🎃", "🌙", "✨"],       mode: "float", count: 13, garland: "" },
+      thanksgiving: { icon: "🦃", label: "Thanksgiving",     meta: "#f29d4b", emojis: ["🦃", "🥧", "🌽", "🍁", "🍂", "✨"], mode: "fall",  count: 16, garland: "" },
+      christmas:    { icon: "🎄", label: "Christmas",        meta: "#6ec8ff", emojis: ["❄️", "❅", "❆", "❄️", "⛄", "❄️", "✨", "🎄", "🎁"], mode: "fall", count: 28, garland: "xmas" },
       classic:      { icon: "🎨", label: "Classic",          meta: "#62d0ff", emojis: [],                                   mode: "fall",  count: 0,  garland: "" }
     };
     const THEME_CLASSES = ["theme-cny", "theme-spring", "theme-summer", "theme-fall", "theme-halloween", "theme-thanksgiving", "theme-christmas"];
@@ -2555,11 +2284,13 @@
             const leftPct = ((i * 19 + 5) % 94) + 2;
             const dur = (7.5 + (i % 6) * 1.6).toFixed(1);
             const delay = (-1 * ((i * 1.37) % 10)).toFixed(2);
+            const sway = ((i % 2 === 0 ? 1 : -1) * (14 + (i % 4) * 8)) + "px";
             const sz = (15 + (i % 4) * 5) + "px";
+            const op = (0.48 + (i % 3) * 0.16).toFixed(2);
             const topPct = cfg.mode === "float" ? `top:${10 + ((i * 17) % 78)}vh;` : "";
             const cls = cfg.mode === "rise" ? "seasonal-particle rise" : cfg.mode === "float" ? "seasonal-particle float" : "seasonal-particle";
             const posStyle = cfg.mode === "float" ? topPct : `left:${leftPct}%;`;
-            items.push(`<span class="${cls}" style="${posStyle}--dur:${dur}s;--delay:${delay}s;--sz:${sz}">${em}</span>`);
+            items.push(`<span class="${cls}" style="${posStyle}--dur:${dur}s;--delay:${delay}s;--sway:${sway};--sz:${sz};--op:${op}">${em}</span>`);
           }
           decor.innerHTML = items.join("");
         }
@@ -2568,13 +2299,13 @@
       if (garland) {
         if (cfg.garland === "xmas") {
           const bulbColors = [
-            { bg: "#ff2a3c", glow: "0 0 8px #ff2a3c" },
-            { bg: "#ffd700", glow: "0 0 8px #ffd700" },
-            { bg: "#29e368", glow: "0 0 8px #29e368" },
-            { bg: "#4dd2ff", glow: "0 0 8px #4dd2ff" }
+            { bg: "#ff2a3c", glow: "0 0 10px #ff2a3c" },
+            { bg: "#ffd700", glow: "0 0 10px #ffd700" },
+            { bg: "#29e368", glow: "0 0 10px #29e368" },
+            { bg: "#4dd2ff", glow: "0 0 10px #4dd2ff" }
           ];
           const bulbs = [];
-          for (let i = 0; i < 10; i++) {
+          for (let i = 0; i < 14; i++) {
             const c = bulbColors[i % bulbColors.length];
             const bd = ((i % 4) * 0.38).toFixed(2);
             bulbs.push(`<span class="xmas-bulb" style="background:${c.bg};box-shadow:${c.glow};--bd:${bd}s"></span>`);
@@ -2838,7 +2569,6 @@
     }
 
     const MODULAR_ASSETS = [
-      "./tailwind.css",
       "./styles.css",
       "./data.js",
       "./audio.js",
@@ -2892,7 +2622,7 @@
           } catch (_) {}
         }));
 
-        // Update existing Poggle caches in-place (keeps all localStorage scores intact)
+        // Update existing Poggle caches in-place (keeps Tailwind CDN & all localStorage scores intact)
         if ("caches" in window) {
           const keys = await caches.keys();
           const poggleKeys = keys.filter(k => k.startsWith("poggle-party-pwa"));
@@ -2933,45 +2663,10 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v74";
+    const APP_VERSION = "v69";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
-      {
-        version: "v74",
-        date: "Dec 23, 2026",
-        title: "Instant Mobile Load, Score Reveal & Live Room Fixes",
-        items: [
-          "Precompiled static Tailwind CSS + cache-first offline assets for dramatically faster mobile loading",
-          "Daily Top 100 prefetch, 5s Live Play score sync (quiet final 5s), and animated score count-up & rank slot-in",
-          "Fixed transparent countdown overlay and stale cached room snapshots detaching guests on Open Rooms join"
-        ]
-      },
-      {
-        version: "v72",
-        date: "Dec 23, 2026",
-        title: "Smoother Mobile Performance",
-        items: [
-          "GPU-accelerated animations, lighter seasonal effects (paused during gameplay), and removed expensive blur/fixed-background repaints",
-          "Reused SVG swipe trail with rAF throttling, cached board geometry, batched tile flashes, and GPU timer bar for zero-lag swiping and final-10s countdown"
-        ]
-      },
-      {
-        version: "v71",
-        date: "Dec 23, 2026",
-        title: "Live Play Redesign & Open Rooms",
-        items: [
-          "Live Play now opens to Join with a live Open Rooms list, compact code + camera scanner, Public/Private room hosting, and a To Lobby button when in a room"
-        ]
-      },
-      {
-        version: "v70",
-        date: "Dec 23, 2026",
-        title: "Poggle Party URL & Polish",
-        items: [
-          "Moved to poggleparty URL and updated achievement copy"
-        ]
-      },
       {
         version: "v69",
         date: "Dec 23, 2026",
@@ -3257,6 +2952,8 @@
     let pendingSwReload = false;
     (function bootApp() {
       Dictionary.init();
+      VoiceoverEngine.initEmbeddedClips();
+      VoiceoverEngine.loadCachedClips();
       VoiceoverEngine.renderCueStudioList();
       HistoryStore.init();
       DailyStore.renderLobbyBadge();

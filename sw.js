@@ -1,11 +1,10 @@
 // Poggle Party Offline Service Worker (Modular PWA + GitHub Pages + Airplane/Captive-Portal Proof)
-const CACHE_NAME = "poggle-party-pwa-v74";
+const CACHE_NAME = "poggle-party-pwa-v69-rollback";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./firebase-applet-config.json",
-  "./tailwind.css",
   "./styles.css",
   "./data.js",
   "./audio.js",
@@ -17,9 +16,12 @@ const CORE_ASSETS = [
   "./app.js",
   "./multiplayer.js"
 ];
-const CDN_PRECACHE = [];
+const CDN_PRECACHE = [
+  "https://cdn.tailwindcss.com/3.4.17"
+];
 
 function isCacheableExternalRequest(url) {
+  if (url.hostname === "cdn.tailwindcss.com") return true;
   if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") return true;
   if (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/")) return true;
   return false;
@@ -138,16 +140,13 @@ self.addEventListener("fetch", (event) => {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(event.request, { ignoreSearch: false });
     if (cached) {
-      // Same-origin versioned app files are cache-first (updated via CACHE_NAME bump or Settings Refresh)
-      if (!isSameOrigin) {
-        event.waitUntil(
-          fetch(event.request)
-            .then(async (resp) => {
-              if (isSafeAssetResponse(resp)) await cache.put(event.request, resp.clone());
-            })
-            .catch(() => {})
-        );
-      }
+      event.waitUntil(
+        fetch(event.request)
+          .then(async (resp) => {
+            if (isSafeAssetResponse(resp)) await cache.put(event.request, resp.clone());
+          })
+          .catch(() => {})
+      );
       return cached;
     }
 

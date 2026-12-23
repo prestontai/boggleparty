@@ -595,8 +595,6 @@
       let activeUtterance = null;
       let lastCooldownAt = Object.create(null);
       let roundFiredOnce = new Set();
-      let embeddedInitPromise = null;
-      let cachedLoadPromise = null;
 
       // 12-clip cue sheet with strict 0.75s rapid-streak tiers & long-word callouts
       const CUE_SHEET = {
@@ -638,7 +636,6 @@
         if (clipBuffers.size === 0 && typeof UK_VOICE_CLIPS !== "undefined") {
           initEmbeddedClips();
         }
-        loadCachedClips();
       }
 
       function pickUkFemaleVoice() {
@@ -680,24 +677,13 @@
         } catch (_) {}
       }
 
-      function initEmbeddedClips() {
-        if (embeddedInitPromise) return embeddedInitPromise;
+      async function initEmbeddedClips() {
         const keys = Object.keys(UK_VOICE_CLIPS);
-        if (!keys.length) return Promise.resolve();
-        embeddedInitPromise = (async () => {
-          try {
-            for (let i = 0; i < keys.length; i++) {
-              await decodeDataUri(keys[i], UK_VOICE_CLIPS[keys[i]]);
-              if (i < keys.length - 1) {
-                await new Promise((r) => setTimeout(r, 0));
-              }
-            }
-            updateClipStatus();
-          } finally {
-            if (clipBuffers.size === 0) embeddedInitPromise = null;
-          }
-        })();
-        return embeddedInitPromise;
+        if (!keys.length) return;
+        for (const k of keys) {
+          await decodeDataUri(k, UK_VOICE_CLIPS[k]);
+        }
+        updateClipStatus();
       }
 
       async function loadFiles(fileList) {
@@ -909,42 +895,38 @@
         });
       }
 
-      function loadCachedClips() {
-        if (cachedLoadPromise) return cachedLoadPromise;
-        cachedLoadPromise = (async () => {
-          const db = await openDb();
-          if (!db) return;
-          return new Promise((resolve) => {
-            try {
-              const tx = db.transaction(STORE_NAME, "readonly");
-              const store = tx.objectStore(STORE_NAME);
-              const req = store.openCursor();
-              const entries = [];
-              req.onsuccess = async (e) => {
-                const cur = e.target.result;
-                if (cur) {
-                  entries.push([cur.key, cur.value]);
-                  cur.continue();
-                } else {
-                  const ctx = getAudioCtx();
-                  if (ctx && entries.length) {
-                    for (const [k, ab] of entries) {
-                      try {
-                        const buf = await ctx.decodeAudioData(ab.slice(0));
-                        clipBuffers.set(k, buf);
-                      } catch (_) {}
-                    }
-                    updateClipStatus();
-                    renderCueStudioList();
+      async function loadCachedClips() {
+        const db = await openDb();
+        if (!db) return;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(STORE_NAME, "readonly");
+            const store = tx.objectStore(STORE_NAME);
+            const req = store.openCursor();
+            const entries = [];
+            req.onsuccess = async (e) => {
+              const cur = e.target.result;
+              if (cur) {
+                entries.push([cur.key, cur.value]);
+                cur.continue();
+              } else {
+                const ctx = getAudioCtx();
+                if (ctx) {
+                  for (const [k, ab] of entries) {
+                    try {
+                      const buf = await ctx.decodeAudioData(ab.slice(0));
+                      clipBuffers.set(k, buf);
+                    } catch (_) {}
                   }
-                  resolve();
                 }
-              };
-              req.onerror = () => resolve();
-            } catch (_) { resolve(); }
-          });
-        })();
-        return cachedLoadPromise;
+                updateClipStatus();
+                renderCueStudioList();
+                resolve();
+              }
+            };
+            req.onerror = () => resolve();
+          } catch (_) { resolve(); }
+        });
       }
 
       async function clearAllClips() {

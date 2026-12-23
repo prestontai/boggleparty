@@ -12,7 +12,6 @@ import {
   getDoc,
   getDocs,
   query,
-  where,
   orderBy,
   limit,
   setDoc,
@@ -40,7 +39,6 @@ const VALID_WORD_RX = /^[a-z]{3,24}$/;
 const VALID_DATE_KEY_RX = /^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
 const MAX_PLAYERS = 8;
 const MAX_BOTS = 3;
-const OPEN_ROOM_MAX_AGE_MS = 20 * 60 * 1000;
 const MAX_CLOCK_SYNC_RTT_MS = 8000;
 const MAX_CLOCK_OFFSET_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_BASE_URL = "https://prestontai.github.io/poggleparty/";
@@ -416,7 +414,6 @@ function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
     roomRef,
     (snap) => {
       if (!snap.exists()) {
-        if (snap.metadata && snap.metadata.fromCache) return;
         detachRoomListeners();
         state.roomCode = "";
         state.room = null;
@@ -427,7 +424,6 @@ function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
       }
       const data = snap.data();
       if (auth.currentUser && Array.isArray(data.memberIds) && !data.memberIds.includes(auth.currentUser.uid)) {
-        if (snap.metadata && snap.metadata.fromCache) return;
         detachRoomListeners();
         state.roomCode = "";
         state.room = null;
@@ -606,13 +602,6 @@ async function createRoom(opts = {}) {
   const timerSec = [30, 60, 90, 120, 180].includes(Number(opts.timerSec)) ? Number(opts.timerSec) : 90;
   const botCount = clampInt(opts.botCount, 0, MAX_BOTS, 0);
   const botSkill = ["casual", "sharp", "pro"].includes(opts.botSkill) ? opts.botSkill : "sharp";
-  const isPublic = opts.isPublic !== false;
-  const tzOffsetMin = clampInt(
-    opts.tzOffsetMin !== undefined ? opts.tzOffsetMin : new Date().getTimezoneOffset(),
-    -840,
-    840,
-    0
-  );
   const name = sanitizeName(opts.name);
   const avatarId = sanitizeAvatarId(opts.avatarId);
 
@@ -651,8 +640,8 @@ async function createRoom(opts = {}) {
     timerSec,
     botCount,
     botSkill,
-    isPublic,
-    tzOffsetMin,
+    isPublic: true,
+    tzOffsetMin: clampInt(new Date().getTimezoneOffset(), -840, 840, 0),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
   };
@@ -916,16 +905,12 @@ function getLocalAvatarProfile() {
   return { name: "You", avatarId: "shiba_pup" };
 }
 
-const PROFILE_CACHE_TTL_MS = 3 * 60 * 1000;
-const profileCache = new Map(); // uid -> { name, avatarId, ts }
-
 async function upsertMyProfile(profile = {}) {
   if (!auth || !auth.currentUser || !db) return { ok: false };
   const uid = auth.currentUser.uid;
   const localProf = getLocalAvatarProfile();
   const safeName = sanitizeName(profile.name !== undefined ? profile.name : localProf.name);
   const safeAvatarId = sanitizeAvatarId(profile.avatarId !== undefined ? profile.avatarId : localProf.avatarId);
-  profileCache.set(uid, { name: safeName, avatarId: safeAvatarId, ts: Date.now() });
   try {
     await setDoc(doc(db, "profiles", uid), {
       uid,
@@ -942,34 +927,26 @@ async function upsertMyProfile(profile = {}) {
 async function fetchProfilesByUids(uids) {
   const out = new Map();
   if (!db || !auth || !auth.currentUser || !Array.isArray(uids)) return out;
-  const now = Date.now();
-  const toFetch = [];
+  const unique = [];
   const seen = new Set();
-  for (let i = 0; i < uids.length && seen.size < 100; i++) {
+  for (let i = 0; i < uids.length && unique.length < 100; i++) {
     const u = typeof uids[i] === "string" ? uids[i].trim() : "";
-    if (!u || seen.has(u)) continue;
-    seen.add(u);
-    const cached = profileCache.get(u);
-    if (cached && (now - cached.ts) < PROFILE_CACHE_TTL_MS) {
-      out.set(u, { name: cached.name, avatarId: cached.avatarId });
-    } else {
-      toFetch.push(u);
+    if (u && !seen.has(u)) {
+      seen.add(u);
+      unique.push(u);
     }
   }
-  if (!toFetch.length) return out;
+  if (!unique.length) return out;
   const snaps = await Promise.all(
-    toFetch.map((u) => getDoc(doc(db, "profiles", u)).catch(() => null))
+    unique.map((u) => getDoc(doc(db, "profiles", u)).catch(() => null))
   );
-  const fetchedAt = Date.now();
   snaps.forEach((snap, idx) => {
     if (snap && snap.exists()) {
       const data = snap.data() || {};
-      const entry = {
+      out.set(unique[idx], {
         name: sanitizeName(data.name || "Player"),
         avatarId: sanitizeAvatarId(data.avatarId || "shiba_pup")
-      };
-      profileCache.set(toFetch[idx], { ...entry, ts: fetchedAt });
-      out.set(toFetch[idx], entry);
+      });
     }
   });
   return out;
@@ -1102,11 +1079,10 @@ function pushLiveScore(roundNum, score, wordCount) {
     } catch (_) {}
   };
 
-  const LIVE_SCORE_THROTTLE_MS = 5000;
-  if (elapsed >= LIVE_SCORE_THROTTLE_MS) {
+  if (elapsed >= 2500) {
     flush();
   } else if (!pendingScoreTimer) {
-    pendingScoreTimer = setTimeout(flush, LIVE_SCORE_THROTTLE_MS - elapsed);
+    pendingScoreTimer = setTimeout(flush, 2500 - elapsed);
   }
 }
 
@@ -1361,109 +1337,6 @@ async function fetchDailyLeaderboard(dateKey, maxEntries = 100) {
   }
 }
 
-function sortAndFilterOpenRooms(rooms, opts = {}) {
-  const nowMs = opts.nowMs !== undefined ? Number(opts.nowMs) : Date.now();
-  const myTz = opts.myTzOffsetMin !== undefined ? Number(opts.myTzOffsetMin) : new Date().getTimezoneOffset();
-  const myUid = typeof opts.myUid === "string" ? opts.myUid : "";
-  const maxAgeMs = opts.maxAgeMs !== undefined ? Number(opts.maxAgeMs) : OPEN_ROOM_MAX_AGE_MS;
-  const list = Array.isArray(rooms) ? rooms : [];
-
-  const filtered = [];
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    if (!r || r.status !== "lobby" || r.isPublic !== true) continue;
-    const members = Array.isArray(r.memberIds) ? r.memberIds : [];
-    if (myUid && members.includes(myUid)) continue;
-    const humanCount = members.length;
-    const botCount = clampInt(r.botCount, 0, MAX_BOTS, 0);
-    const totalSlots = humanCount + botCount;
-    if (totalSlots >= MAX_PLAYERS) continue;
-    const updatedAtMs = Number(r.updatedAtMs) || 0;
-    if (updatedAtMs <= 0 || (nowMs - updatedAtMs) > maxAgeMs) continue;
-    filtered.push({
-      roomCode: String(r.roomCode || ""),
-      hostUid: String(r.hostUid || ""),
-      hostName: typeof r.hostName === "string" ? r.hostName : "",
-      hostAvatarId: typeof r.hostAvatarId === "string" ? r.hostAvatarId : "",
-      memberIds: members.slice(),
-      humanCount,
-      botCount,
-      totalSlots,
-      gridSize: Number(r.gridSize) || 4,
-      minLen: Number(r.minLen) || 3,
-      timerSec: Number(r.timerSec) || 90,
-      botSkill: typeof r.botSkill === "string" ? r.botSkill : "sharp",
-      isPublic: true,
-      tzOffsetMin: clampInt(r.tzOffsetMin, -840, 840, 0),
-      updatedAtMs
-    });
-  }
-
-  filtered.sort((a, b) => {
-    const aDist = Math.abs(a.tzOffsetMin - myTz);
-    const bDist = Math.abs(b.tzOffsetMin - myTz);
-    if (aDist !== bDist) return aDist - bDist;
-    if (b.updatedAtMs !== a.updatedAtMs) return b.updatedAtMs - a.updatedAtMs;
-    return a.roomCode.localeCompare(b.roomCode);
-  });
-  return filtered;
-}
-
-async function fetchOpenRooms(maxRooms = 30) {
-  const session = await ensureAnonymousSession();
-  if (!session.ok || !auth || !auth.currentUser || !db) {
-    return {
-      ok: false,
-      rooms: [],
-      message: session.message || "Open rooms unavailable offline."
-    };
-  }
-  try {
-    const cap = clampInt(maxRooms, 1, 30, 30);
-    const q = query(
-      collection(db, "rooms"),
-      where("status", "==", "lobby"),
-      where("isPublic", "==", true),
-      limit(cap)
-    );
-    const snap = await getDocs(q);
-    const raw = [];
-    snap.forEach((d) => {
-      const data = d.data() || {};
-      const updatedAtMs = (data.updatedAt && typeof data.updatedAt.toMillis === "function")
-        ? data.updatedAt.toMillis()
-        : 0;
-      raw.push({
-        ...data,
-        roomCode: typeof data.roomCode === "string" && data.roomCode ? data.roomCode : d.id,
-        updatedAtMs
-      });
-    });
-    const filtered = sortAndFilterOpenRooms(raw, {
-      nowMs: getServerNowMs(),
-      myTzOffsetMin: new Date().getTimezoneOffset(),
-      myUid: auth.currentUser.uid,
-      maxAgeMs: OPEN_ROOM_MAX_AGE_MS
-    });
-    const hostProfiles = await fetchProfilesByUids(filtered.map((r) => r.hostUid));
-    const rooms = filtered.map((r) => {
-      const prof = r.hostUid ? hostProfiles.get(r.hostUid) : null;
-      return {
-        ...r,
-        hostName: sanitizeName((prof && prof.name) || "Host"),
-        hostAvatarId: sanitizeAvatarId((prof && prof.avatarId) || "shiba_pup")
-      };
-    });
-    return { ok: true, rooms };
-  } catch (_) {
-    return {
-      ok: false,
-      rooms: [],
-      message: "Could not load open rooms right now."
-    };
-  }
-}
-
 window.LiveParty = {
   subscribe,
   getState,
@@ -1486,14 +1359,11 @@ window.LiveParty = {
   getSubmitWindowRemainingMs: () => getSubmitWindowRemainingMs(state.room),
   finishRoomRound,
   returnToRoomLobby,
-  sortAndFilterOpenRooms,
-  fetchOpenRooms,
   rankDailyEntries,
   resolveDailyEntriesWithProfiles,
   submitDailyScore,
   fetchDailyLeaderboard
 };
-try { window.dispatchEvent(new Event("poggle:liveparty-ready")); } catch (_) {}
 
 async function init() {
   try {
