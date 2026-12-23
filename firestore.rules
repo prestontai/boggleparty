@@ -28,7 +28,7 @@ rules_version = '2';
 //
 // Subcollection: rooms/{roomCode}/players
 // Document ID: {playerUid} — authenticated player's UID
-// Fields (8 total, PII-free; no plaintext words stored here):
+// Fields (8-10 total, PII-free; no plaintext words stored here):
 //   - uid: string (required, immutable, matches document ID, 1-128 chars)
 //   - name: string (required, printable ASCII 1-10 chars excluding HTML/control/bidi, non-blank)
 //   - avatarId: string (required, ^[a-zA-Z0-9_-]{1,32}$)
@@ -36,6 +36,8 @@ rules_version = '2';
 //   - liveScore: int (required, 0-99999, <= liveWordCount * 24)
 //   - liveWordCount: int (required, 0-400)
 //   - submittedRound: int (required, 0-999, write-once per boardNum, atomically coupled to submissions/{playerUid})
+//   - reaction: string (optional paired with reactionRound, enum: '' | 'clap' | 'fire' | 'shock' | 'laugh')
+//   - reactionRound: int (optional paired with reaction, 0-999; 0 when reaction == '', matches boardNum on update)
 //   - updatedAt: timestamp (required, equals request.time on create/update)
 //
 // Subcollection: rooms/{roomCode}/submissions
@@ -60,7 +62,7 @@ rules_version = '2';
 // Document ID: {playerUid} — authenticated player's UID (write-once official 1st attempt per day; no name/avatar stored)
 // Fields (6 total, immutable, PII-free):
 //   - uid: string (required, immutable, matches document ID, 1-128 chars)
-//   - dateKey: string (required, immutable, valid calendar YYYY-MM-DD in 2020-2099; create within -48h/+24h UTC of request.time)
+//   - dateKey: string (required, immutable, valid calendar YYYY-MM-DD in 2020-2099 incl. leap years; create within -48h/+24h UTC of request.time)
 //   - score: int (required, immutable, 0-6400, <= wordCount * 16, <= wordCount * (longest.size() - 2); >= wordCount when wordCount > 0)
 //   - wordCount: int (required, immutable, 0-400)
 //   - longest: string (required, immutable, ^[a-z]{0,24}$; '' when wordCount == 0, >= 3 chars when > 0)
@@ -102,15 +104,16 @@ rules_version = '2';
 //
 // /rooms/{roomCode}/players/{playerUid}
 //   - get/list: Authenticated members of the parent room only (isRoomMember)
-//   - create:   Owner only & parent room member, zeroed stats
+//   - create:   Owner only & parent room member, zeroed stats (reaction omitted or ''/0)
 //   - update:   Owner only & parent room member, uid immutable, valid schema, updatedAt == request.time,
-//               and exactly one of 4 branches:
+//               and exactly one of 5 branches:
 //                 (1) Profile-only update (name, avatarId, updatedAt)
 //                 (2) Clean round reset for a new boardNum (submittedRound < room.boardNum)
 //                 (3) Live score update during active round (submittedRound < room.boardNum,
 //                     within timerSec + 15s of roundStartAt)
 //                 (4) Write-once final submit marker (atomically coupled via existsAfter/getAfter to
 //                     /submissions/{playerUid} within isSubmitWindowOpen)
+//                 (5) Post-round emoji reaction update (reaction, reactionRound, updatedAt; allowlisted)
 //   - delete:   Owner (when room gone, no longer a member, or sole host) OR
 //               parent room host cleaning up an orphan doc no longer in memberIds.
 //
@@ -131,7 +134,7 @@ rules_version = '2';
 //   - delete: Denied (false)
 //
 // /dailyScores/{dateKey}/entries/{playerUid}
-//   - get:    Authenticated user for a valid calendar dateKey (2020-2099)
+//   - get:    Authenticated user for a valid calendar dateKey (2020-2099, leap-year strict)
 //   - list:   Authenticated user for a valid calendar dateKey with request.query.limit between 1 and 100
 //   - create: Owner only, dateKey within -48h/+24h of request.time, valid 6-field schema, createdAt == request.time
 //   - update: Denied (false — fully write-once immutable)
@@ -173,9 +176,14 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
+    function isLeapYear(year) {
+      return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    }
+
     function isValidDateKey(dateKey) {
       return dateKey is string
-        && dateKey.matches('^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$');
+        && dateKey.matches('^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$')
+        && (dateKey[5:10] != '02-29' || isLeapYear(int(dateKey[0:4])));
     }
 
     function isCurrentDailyDate(dateKey) {
@@ -326,7 +334,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'name', 'avatarId', 'roundNum', 'liveScore',
-          'liveWordCount', 'submittedRound', 'updatedAt'
+          'liveWordCount', 'submittedRound', 'reaction', 'reactionRound', 'updatedAt'
         ])
         && data.uid is string
         && data.uid.size() >= 1 && data.uid.size() <= 128
@@ -344,6 +352,18 @@ service cloud.firestore {
         && data.liveScore <= data.liveWordCount * 24
         && data.submittedRound is int
         && data.submittedRound >= 0 && data.submittedRound <= 999
+        && (
+          (!('reaction' in data) && !('reactionRound' in data))
+          || (
+            ('reaction' in data)
+            && ('reactionRound' in data)
+            && data.reaction is string
+            && data.reaction in ['', 'clap', 'fire', 'shock', 'laugh']
+            && data.reactionRound is int
+            && data.reactionRound >= 0 && data.reactionRound <= 999
+            && ((data.reaction == '' && data.reactionRound == 0) || (data.reaction != '' && data.reactionRound >= 1))
+          )
+        )
         && data.updatedAt is timestamp;
     }
 
@@ -498,6 +518,29 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/rooms/$(roomCode)/submissions/$(playerUid)).data.score == request.resource.data.liveScore;
     }
 
+    function isPlayerReactionUpdate(roomCode) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'reaction', 'reactionRound', 'updatedAt'
+        ])
+        && ('reaction' in request.resource.data)
+        && ('reactionRound' in request.resource.data)
+        && roomData(roomCode).boardNum >= 1
+        && (
+          roomData(roomCode).status == 'finished'
+          || (
+            roomData(roomCode).status == 'playing'
+            && (
+              resource.data.submittedRound == roomData(roomCode).boardNum
+              || isSubmitWindowClosed(roomData(roomCode))
+            )
+          )
+        )
+        && (
+          (request.resource.data.reaction == '' && request.resource.data.reactionRound == 0)
+          || (request.resource.data.reaction != '' && request.resource.data.reactionRound == roomData(roomCode).boardNum)
+        );
+    }
+
     function canDeletePlayerDoc(roomCode, playerUid) {
       return (
         isOwner(playerUid)
@@ -606,6 +649,7 @@ service cloud.firestore {
           && request.resource.data.liveScore == 0
           && request.resource.data.liveWordCount == 0
           && request.resource.data.submittedRound == 0
+          && (!('reaction' in request.resource.data) || (request.resource.data.reaction == '' && request.resource.data.reactionRound == 0))
           && request.resource.data.updatedAt == request.time;
 
         allow update: if isOwner(playerUid)
@@ -618,6 +662,7 @@ service cloud.firestore {
             || isPlayerCleanRoundReset(roomCode)
             || isPlayerLiveScoreUpdate(roomCode)
             || isPlayerFinalWordSubmit(roomCode, playerUid)
+            || isPlayerReactionUpdate(roomCode)
           );
 
         allow delete: if canDeletePlayerDoc(roomCode, playerUid);

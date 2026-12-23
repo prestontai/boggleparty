@@ -54,6 +54,8 @@
       invalidLockUntil: 0,
       liveRoomCode: "",
       liveRoundNum: 0,
+      liveRevealAtMs: 0,
+      liveRoundEndMs: 0,
       isLiveRound: false,
       inCountdown: false,
       roundRecorded: false
@@ -127,6 +129,9 @@
     let scoreRevealFinalVal = 0;
     let lastLiveRevealedTotal = 0;
     let liveRoundEndedAt = 0;
+    let liveBeginActiveClockFn = null;
+    let lastScoreboardStandingsSig = "";
+    const lastRenderedReactions = new Map();
     const LIVE_TALLY_MIN_MS = 1350;
     const LIVE_TALLY_CAP_MS = 2500;
     let liveRevealStage = "idle"; // "idle" | "tally" | "revealed"
@@ -139,6 +144,75 @@
       if (liveRevealMinTimer) { clearTimeout(liveRevealMinTimer); liveRevealMinTimer = null; }
       if (liveRevealCapTimer) { clearTimeout(liveRevealCapTimer); liveRevealCapTimer = null; }
       liveRevealMinDone = false;
+    }
+    function spawnReactionFloat(anchorEl, emoji) {
+      if (!anchorEl || !emoji) return;
+      const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduceMotion) return;
+      const r = anchorEl.getBoundingClientRect();
+      const el = document.createElement("span");
+      el.className = "reaction-float-pop";
+      el.textContent = emoji;
+      el.style.left = `${(r.left + r.width / 2).toFixed(1)}px`;
+      el.style.top = `${(r.top + 4).toFixed(1)}px`;
+      document.body.appendChild(el);
+      setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 680);
+    }
+    function renderLiveReactionBar(showBar) {
+      const bar = document.getElementById("liveReactionBar");
+      const wrap = document.getElementById("liveReactionButtons");
+      if (!bar || !wrap) return;
+      if (!showBar || typeof LiveRoomController === "undefined" || typeof LiveRoomController.getReactionList !== "function") {
+        bar.classList.add("hidden");
+        return;
+      }
+      const list = LiveRoomController.getReactionList();
+      if (!wrap.dataset.built) {
+        wrap.innerHTML = list.map(r => `
+          <button type="button" data-reaction-id="${escapeHtml(r.id)}" aria-label="React ${escapeHtml(r.label)}" aria-pressed="false" title="${escapeHtml(r.label)}" class="reaction-btn">
+            <span>${r.emoji}</span>
+          </button>
+        `).join("");
+        wrap.dataset.built = "1";
+      }
+      const myReaction = LiveRoomController.getMyReaction(State.liveRoundNum);
+      wrap.querySelectorAll("[data-reaction-id]").forEach(btn => {
+        const active = btn.dataset.reactionId === myReaction;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      });
+      bar.classList.remove("hidden");
+    }
+    function updatePodiumReactionsInPlace(players) {
+      if (!els.podiumGrid || !Array.isArray(players)) return;
+      const hasMeta = typeof LiveRoomController !== "undefined" && typeof LiveRoomController.getReactionMeta === "function";
+      players.forEach(p => {
+        if (!p || !p.id) return;
+        const badge = Array.from(els.podiumGrid.querySelectorAll("[data-podium-reaction]"))
+          .find(el => el.getAttribute("data-podium-reaction") === p.id);
+        if (!badge) return;
+        const nextId = p.reaction || "";
+        const prevId = lastRenderedReactions.has(p.id) ? lastRenderedReactions.get(p.id) : "";
+        const meta = nextId && hasMeta ? LiveRoomController.getReactionMeta(nextId) : null;
+        if (meta) {
+          badge.textContent = meta.emoji;
+          badge.setAttribute("title", meta.label);
+          badge.setAttribute("aria-label", meta.label);
+          badge.classList.remove("is-empty");
+          if (nextId !== prevId) {
+            badge.classList.remove("reaction-pop");
+            void badge.offsetWidth;
+            badge.classList.add("reaction-pop");
+          }
+        } else {
+          badge.textContent = "";
+          badge.removeAttribute("title");
+          badge.removeAttribute("aria-label");
+          badge.classList.add("is-empty");
+          badge.classList.remove("reaction-pop");
+        }
+        lastRenderedReactions.set(p.id, nextId);
+      });
     }
     function enterLiveRevealPodium() {
       if (liveRevealStage !== "tally") return;
@@ -234,6 +308,23 @@
       if (tabSum) tabSum.addEventListener("click", () => setResultsPage(0, true));
       if (tabAlm) tabAlm.addEventListener("click", () => setResultsPage(1, true));
       if (tabMis) tabMis.addEventListener("click", () => setResultsPage(2, true));
+      const reactionWrap = document.getElementById("liveReactionButtons");
+      if (reactionWrap) {
+        reactionWrap.addEventListener("click", (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest("[data-reaction-id]") : null;
+          if (!btn || typeof LiveRoomController === "undefined") return;
+          const rid = btn.dataset.reactionId || "";
+          const nextId = LiveRoomController.sendReaction(rid);
+          if (nextId) {
+            const meta = LiveRoomController.getReactionMeta(nextId);
+            if (meta) spawnReactionFloat(btn, meta.emoji);
+          }
+          renderLiveReactionBar(!!State.isLiveRound);
+          if (State.isLiveRound && typeof LiveRoomController.getScoreboardPlayers === "function") {
+            updatePodiumReactionsInPlace(LiveRoomController.getScoreboardPlayers());
+          }
+        });
+      }
       if (els.podiumGrid) {
         els.podiumGrid.addEventListener("click", () => {
           if (liveRevealStage === "tally") {
@@ -290,6 +381,9 @@
         clearLiveRevealTimers();
         liveRevealStage = "idle";
         liveRevealJustEnteredPodium = false;
+        lastScoreboardStandingsSig = "";
+        lastRenderedReactions.clear();
+        renderLiveReactionBar(false);
       }
       if (name !== "game" && typeof WakeLockManager !== "undefined") WakeLockManager.release();
       if (typeof invalidateBoardGeometry === "function") invalidateBoardGeometry();
@@ -315,11 +409,6 @@
       const appHdr = document.getElementById("appHeader");
       if (appHdr) appHdr.classList.toggle("hidden", name === "game");
       if (name === "lobby") {
-        if (typeof pendingSwReload !== "undefined" && pendingSwReload) {
-          pendingSwReload = false;
-          window.location.reload();
-          return;
-        }
         if (typeof HistoryStore !== "undefined") HistoryStore.renderLobbyStrip();
         if (typeof AchievementsStore !== "undefined") AchievementsStore.renderDockCount();
         if (typeof DailyStore !== "undefined") DailyStore.renderLobbyBadge();
@@ -338,6 +427,9 @@
       }
       State.hintTimeouts.forEach(t => clearTimeout(t));
       State.hintTimeouts = [];
+      State.liveRevealAtMs = 0;
+      State.liveRoundEndMs = 0;
+      liveBeginActiveClockFn = null;
     }
 
     // =========================================================================
@@ -789,10 +881,16 @@
         State.isLiveRound = true;
         State.liveRoomCode = liveOpts.roomCode;
         State.liveRoundNum = liveOpts.boardNum;
+        State.liveRevealAtMs = Number(liveOpts.revealAtMs) || 0;
+        State.liveRoundEndMs = State.liveRevealAtMs > 0
+          ? State.liveRevealAtMs + (Number(liveOpts.timerSec) || 90) * 1000
+          : 0;
       } else {
         State.isLiveRound = false;
         State.liveRoomCode = "";
         State.liveRoundNum = 0;
+        State.liveRevealAtMs = 0;
+        State.liveRoundEndMs = 0;
       }
 
       State.dailyDateKey = isDaily ? getTodayDateKey() : "";
@@ -871,9 +969,38 @@
       VoiceoverEngine.unlock();
       VoiceoverEngine.resetRound();
 
+      const advanceBotsToElapsed = () => {
+        if (!State.bots.length) return;
+        let botUpdated = false;
+        State.bots.forEach(bot => {
+          while (bot.planned.length && bot.planned[0].t <= State.elapsedSec) {
+            const item = bot.planned.shift();
+            bot.words.add(item.word);
+            botUpdated = true;
+          }
+        });
+        if (botUpdated) renderPartyRoster();
+      };
+
+      let liveClockStarted = false;
       const beginActiveClock = () => {
+        if (liveClockStarted) return;
+        liveClockStarted = true;
         State.inCountdown = false;
         if (cdOv) cdOv.classList.add("hidden");
+        if (isLive && State.liveRevealAtMs && typeof window.LiveParty !== "undefined") {
+          const nowMs = window.LiveParty.getServerNowMs();
+          State.elapsedSec = Math.max(0, Math.floor((nowMs - State.liveRevealAtMs) / 1000));
+          State.timeLeft = State.liveRoundEndMs > 0
+            ? Math.max(0, Math.ceil((State.liveRoundEndMs - nowMs) / 1000))
+            : Math.max(0, State.maxTime - State.elapsedSec);
+          advanceBotsToElapsed();
+          updateHUD();
+          if (State.timeLeft <= 0) {
+            endRound();
+            return;
+          }
+        }
         AudioEngine.boardShuffle();
         const startAudioT = setTimeout(() => {
           AudioEngine.roundStart();
@@ -885,10 +1012,13 @@
         State.timerInterval = setInterval(() => {
           if (State.isPaused || State.inCountdown) return;
           State.elapsedSec++;
-          if (isLive && liveOpts.revealAtMs && typeof window.LiveParty !== "undefined") {
-            const elapsedReal = Math.floor((window.LiveParty.getServerNowMs() - liveOpts.revealAtMs) / 1000);
+          if (isLive && State.liveRevealAtMs && typeof window.LiveParty !== "undefined") {
+            const nowMs = window.LiveParty.getServerNowMs();
+            const elapsedReal = Math.floor((nowMs - State.liveRevealAtMs) / 1000);
             State.elapsedSec = Math.max(0, elapsedReal);
-            State.timeLeft = Math.max(0, State.maxTime - State.elapsedSec);
+            State.timeLeft = State.liveRoundEndMs > 0
+              ? Math.max(0, Math.ceil((State.liveRoundEndMs - nowMs) / 1000))
+              : Math.max(0, State.maxTime - State.elapsedSec);
           } else if (State.config.mode === "survival") {
             const drain = getSurvivalDrainRate(State.elapsedSec, State.survivalStage);
             State.timeLeft = Math.max(0, State.timeLeft - drain);
@@ -917,17 +1047,7 @@
           }
 
           // Advance deterministic bots
-          if (State.bots.length) {
-            let botUpdated = false;
-            State.bots.forEach(bot => {
-              while (bot.planned.length && bot.planned[0].t <= State.elapsedSec) {
-                const item = bot.planned.shift();
-                bot.words.add(item.word);
-                botUpdated = true;
-              }
-            });
-            if (botUpdated) renderPartyRoster();
-          }
+          advanceBotsToElapsed();
 
           updateHUD();
 
@@ -946,6 +1066,9 @@
           }
         }, 1000);
       };
+      if (isLive) {
+        liveBeginActiveClockFn = beginActiveClock;
+      }
 
       // Synchronized 3-2-1 countdown for Live Party Rooms
       if (isLive && liveOpts.revealAtMs && typeof window.LiveParty !== "undefined") {
@@ -973,6 +1096,39 @@
         }
       }
       beginActiveClock();
+    }
+
+    function syncLiveRoundClock() {
+      if (State.screen !== "game" || !State.isLiveRound || !State.liveRevealAtMs || typeof window.LiveParty === "undefined") {
+        return false;
+      }
+      const nowMs = window.LiveParty.getServerNowMs();
+      if (nowMs < State.liveRevealAtMs) return false;
+      if (State.inCountdown && typeof liveBeginActiveClockFn === "function") {
+        liveBeginActiveClockFn();
+        return true;
+      }
+      const elapsedReal = Math.max(0, Math.floor((nowMs - State.liveRevealAtMs) / 1000));
+      State.elapsedSec = elapsedReal;
+      State.timeLeft = State.liveRoundEndMs > 0
+        ? Math.max(0, Math.ceil((State.liveRoundEndMs - nowMs) / 1000))
+        : Math.max(0, State.maxTime - elapsedReal);
+      if (State.bots.length) {
+        let botUpdated = false;
+        State.bots.forEach(bot => {
+          while (bot.planned.length && bot.planned[0].t <= State.elapsedSec) {
+            const item = bot.planned.shift();
+            bot.words.add(item.word);
+            botUpdated = true;
+          }
+        });
+        if (botUpdated) renderPartyRoster();
+      }
+      updateHUD();
+      if (State.timeLeft <= 0) {
+        endRound();
+      }
+      return true;
     }
 
     function endRound(skipRemoteFinish = false) {
@@ -2045,6 +2201,8 @@
         if (waitBanner) waitBanner.classList.add("hidden");
         const dailyRankCard = document.getElementById("dailyRankCard");
         if (dailyRankCard) dailyRankCard.classList.add("hidden");
+        renderLiveReactionBar(false);
+        lastScoreboardStandingsSig = "";
         if (els.podiumGrid) {
           els.podiumGrid.classList.add("flex-1", "md:grid", "md:grid-cols-2");
           els.podiumGrid.classList.remove("shrink-0", "max-h-[42%]");
@@ -2138,6 +2296,17 @@
       });
 
       players.sort((a, b) => b.total - a.total || b.words.length - a.words.length);
+      const standingsSig = players.map(p => `${p.id}|${p.total}|${p.words.length}|${p.isPending ? 1 : 0}`).join(";");
+      if (isLiveRefresh && !fromTally && standingsSig === lastScoreboardStandingsSig && els.podiumGrid && els.podiumGrid.querySelector("[data-podium-player-id]")) {
+        updatePodiumReactionsInPlace(players);
+        renderLiveReactionBar(isLiveRound);
+        return;
+      }
+      const prevExpandedBtn = els.podiumGrid ? els.podiumGrid.querySelector('[data-podium-toggle][aria-expanded="true"]') : null;
+      const prevExpandedCard = prevExpandedBtn && prevExpandedBtn.closest ? prevExpandedBtn.closest("[data-podium-player-id]") : null;
+      const prevExpandedPlayerId = prevExpandedCard ? (prevExpandedCard.getAttribute("data-podium-player-id") || "") : "";
+      const prevPodiumScrollTop = els.podiumGrid ? els.podiumGrid.scrollTop : 0;
+
       const top = players[0];
       const hasBots = State.bots.length > 0;
       const waiting = isLiveRound && LiveRoomController.isWaitingForSubmissions();
@@ -2233,6 +2402,7 @@
         const reverseIdx = (players.length - 1) - idx;
         return Math.min(reverseIdx, 6) * 130;
       };
+      const hasReactionMeta = isLiveRound && typeof LiveRoomController !== "undefined" && typeof LiveRoomController.getReactionMeta === "function";
 
       // Podium Cards: Highlight YOU distinctly + tap any card to expand/collapse that player's words!
       els.podiumGrid.innerHTML = players.map((p, idx) => {
@@ -2261,9 +2431,17 @@
         const slotCls = (fromTally || !isLiveRefresh) ? "podium-slot-in" : "";
         const slotStyle = (fromTally || !isLiveRefresh) ? `style="animation-delay:${cardDelayMs}ms"` : "";
         const displayScore = (p.isYou && fromTally) ? liveRevealBasePts : p.total;
+        const reactionId = (isLiveRound && p.reaction) ? p.reaction : "";
+        const prevReactionId = lastRenderedReactions.has(p.id) ? lastRenderedReactions.get(p.id) : "";
+        const rMeta = (reactionId && hasReactionMeta) ? LiveRoomController.getReactionMeta(reactionId) : null;
+        const rPopCls = (rMeta && reactionId !== prevReactionId) ? " reaction-pop" : "";
+        const reactionBadgeHtml = (isLiveRound && p.isHuman)
+          ? `<span data-podium-reaction="${escapeHtml(p.id)}" class="reaction-card-badge${rMeta ? "" : " is-empty"}${rPopCls}"${rMeta ? ` title="${escapeHtml(rMeta.label)}" aria-label="${escapeHtml(rMeta.label)}"` : ""}>${rMeta ? rMeta.emoji : ""}</span>`
+          : "";
+        const isExpanded = !!(prevExpandedPlayerId && prevExpandedPlayerId === p.id);
         return `
-        <div ${p.isYou ? 'data-podium-card-you="1" ' : ""}class="podium-card ${slotCls} shrink-0 rounded-2xl ${cardStyle} overflow-hidden" ${slotStyle}>
-          <button type="button" data-podium-toggle="${idx}" aria-expanded="false" class="w-full p-2.5 sm:p-3 text-left hover:brightness-105 active:brightness-95 transition">
+        <div data-podium-player-id="${escapeHtml(p.id)}" ${p.isYou ? 'data-podium-card-you="1" ' : ""}class="podium-card ${slotCls} shrink-0 rounded-2xl ${cardStyle} overflow-hidden" ${slotStyle}>
+          <button type="button" data-podium-toggle="${idx}" aria-expanded="${isExpanded ? "true" : "false"}" class="w-full p-2.5 sm:p-3 text-left hover:brightness-105 active:brightness-95 transition">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <span class="text-xl shrink-0">${p.avatar}</span>
@@ -2278,20 +2456,23 @@
                   <div class="text-[11px] font-bold ${p.isYou ? "text-[#32f58c]" : "text-slate-300"}">#${idx + 1} · ${p.words.length} words${pendingTag}</div>
                 </div>
               </div>
-              <div class="text-right shrink-0">
-                <div data-podium-score="${p.isYou ? "you" : idx}" class="text-2xl font-black leading-none tabular-nums ${p.isYou ? "text-[#ffe600]" : (idx === 0 ? "text-amber-200" : "text-white")}">${displayScore}</div>
-                <div class="text-[10px] uppercase tracking-wider text-slate-300">pts</div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${reactionBadgeHtml}
+                <div class="text-right shrink-0">
+                  <div data-podium-score="${p.isYou ? "you" : idx}" class="text-2xl font-black leading-none tabular-nums ${p.isYou ? "text-[#ffe600]" : (idx === 0 ? "text-amber-200" : "text-white")}">${displayScore}</div>
+                  <div class="text-[10px] uppercase tracking-wider text-slate-300">pts</div>
+                </div>
               </div>
             </div>
             <div class="mt-2.5 flex items-center justify-between gap-2 border-t border-white/15 pt-2 text-[11px] text-slate-200">
               <span>${isMultiplayer ? `2× Unique: <b>${p.uniqueCount}</b>` : `Base Scoring`}</span>
               <span class="flex items-center gap-2">
                 <span>Best: <b class="uppercase text-[#32f58c]">${escapeHtml(p.longest || "—")}</b></span>
-                <span data-podium-chev="${idx}" class="inline-block text-xs text-white/75 transition-transform duration-150">▾</span>
+                <span data-podium-chev="${idx}" class="inline-block text-xs text-white/75 transition-transform duration-150"${isExpanded ? ' style="transform:rotate(180deg)"' : ""}>▾</span>
               </span>
             </div>
           </button>
-          <div data-podium-words="${idx}" class="hidden border-t border-white/15 bg-black/25 px-3.5 py-2.5 flex max-h-[220px] flex-wrap content-start gap-1.5 overflow-y-auto">
+          <div data-podium-words="${idx}" class="${isExpanded ? "" : "hidden "}border-t border-white/15 bg-black/25 px-3.5 py-2.5 flex max-h-[220px] flex-wrap content-start gap-1.5 overflow-y-auto">
             ${p.scored.length ? p.scored.map(item => `
               <span class="inline-flex items-center gap-1 rounded-lg border ${item.unique ? "border-amber-400/45 bg-amber-400/15" : "border-white/15 bg-white/10"} px-2 py-0.5 text-xs font-bold">
                 <span class="uppercase ${item.unique ? "text-amber-200" : "text-white"}">${escapeHtml(item.word)}</span>
@@ -2302,6 +2483,13 @@
         </div>
       `;
       }).join("");
+      lastScoreboardStandingsSig = standingsSig;
+      lastRenderedReactions.clear();
+      players.forEach(p => { if (p && p.id) lastRenderedReactions.set(p.id, isLiveRound ? (p.reaction || "") : ""); });
+      if (prevPodiumScrollTop > 0 && els.podiumGrid) {
+        els.podiumGrid.scrollTop = prevPodiumScrollTop;
+      }
+      renderLiveReactionBar(isLiveRound);
 
       const youScoreEl = els.podiumGrid.querySelector('[data-podium-score="you"]');
       const youCardEl = els.podiumGrid.querySelector('[data-podium-card-you="1"]');
@@ -3045,6 +3233,8 @@
     DailyStore.renderLobbyBadge();
     if (typeof DailyLeaderboardUI !== "undefined") DailyLeaderboardUI.bindModalEvents();
 
+    let allowIntentionalReload = false;
+
     // Safe in-place asset refresh: fetches latest index.html & manifest.json and updates SW cache
     // WITHOUT clearing localStorage scores/history/achievements or deleting offline assets if offline.
     function showUpdateToast(msg, isError = false) {
@@ -3146,6 +3336,7 @@
           } catch (_) {}
         }
 
+        allowIntentionalReload = true;
         showUpdateToast("Updated! Reloading…");
         setTimeout(() => window.location.reload(), 250);
       } catch (_) {
@@ -3159,10 +3350,21 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v80";
+    const APP_VERSION = "v81";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v81",
+        date: "Dec 23, 2026",
+        title: "Emoji Reactions, Auto-Rejoin & Stability Polish",
+        items: [
+          "Added live post-round emoji reactions (👏 🔥 😱 😂) on Live Play Results",
+          "Auto-rejoin active Live Play rooms after an accidental page refresh",
+          "Added non-intrusive Update Ready banner in Lobby instead of abrupt reloads",
+          "Fixed Android Back modal order, Live Play clock resync on resume, Help modal Live Play guide, and leave-tab warning in rooms"
+        ]
+      },
       {
         version: "v80",
         date: "Dec 23, 2026",
@@ -3451,6 +3653,9 @@
         }
       } else {
         unlockAllAudio();
+        if (State.screen === "game" && State.isLiveRound) {
+          syncLiveRoundClock();
+        }
         if (State.screen === "game" && !State.isPaused) WakeLockManager.acquire();
       }
     });
@@ -3461,7 +3666,7 @@
       }
     });
 
-    // Accidental-Exit Navigation Guard (Android/iOS Back swipe, hardware Back, & mid-round unload)
+    // Accidental-Exit Navigation Guard (Android/iOS Back swipe, hardware Back, & mid-round/room unload)
     let navGuardArmed = false;
     let lastLobbyBackAt = 0;
 
@@ -3473,7 +3678,24 @@
     }
 
     window.addEventListener("popstate", () => {
-      // 1. Close any open modal first instead of navigating away
+      // 1. Close topmost open modal first (strictly ordered by visual stacking)
+      const leaveConfirmEl = document.getElementById("leaveRoomConfirmModal");
+      if (leaveConfirmEl && !leaveConfirmEl.classList.contains("hidden") && typeof LiveRoomController !== "undefined") {
+        LiveRoomController.closeLeaveConfirm();
+        armNavGuard();
+        return;
+      }
+      if (avatarPickerModalEl && !avatarPickerModalEl.classList.contains("hidden")) {
+        AvatarStore.closeModal();
+        armNavGuard();
+        return;
+      }
+      const dailyLbModalEl = document.getElementById("dailyLeaderboardModal");
+      if (dailyLbModalEl && !dailyLbModalEl.classList.contains("hidden") && typeof DailyLeaderboardUI !== "undefined") {
+        DailyLeaderboardUI.closeModal();
+        armNavGuard();
+        return;
+      }
       const partyModalEl = document.getElementById("partyRoomModal");
       if (partyModalEl && !partyModalEl.classList.contains("hidden")) {
         LiveRoomController.closeModal();
@@ -3486,9 +3708,9 @@
         armNavGuard();
         return;
       }
-      const leaveConfirmEl = document.getElementById("leaveRoomConfirmModal");
-      if (leaveConfirmEl && !leaveConfirmEl.classList.contains("hidden") && typeof LiveRoomController !== "undefined") {
-        LiveRoomController.closeLeaveConfirm();
+      const voiceStudioEl = document.getElementById("voiceStudioDrawer");
+      if (voiceStudioEl && !voiceStudioEl.classList.contains("hidden")) {
+        voiceStudioEl.classList.add("hidden");
         armNavGuard();
         return;
       }
@@ -3500,11 +3722,6 @@
       }
       if (settingsModalEl && !settingsModalEl.classList.contains("hidden")) {
         closeSettingsModal();
-        armNavGuard();
-        return;
-      }
-      if (avatarPickerModalEl && !avatarPickerModalEl.classList.contains("hidden")) {
-        AvatarStore.closeModal();
         armNavGuard();
         return;
       }
@@ -3530,16 +3747,56 @@
       }
     });
 
-    // Prompt before closing/refreshing tab during an active round
+    // Prompt before closing/refreshing tab during an active round or while inside a Live Play room
     window.addEventListener("beforeunload", (e) => {
-      if (State.screen === "game" && State.timeLeft > 0) {
+      if (allowIntentionalReload) return;
+      const inGame = State.screen === "game" && State.timeLeft > 0;
+      const inLiveRoom = typeof LiveRoomController !== "undefined" && typeof LiveRoomController.isInRoom === "function" && LiveRoomController.isInRoom();
+      if (inGame || inLiveRoom) {
         e.preventDefault();
         e.returnValue = "";
       }
     });
 
+    // Non-intrusive PWA Update Ready Banner Controller
+    let userTriggeredSwReload = false;
+    const SwUpdater = (() => {
+      let waitingWorker = null;
+      let updateReady = false;
+      function showBanner(worker = null) {
+        if (worker) waitingWorker = worker;
+        updateReady = true;
+        const banner = document.getElementById("swUpdateBanner");
+        if (banner) banner.classList.remove("hidden");
+      }
+      function applyUpdate() {
+        if (!updateReady && !waitingWorker) return;
+        userTriggeredSwReload = true;
+        allowIntentionalReload = true;
+        const banner = document.getElementById("swUpdateBanner");
+        if (banner) {
+          banner.disabled = true;
+          const span = banner.querySelector("span");
+          if (span) span.textContent = "Reloading latest version…";
+        }
+        if (waitingWorker && typeof waitingWorker.postMessage === "function") {
+          try { waitingWorker.postMessage({ type: "SKIP_WAITING" }); } catch (_) {}
+          setTimeout(() => { window.location.reload(); }, 1500);
+        } else {
+          window.location.reload();
+        }
+      }
+      function hasUpdate() {
+        return updateReady;
+      }
+      return { showBanner, applyUpdate, hasUpdate };
+    })();
+    const swUpdateBannerEl = document.getElementById("swUpdateBanner");
+    if (swUpdateBannerEl) {
+      swUpdateBannerEl.addEventListener("click", () => SwUpdater.applyUpdate());
+    }
+
     // Boot Dictionary, Offline Storage, Audio & Service Worker immediately (do not block on window.load / external fonts)
-    let pendingSwReload = false;
     (function bootApp() {
       Dictionary.init();
       VoiceoverEngine.renderCueStudioList();
@@ -3557,16 +3814,31 @@
         let reloadedForUpdate = false;
         navigator.serviceWorker.addEventListener("controllerchange", () => {
           if (hadController && !reloadedForUpdate) {
-            if (State.screen === "game") {
-              pendingSwReload = true;
+            if (userTriggeredSwReload) {
+              reloadedForUpdate = true;
+              allowIntentionalReload = true;
+              window.location.reload();
               return;
             }
-            reloadedForUpdate = true;
-            window.location.reload();
+            SwUpdater.showBanner(null);
           }
         });
         navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" })
-          .then((reg) => { try { reg.update(); } catch (_) {} })
+          .then((reg) => {
+            if (reg.waiting && hadController) {
+              SwUpdater.showBanner(reg.waiting);
+            }
+            reg.addEventListener("updatefound", () => {
+              const installing = reg.installing;
+              if (!installing) return;
+              installing.addEventListener("statechange", () => {
+                if (installing.state === "installed" && navigator.serviceWorker.controller) {
+                  SwUpdater.showBanner(reg.waiting || installing);
+                }
+              });
+            });
+            try { reg.update(); } catch (_) {}
+          })
           .catch(() => {});
       }
     })();

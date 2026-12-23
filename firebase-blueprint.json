@@ -166,6 +166,18 @@
           "minimum": 0,
           "maximum": 999
         },
+        "reaction": {
+          "type": "string",
+          "description": "Optional allowlisted post-round emoji reaction identifier (paired with reactionRound)",
+          "enum": ["", "clap", "fire", "shock", "laugh"],
+          "maxLength": 16
+        },
+        "reactionRound": {
+          "type": "integer",
+          "description": "Optional board sequence number for the active reaction (0 when cleared, matches room.boardNum when set)",
+          "minimum": 0,
+          "maximum": 999
+        },
         "updatedAt": {
           "type": "string",
           "description": "Firestore server timestamp of last player update (equals request.time; stored natively as Timestamp)"
@@ -281,7 +293,7 @@
         },
         "dateKey": {
           "type": "string",
-          "description": "Puzzle date key matching path (valid calendar YYYY-MM-DD in 2020-2099; create restricted to -48h/+24h of server request.time, immutable)",
+          "description": "Puzzle date key matching path (valid calendar YYYY-MM-DD in 2020-2099 with leap-year check rejecting non-leap 02-29; create restricted to -48h/+24h of server request.time, immutable)",
           "minLength": 10,
           "maxLength": 10,
           "pattern": "^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$"

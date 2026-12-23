@@ -94,6 +94,10 @@ def run_static_checks(repo_root: Path) -> None:
     mod_assets = set(re.findall(r'["\']([^"\']+)["\']', mod_match.group(1)))
     missing_from_mod = [ref for ref in referenced if ref not in mod_assets]
     assert not missing_from_mod, f"Local assets in index.html missing from app.js MODULAR_ASSETS: {missing_from_mod}"
+    assert "SKIP_WAITING" in sw_text and "self.skipWaiting()" in sw_text, "sw.js must activate on SKIP_WAITING message"
+    assert (repo_root / "live-room.js").read_text(encoding="utf-8").find("QR Image") == -1, (
+        "Stale 'QR Image' fallback text should be removed from live-room.js"
+    )
     print(f"PASS [Static 3/3]: sw.js CORE_ASSETS & app.js MODULAR_ASSETS cover all {len(referenced)} local index.html refs + API bypass guard present")
 
 
@@ -272,6 +276,11 @@ def run_e2e_checks(base_url: str) -> None:
             )
             assert not boot_theme["booting"], "Expected app-booting class cleared after boot"
             assert boot_theme["hasTheme"], f"Expected seasonal theme class applied: {boot_theme}"
+            assert_hidden(page, "#swUpdateBanner")
+            page.evaluate("() => SwUpdater.showBanner()")
+            assert_visible(page, "#swUpdateBanner")
+            assert_no_overflow(page, "lobby with update banner mobile")
+            page.evaluate("() => document.getElementById('swUpdateBanner').classList.add('hidden')")
             print(f"PASS [1/11]: Boot & Lobby (Dictionary: {dict_count:,} words, theme='{boot_theme['active']}', no overflow)")
 
             # 2. Lobby Mode Controls (Party / Survival / Daily)
@@ -302,8 +311,32 @@ def run_e2e_checks(base_url: str) -> None:
             # 3. Lobby Modals (Help, Profile/Avatar, Settings)
             page.click("#btnOpenHelp")
             assert_visible(page, "#helpModal")
+            help_text = (page.locator("#helpModal").text_content() or "")
+            assert "Live Play" in help_text and "emoji reactions" in help_text.lower(), (
+                f"Expected Live Play guide in #helpModal, got: {help_text[:200]}"
+            )
             page.click("#btnCloseHelp")
             assert_hidden(page, "#helpModal")
+
+            # Verify popstate closes topmost modal (#leaveRoomConfirmModal before #partyRoomModal, and #dailyLeaderboardModal)
+            page.evaluate(
+                """() => {
+                  document.getElementById('partyRoomModal').classList.remove('hidden');
+                  document.getElementById('leaveRoomConfirmModal').classList.remove('hidden');
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }"""
+            )
+            assert_hidden(page, "#leaveRoomConfirmModal")
+            assert_visible(page, "#partyRoomModal")
+            page.evaluate("() => window.dispatchEvent(new PopStateEvent('popstate'))")
+            assert_hidden(page, "#partyRoomModal")
+            page.evaluate(
+                """() => {
+                  document.getElementById('dailyLeaderboardModal').classList.remove('hidden');
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }"""
+            )
+            assert_hidden(page, "#dailyLeaderboardModal")
 
             page.click("#btnOpenAvatarPicker")
             assert_visible(page, "#avatarPickerModal")
@@ -472,6 +505,7 @@ def run_e2e_checks(base_url: str) -> None:
                 f"Expected bottom-up stagger delays (260ms -> 0ms), got card0='{card0_style}', card2='{card2_style}'"
             )
             assert_visible(page, "#newAchBanner")
+            assert_hidden(page, "#liveReactionBar")
             page.click("#newAchBanner")
             assert_hidden(page, "#newAchBanner")
             assert "SmokeTest" in (page.locator("#podiumGrid").text_content() or ""), "Expected 'SmokeTest' in podium"
@@ -604,6 +638,7 @@ def run_e2e_checks(base_url: str) -> None:
             page.click("#btnEndNow")
             assert_visible(page, "#screenScoreboard")
             assert_visible(page, "#dailyRankCard")
+            assert_hidden(page, "#liveReactionBar")
             assert_no_overflow(page, "daily scoreboard mobile")
 
             rank_ok = page.evaluate(
@@ -814,10 +849,144 @@ def run_e2e_checks(base_url: str) -> None:
                   return window.LiveParty.parseRoomInput("https://prestontai.github.io/poggleparty/?room=K7M4XP") === "K7M4XP"
                     && window.LiveParty.parseRoomInput("k7m4xp") === "K7M4XP"
                     && window.LiveParty.parseRoomInput("bad") === null
-                    && typeof window.LiveParty.subscribeOpenRooms === "function";
+                    && typeof window.LiveParty.subscribeOpenRooms === "function"
+                    && typeof window.LiveParty.sendReaction === "function"
+                    && typeof window.LiveParty.isValidDateKey === "function"
+                    && window.LiveParty.isValidDateKey("2024-02-29") === true
+                    && window.LiveParty.isValidDateKey("2028-02-29") === true
+                    && window.LiveParty.isValidDateKey("2026-02-29") === false
+                    && window.LiveParty.isValidDateKey("2025-02-29") === false
+                    && typeof LiveRoomController.readActiveRoomSession === "function"
+                    && typeof LiveRoomController.clearActiveRoomSession === "function"
+                    && LiveRoomController.getReactionList().length === 4;
                 }"""
             )
-            assert parse_ok, "window.LiveParty.parseRoomInput failed validation"
+            assert parse_ok, "window.LiveParty validation / reaction / leap-year helper checks failed"
+
+            # Live Play timer resync check (simulates backgrounded mobile tab resuming after 18s)
+            resync_ok = page.evaluate(
+                """() => {
+                  const prevScreen = State.screen;
+                  const prevLive = State.isLiveRound;
+                  const prevReveal = State.liveRevealAtMs;
+                  const prevEnd = State.liveRoundEndMs;
+                  const prevLeft = State.timeLeft;
+                  const prevMax = State.maxTime;
+                  const prevElapsed = State.elapsedSec;
+                  try {
+                    const nowMs = window.LiveParty.getServerNowMs();
+                    State.screen = "game";
+                    State.isLiveRound = true;
+                    State.maxTime = 90;
+                    State.timeLeft = 90;
+                    State.elapsedSec = 0;
+                    State.liveRevealAtMs = nowMs - 18000;
+                    State.liveRoundEndMs = State.liveRevealAtMs + 90000;
+                    const ran = syncLiveRoundClock();
+                    return ran === true && State.elapsedSec >= 17 && State.timeLeft <= 73 && State.timeLeft >= 70;
+                  } finally {
+                    State.screen = prevScreen;
+                    State.isLiveRound = prevLive;
+                    State.liveRevealAtMs = prevReveal;
+                    State.liveRoundEndMs = prevEnd;
+                    State.timeLeft = prevLeft;
+                    State.maxTime = prevMax;
+                    State.elapsedSec = prevElapsed;
+                  }
+                }"""
+            )
+            assert resync_ok, "syncLiveRoundClock did not resync State.timeLeft on simulated background return"
+
+            # Live Play reaction bar UI & in-place update preserving expanded player word card
+            reaction_ui_ok = page.evaluate(
+                """() => {
+                  const origGetPlayers = LiveRoomController.getScoreboardPlayers;
+                  const origWait = LiveRoomController.isWaitingForSubmissions;
+                  const origMyR = LiveRoomController.getMyReaction;
+                  const origSendR = LiveRoomController.sendReaction;
+                  const origUpdateBtns = LiveRoomController.updateScoreboardButtons;
+                  const origRecordWinners = LiveRoomController.recordRoundWinners;
+                  const origStars = LiveRoomController.getStars;
+                  const origStarHtml = LiveRoomController.renderStarBadgeHtml;
+                  const prevRecorded = State.roundRecorded;
+                  let peerReaction = "";
+                  let myReaction = "";
+                  try {
+                    const mockPlayers = () => ([
+                      { id: "me_uid", name: "SmokeTest", avatar: "🐱", isYou: true, isHuman: true, isHost: true, isPending: false, reaction: myReaction, words: ["cart", "star"] },
+                      { id: "peer_uid", name: "Maya", avatar: "🦊", isYou: false, isHuman: true, isHost: false, isPending: false, reaction: peerReaction, words: ["cart", "lamp"] }
+                    ]);
+                    LiveRoomController.getScoreboardPlayers = mockPlayers;
+                    LiveRoomController.isWaitingForSubmissions = () => false;
+                    LiveRoomController.getMyReaction = () => myReaction;
+                    LiveRoomController.sendReaction = (rid) => { myReaction = myReaction === rid ? "" : rid; return myReaction; };
+                    LiveRoomController.updateScoreboardButtons = () => {};
+                    LiveRoomController.recordRoundWinners = () => {};
+                    LiveRoomController.getStars = () => 1;
+                    LiveRoomController.renderStarBadgeHtml = () => "";
+
+                    State.config.mode = "party";
+                    State.isLiveRound = true;
+                    State.liveRoomCode = "TEST81";
+                    State.liveRoundNum = 1;
+                    State.bots = [];
+                    State.roundRecorded = true;
+                    liveRevealStage = "revealed";
+                    showScreen("scoreboard");
+                    renderScoreboard(false);
+
+                    const bar = document.getElementById("liveReactionBar");
+                    const btns = document.querySelectorAll("#liveReactionButtons [data-reaction-id]");
+                    if (!bar || bar.classList.contains("hidden") || btns.length !== 4) return false;
+
+                    // Expand Maya's word card
+                    const mayaCardBefore = document.querySelector('[data-podium-player-id="peer_uid"]');
+                    const toggleBtn = mayaCardBefore && mayaCardBefore.querySelector("[data-podium-toggle]");
+                    if (!toggleBtn) return false;
+                    toggleBtn.click();
+                    if (toggleBtn.getAttribute("aria-expanded") !== "true") return false;
+
+                    // Tap fire reaction
+                    const fireBtn = document.querySelector('#liveReactionButtons [data-reaction-id="fire"]');
+                    if (!fireBtn) return false;
+                    fireBtn.click();
+                    if (!fireBtn.classList.contains("active")) return false;
+                    const myBadge = document.querySelector('[data-podium-reaction="me_uid"]');
+                    if (!myBadge || myBadge.classList.contains("is-empty") || myBadge.textContent !== "🔥") return false;
+
+                    // Simulate incoming peer reaction refresh (must NOT rebuild DOM or collapse Maya's card)
+                    peerReaction = "shock";
+                    renderScoreboard(true);
+                    const mayaCardAfter = document.querySelector('[data-podium-player-id="peer_uid"]');
+                    const stillSameNode = mayaCardAfter === mayaCardBefore;
+                    const stillExpanded = mayaCardAfter && mayaCardAfter.querySelector('[data-podium-toggle]')?.getAttribute("aria-expanded") === "true";
+                    const peerBadge = document.querySelector('[data-podium-reaction="peer_uid"]');
+                    const peerOk = peerBadge && !peerBadge.classList.contains("is-empty") && peerBadge.textContent === "😱";
+
+                    // Toggle own reaction off
+                    fireBtn.click();
+                    const cleared = myBadge.classList.contains("is-empty") && !fireBtn.classList.contains("active");
+
+                    return stillSameNode && stillExpanded && peerOk && cleared;
+                  } finally {
+                    LiveRoomController.getScoreboardPlayers = origGetPlayers;
+                    LiveRoomController.isWaitingForSubmissions = origWait;
+                    LiveRoomController.getMyReaction = origMyR;
+                    LiveRoomController.sendReaction = origSendR;
+                    LiveRoomController.updateScoreboardButtons = origUpdateBtns;
+                    LiveRoomController.recordRoundWinners = origRecordWinners;
+                    LiveRoomController.getStars = origStars;
+                    LiveRoomController.renderStarBadgeHtml = origStarHtml;
+                    State.roundRecorded = prevRecorded;
+                    State.isLiveRound = false;
+                    State.liveRoomCode = "";
+                    State.liveRoundNum = 0;
+                    liveRevealStage = "idle";
+                    showScreen("lobby");
+                  }
+                }"""
+            )
+            assert reaction_ui_ok, "Live Play reaction bar or in-place podium update check failed"
 
             for removed_sel in ("#btnGoogleSignIn", "#partyAuthPanel", "#btnPartySignOut", "#inputQrImage"):
                 assert page.locator(removed_sel).count() == 0, f"Expected removed element '{removed_sel}' to be absent"

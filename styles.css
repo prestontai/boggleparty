@@ -920,7 +920,93 @@
       .podium-slot-in,
       .rank-slot-pop,
       .live-tally-dot,
-      .live-unique-pop {
+      .live-unique-pop,
+      .reaction-pop,
+      .reaction-float-pop {
         animation: none;
       }
     }
+
+    /* PWA Update Ready Banner */
+    .sw-update-banner {
+      background: linear-gradient(90deg, rgba(50, 245, 140, 0.24) 0%, rgba(255, 230, 0, 0.22) 100%);
+      border: 2px solid rgba(50, 245, 140, 0.72);
+      color: #ffffff;
+    }
+    .sw-update-pill {
+      background: #32f58c;
+      color: #170838;
+    }
+    @media (max-height: 700px) {
+      #swUpdateBanner {
+        padding: 4px 8px !important;
+        margin-bottom: 4px !important;
+      }
+    }
+
+    /* Live Play Results Emoji Reactions */
+    .reaction-bar-wrap {
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .reaction-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 2.35rem;
+      border-radius: 0.75rem;
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      font-size: 1.2rem;
+      line-height: 1;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .reaction-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+    .reaction-btn:active {
+      transform: scale(0.92);
+    }
+    .reaction-btn.active {
+      border-color: #ffe600;
+      background: rgba(255, 230, 0, 0.22);
+      box-shadow: 0 0 12px rgba(255, 230, 0, 0.35);
+      transform: scale(1.04);
+    }
+    .reaction-card-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 1.65rem;
+      height: 1.65rem;
+      padding: 0 0.25rem;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(255, 230, 0, 0.65);
+      background: rgba(23, 8, 56, 0.78);
+      font-size: 0.95rem;
+      line-height: 1;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+    }
+    .reaction-card-badge.is-empty {
+      display: none;
+    }
+    @keyframes reactionPopIn {
+      0% { opacity: 0; transform: scale(0.45); }
+      60% { opacity: 1; transform: scale(1.25); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    .reaction-pop {
+      animation: reactionPopIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    @keyframes reactionFloatUp {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(0.85); }
+      100% { opacity: 0; transform: translate(-50%, -44px) scale(1.35); }
+    }
+    .reaction-float-pop {
+      position: fixed;
+      z-index: 70;
+      pointer-events: none;
+      font-size: 1.45rem;
+      line-height: 1;
+      animation: reactionFloatUp 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+

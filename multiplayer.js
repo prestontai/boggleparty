@@ -37,7 +37,17 @@ const OperationType = {
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const VALID_CODE_RX = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
 const VALID_WORD_RX = /^[a-z]{3,24}$/;
-const VALID_DATE_KEY_RX = /^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+const VALID_DATE_KEY_RX = /^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$/;
+const VALID_REACTIONS = ["clap", "fire", "shock", "laugh"];
+const VALID_REACTION_SET = new Set(VALID_REACTIONS);
+function isValidDateKey(dk) {
+  if (typeof dk !== "string" || !VALID_DATE_KEY_RX.test(dk)) return false;
+  if (dk.slice(5) === "02-29") {
+    const year = parseInt(dk.slice(0, 4), 10);
+    return (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+  }
+  return true;
+}
 const MAX_PLAYERS = 10; // Human player cap (independent of MAX_BOTS = 3, up to 13 total in a lobby)
 const MAX_BOTS = 3;
 const OPEN_ROOM_MAX_AGE_MS = 20 * 60 * 1000;
@@ -76,6 +86,9 @@ let pendingReset = null; // { roundNum, promise }
 let lastScorePushAt = 0;
 let pendingScoreTimer = null;
 let pendingScorePayload = null;
+let lastReactionPushAt = 0;
+let pendingReactionTimer = null;
+let pendingReactionPayload = null;
 const listeners = new Set();
 
 function emit() {
@@ -245,8 +258,13 @@ function rebuildActivePlayers() {
   ).map((p) => {
     const sub = subMap.get(p.uid);
     const hasSubmissionDoc = !!sub;
+    const rawReaction = typeof p.reaction === "string" ? p.reaction : "";
+    const safeReaction = VALID_REACTION_SET.has(rawReaction) ? rawReaction : "";
+    const safeReactionRound = Number(p.reactionRound) || 0;
     return {
       ...p,
+      reaction: safeReaction,
+      reactionRound: safeReaction ? safeReactionRound : 0,
       wordsCsv: hasSubmissionDoc ? (sub.wordsCsv || "") : "",
       words: hasSubmissionDoc ? parseWordsCsv(sub.wordsCsv) : [],
       hasSubmissionDoc
@@ -390,6 +408,11 @@ function detachRoomListeners(preserveClockSync = false) {
     pendingScoreTimer = null;
   }
   pendingScorePayload = null;
+  if (pendingReactionTimer) {
+    clearTimeout(pendingReactionTimer);
+    pendingReactionTimer = null;
+  }
+  pendingReactionPayload = null;
   pendingReset = null;
   if (!preserveClockSync) clockSyncReq = null;
   if (unsubRoom) {
@@ -698,7 +721,17 @@ async function createRoom(opts = {}) {
   return { ok: true, roomCode: code };
 }
 
-async function joinRoom(rawCodeOrUrl, profile = {}) {
+async function joinRoom(rawCodeOrUrl, profile = {}, opts = {}) {
+  const silent = !!(opts && opts.silent);
+  const reportErr = (err, op, path) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (silent) {
+      const safePath = String(path || "").replace(/(\/players\/)[^/]+/, "$1self");
+      console.warn(`LiveParty silent ${op} skipped (${safePath}):`, (err && err.code) || "error");
+      return msg;
+    }
+    return logFirestoreError(err, op, path);
+  };
   const code = parseRoomInput(rawCodeOrUrl);
   if (!code) {
     return { ok: false, message: "Enter a valid 6-character room code or invite link." };
@@ -745,7 +778,7 @@ async function joinRoom(rawCodeOrUrl, profile = {}) {
     if (err && err.code === "permission-denied") {
       return { ok: false, message: `Room ${code} is currently mid-round. Ask the host to return to Lobby first.` };
     }
-    return { ok: false, message: logFirestoreError(err, OperationType.UPDATE, `rooms/${code}`) };
+    return { ok: false, message: reportErr(err, OperationType.UPDATE, `rooms/${code}`) };
   }
 
   if (!joinOutcome || !joinOutcome.ok) {
@@ -796,7 +829,7 @@ async function joinRoom(rawCodeOrUrl, profile = {}) {
         });
       } catch (_) {}
     }
-    return { ok: false, message: logFirestoreError(err, OperationType.WRITE, `rooms/${code}/players/${uid}`) };
+    return { ok: false, message: reportErr(err, OperationType.WRITE, `rooms/${code}/players/${uid}`) };
   }
 
   state.roomCode = code;
@@ -1048,6 +1081,11 @@ async function startRound(isRematch = false) {
 }
 
 async function resetMyRoundDoc(roundNum) {
+  if (pendingReactionTimer) {
+    clearTimeout(pendingReactionTimer);
+    pendingReactionTimer = null;
+  }
+  pendingReactionPayload = null;
   if (!state.roomCode || !auth || !auth.currentUser) return;
   const uid = auth.currentUser.uid;
   const safeRound = clampInt(roundNum, 0, 999, 0);
@@ -1067,6 +1105,111 @@ async function resetMyRoundDoc(roundNum) {
     await promise;
   } finally {
     if (pendingReset && pendingReset.promise === promise) pendingReset = null;
+  }
+}
+
+function sendReaction(roundNum, reactionId) {
+  if (!state.roomCode || !state.room || !auth || !auth.currentUser || !db) return;
+  const curBoard = Number(state.room.boardNum) || 0;
+  if (curBoard < 1) return;
+  const uid = auth.currentUser.uid;
+  const idx = rawPlayers.findIndex((p) => p && p.uid === uid);
+  const myDoc = idx >= 0 ? rawPlayers[idx] : null;
+  const mySubmitted = !!(myDoc && Number(myDoc.submittedRound) === curBoard);
+  const canReact = state.room.status === "finished"
+    || (state.room.status === "playing" && (mySubmitted || isLocalSubmitWindowClosed(state.room)));
+  if (!canReact) return;
+
+  const rawId = String(reactionId || "").trim();
+  const safeReaction = VALID_REACTION_SET.has(rawId) ? rawId : "";
+  const safeRound = safeReaction ? curBoard : 0;
+  const targetCode = state.roomCode;
+  const prevReaction = myDoc && typeof myDoc.reaction === "string" ? myDoc.reaction : "";
+  const prevReactionRound = myDoc ? (Number(myDoc.reactionRound) || 0) : 0;
+
+  // Optimistic local update for instant podium feedback
+  if (idx >= 0) {
+    rawPlayers[idx] = {
+      ...rawPlayers[idx],
+      reaction: safeReaction,
+      reactionRound: safeRound
+    };
+    rebuildActivePlayers();
+    emit();
+  }
+
+  pendingReactionPayload = {
+    roomCode: targetCode,
+    uid,
+    boardNum: curBoard,
+    reaction: safeReaction,
+    reactionRound: safeRound,
+    prevReaction,
+    prevReactionRound
+  };
+
+  const flush = async () => {
+    if (pendingReactionTimer) {
+      clearTimeout(pendingReactionTimer);
+      pendingReactionTimer = null;
+    }
+    const payload = pendingReactionPayload;
+    pendingReactionPayload = null;
+    if (
+      !payload
+      || !state.roomCode
+      || state.roomCode !== payload.roomCode
+      || !state.room
+      || state.room.status === "lobby"
+      || Number(state.room.boardNum) !== payload.boardNum
+      || !auth
+      || !auth.currentUser
+      || auth.currentUser.uid !== payload.uid
+      || !db
+    ) {
+      return;
+    }
+    lastReactionPushAt = Date.now();
+    const playerRef = doc(db, "rooms", payload.roomCode, "players", payload.uid);
+    try {
+      await updateDoc(playerRef, {
+        reaction: payload.reaction,
+        reactionRound: payload.reactionRound,
+        updatedAt: serverTimestamp()
+      });
+    } catch (err) {
+      console.warn("LiveParty reaction update skipped:", (err && err.code) || "error");
+      if (
+        !pendingReactionPayload
+        && state.roomCode === payload.roomCode
+        && auth
+        && auth.currentUser
+        && auth.currentUser.uid === payload.uid
+      ) {
+        const curIdx = rawPlayers.findIndex((p) => p && p.uid === payload.uid);
+        if (
+          curIdx >= 0
+          && (rawPlayers[curIdx].reaction || "") === payload.reaction
+          && (Number(rawPlayers[curIdx].reactionRound) || 0) === payload.reactionRound
+        ) {
+          rawPlayers[curIdx] = {
+            ...rawPlayers[curIdx],
+            reaction: payload.prevReaction,
+            reactionRound: payload.prevReactionRound
+          };
+          rebuildActivePlayers();
+          emit();
+        }
+      }
+    }
+  };
+
+  const REACTION_THROTTLE_MS = 800;
+  const elapsed = Date.now() - lastReactionPushAt;
+  if (elapsed < 0 || elapsed >= REACTION_THROTTLE_MS) {
+    flush();
+  } else if (!pendingReactionTimer) {
+    pendingReactionTimer = setTimeout(flush, REACTION_THROTTLE_MS - elapsed);
   }
 }
 
@@ -1257,7 +1400,7 @@ function rankDailyEntries(entries, myUid = "") {
 
 async function submitDailyScore({ dateKey, score, wordCount, longest, name, avatarId } = {}) {
   const dk = String(dateKey || "").trim();
-  if (!VALID_DATE_KEY_RX.test(dk)) {
+  if (!isValidDateKey(dk)) {
     return { ok: false, message: "Invalid daily date key." };
   }
   const session = await ensureAnonymousSession();
@@ -1300,7 +1443,7 @@ async function submitDailyScore({ dateKey, score, wordCount, longest, name, avat
 
 async function fetchDailyLeaderboard(dateKey, maxEntries = 100) {
   const dk = String(dateKey || "").trim();
-  if (!VALID_DATE_KEY_RX.test(dk)) {
+  if (!isValidDateKey(dk)) {
     return { ok: false, entries: [], total: 0, myUid: "", myRank: 0, myEntry: null, message: "Invalid daily date key." };
   }
   const session = await ensureAnonymousSession();
@@ -1563,6 +1706,7 @@ window.LiveParty = {
   subscribe,
   getState,
   parseRoomInput,
+  isValidDateKey,
   getShareUrl,
   getServerNowMs,
   ensureSession: ensureAnonymousSession,
@@ -1575,6 +1719,7 @@ window.LiveParty = {
   startRound,
   resetMyRoundDoc,
   pushLiveScore,
+  sendReaction,
   submitFinalWords,
   ensureSubmissionsLoaded: () => maybeAttachSubmissions(state.roomCode),
   isSubmitWindowClosed: () => isLocalSubmitWindowClosed(state.room),

@@ -2,8 +2,38 @@
 const LiveRoomController = (() => {
   const MAX_PLAYERS = 10; // Human player cap (independent of MAX_BOTS = 3, up to 13 total in a lobby)
   const MAX_BOTS = 3;
+  const ACTIVE_ROOM_SESSION_KEY = "poggle_active_live_room_v1";
   const VALID_ROOM_CODE_RX = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
   const VALID_WORD_RX = /^[a-z]{3,24}$/;
+  const LIVE_REACTIONS = [
+    { id: "clap", emoji: "👏", label: "Nice!" },
+    { id: "fire", emoji: "🔥", label: "Fire!" },
+    { id: "shock", emoji: "😱", label: "Whoa!" },
+    { id: "laugh", emoji: "😂", label: "Haha!" }
+  ];
+  const LIVE_REACTION_MAP = new Map(LIVE_REACTIONS.map(r => [r.id, r]));
+
+  function saveActiveRoomSession(code) {
+    try {
+      const clean = String(code || "").toUpperCase().trim();
+      if (VALID_ROOM_CODE_RX.test(clean)) {
+        sessionStorage.setItem(ACTIVE_ROOM_SESSION_KEY, clean);
+      }
+    } catch (_) {}
+  }
+
+  function clearActiveRoomSession() {
+    try { sessionStorage.removeItem(ACTIVE_ROOM_SESSION_KEY); } catch (_) {}
+  }
+
+  function readActiveRoomSession() {
+    try {
+      const raw = String(sessionStorage.getItem(ACTIVE_ROOM_SESSION_KEY) || "").toUpperCase().trim();
+      return VALID_ROOM_CODE_RX.test(raw) ? raw : "";
+    } catch (_) {
+      return "";
+    }
+  }
 
   let lpState = {
     ready: false,
@@ -19,7 +49,10 @@ const LiveRoomController = (() => {
   let openRoomsFetchSeq = 0;
   let pendingRoomCode = "";
   let pendingJoinAttempted = false;
+  let pendingRejoinCode = "";
+  let pendingRejoinAttempted = false;
   let activeRoundKey = "";
+  let localReactionState = { roundKey: "", reaction: "" };
   let waitingGraceTimer = null;
   let postWindowTimer = null;
   let waitingGraceExpired = false;
@@ -41,6 +74,43 @@ const LiveRoomController = (() => {
   let wired = false;
   let subscribed = false;
   let subscribeAttempts = 0;
+
+  function getReactionList() {
+    return LIVE_REACTIONS.slice();
+  }
+
+  function getReactionMeta(id) {
+    return id ? (LIVE_REACTION_MAP.get(id) || null) : null;
+  }
+
+  function getMyReaction(roundNum) {
+    if (!isInRoom()) return "";
+    const rn = Number(roundNum || State.liveRoundNum) || 0;
+    if (rn < 1) return "";
+    if (activeRoundKey && localReactionState.roundKey === activeRoundKey) {
+      return localReactionState.reaction || "";
+    }
+    const myUid = lpState.user ? lpState.user.uid : "";
+    const me = myUid ? lpState.players.find(p => p.uid === myUid) : null;
+    if (!me || Number(me.reactionRound) !== rn) return "";
+    return LIVE_REACTION_MAP.has(me.reaction) ? me.reaction : "";
+  }
+
+  function sendReaction(reactionId) {
+    if (!isInRoom() || !window.LiveParty || typeof window.LiveParty.sendReaction !== "function") return "";
+    const rn = Number(State.liveRoundNum) || (lpState.room ? Number(lpState.room.boardNum) || 0 : 0);
+    if (rn < 1) return "";
+    const current = getMyReaction(rn);
+    const cleanId = LIVE_REACTION_MAP.has(reactionId) ? reactionId : "";
+    const nextId = (cleanId && cleanId === current) ? "" : cleanId;
+    if (activeRoundKey) {
+      localReactionState = { roundKey: activeRoundKey, reaction: nextId };
+    }
+    if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(4);
+    if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
+    try { window.LiveParty.sendReaction(rn, nextId); } catch (_) {}
+    return nextId;
+  }
 
   function resetRematchTracking() {
     lastRoundRoom = "";
@@ -613,12 +683,14 @@ const LiveRoomController = (() => {
     lpState = nextState;
     if (lpState.lastError && !isInRoom() && State.isLiveRound) {
       clearTimers();
+      clearActiveRoomSession();
       const cdOv = document.getElementById("roundCountdownOverlay");
       if (cdOv) cdOv.classList.add("hidden");
       State.inCountdown = false;
       State.isLiveRound = false;
       State.liveRoomCode = "";
       activeRoundKey = "";
+      localReactionState = { roundKey: "", reaction: "" };
       resetRematchTracking();
       if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
       if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
@@ -628,6 +700,8 @@ const LiveRoomController = (() => {
 
     if (isInRoom() && lpState.room) {
       const r = lpState.room;
+      saveActiveRoomSession(r.roomCode);
+      pendingRejoinCode = "";
       syncStarsStorageForRoom(r.roomCode);
       if (State.screen === "lobby") {
         State.config.mode = "party";
@@ -665,12 +739,18 @@ const LiveRoomController = (() => {
             lastRoundSeed = r.roundSeed;
             lastRoundBoardNum = Number(r.boardNum) || 0;
             activeRoundKey = key;
+            localReactionState = { roundKey: key, reaction: "" };
             peerWordsCache.clear();
             waitingGraceExpired = false;
             if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
             if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
             closeModal();
-            window.LiveParty.resetMyRoundDoc(r.boardNum).catch(() => {});
+            const myUid = lpState.user ? lpState.user.uid : "";
+            const myDoc = myUid ? lpState.players.find(p => p.uid === myUid) : null;
+            const alreadySubmittedThisRound = !!(myDoc && Number(myDoc.submittedRound) === Number(r.boardNum));
+            if (!alreadySubmittedThisRound) {
+              window.LiveParty.resetMyRoundDoc(r.boardNum).catch(() => {});
+            }
             startRound(false, {
               roomCode: r.roomCode,
               boardNum: r.boardNum,
@@ -703,6 +783,7 @@ const LiveRoomController = (() => {
           State.inCountdown = false;
           State.isLiveRound = false;
           activeRoundKey = "";
+          localReactionState = { roundKey: "", reaction: "" };
           resetRematchTracking();
           peerWordsCache.clear();
           if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
@@ -724,9 +805,31 @@ const LiveRoomController = (() => {
       pendingRoomCode = "";
       pendingJoinAttempted = true;
       attemptJoin(code);
+    } else if (pendingRejoinCode && nextState.ready && !isInRoom() && !pendingRejoinAttempted) {
+      const code = pendingRejoinCode;
+      pendingRejoinCode = "";
+      pendingRejoinAttempted = true;
+      attemptSilentRejoin(code);
     }
 
     renderUI();
+  }
+
+  async function attemptSilentRejoin(code) {
+    if (!window.LiveParty || !VALID_ROOM_CODE_RX.test(code)) {
+      clearActiveRoomSession();
+      return;
+    }
+    try {
+      const res = await window.LiveParty.joinRoom(code, getCurrentProfile(), { silent: true });
+      if (res && res.ok) {
+        if (typeof showUpdateToast === "function") showUpdateToast(`Reconnected to Room ${code}`);
+      } else {
+        clearActiveRoomSession();
+      }
+    } catch (_) {
+      clearActiveRoomSession();
+    }
   }
 
   async function attemptJoin(raw) {
@@ -876,6 +979,12 @@ const LiveRoomController = (() => {
           peerWordsCache.set(cacheKey, words);
         }
       }
+      const remoteReaction = (Number(p.reactionRound) === roundNum && LIVE_REACTION_MAP.has(p.reaction))
+        ? p.reaction
+        : "";
+      const effectiveReaction = (isYou && activeRoundKey && localReactionState.roundKey === activeRoundKey)
+        ? (localReactionState.reaction || "")
+        : remoteReaction;
       return {
         id: p.uid,
         name: isYou ? AvatarStore.getNickname() : (p.name || "Player"),
@@ -886,6 +995,7 @@ const LiveRoomController = (() => {
         isHuman: true,
         isHost: !!(lpState.room && p.uid === lpState.room.hostUid),
         isPending,
+        reaction: effectiveReaction,
         words
       };
     });
@@ -919,6 +1029,7 @@ const LiveRoomController = (() => {
     if (!window.LiveParty || !isHost()) return;
     State.isLiveRound = false;
     activeRoundKey = "";
+    localReactionState = { roundKey: "", reaction: "" };
     peerWordsCache.clear();
     if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
     if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
@@ -928,11 +1039,13 @@ const LiveRoomController = (() => {
   async function leaveCurrentRoom() {
     stopScanner();
     clearTimers();
+    clearActiveRoomSession();
     const cdOv = document.getElementById("roundCountdownOverlay");
     if (cdOv) cdOv.classList.add("hidden");
     const wasInGameOrBoard = State.screen === "game" || State.screen === "scoreboard";
     State.inCountdown = false;
     activeRoundKey = "";
+    localReactionState = { roundKey: "", reaction: "" };
     peerWordsCache.clear();
     State.isLiveRound = false;
     State.liveRoomCode = "";
@@ -1055,7 +1168,7 @@ const LiveRoomController = (() => {
     const statusEl = document.getElementById("qrScanStatus");
     if (!box || !video) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showStatus("roomJoinStatus", "Camera unavailable here — use QR Image or enter the room code.", true);
+      showStatus("roomJoinStatus", "Camera unavailable here — enter the room code or link instead.", true);
       return;
     }
     let stream = null;
@@ -1081,7 +1194,7 @@ const LiveRoomController = (() => {
     } catch (_) {
       if (stream) stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
       stopScanner();
-      showStatus("roomJoinStatus", "Camera permission denied — use QR Image or enter the room code.", true);
+      showStatus("roomJoinStatus", "Camera permission denied — enter the room code or link instead.", true);
       return;
     }
 
@@ -1171,12 +1284,15 @@ const LiveRoomController = (() => {
   function consumeUrlParamsOnBoot() {
     wireEvents();
     subscribeWhenReady();
+    let handledRoomParam = false;
     try {
       if (window.location.search && window.location.search.includes("room=")) {
         const params = new URLSearchParams(window.location.search);
         const raw = params.get("room") || "";
         const code = String(raw).toUpperCase().replace(/[^A-Z0-9]/g, "");
         if (VALID_ROOM_CODE_RX.test(code)) {
+          handledRoomParam = true;
+          pendingRejoinCode = "";
           pendingRoomCode = code;
           pendingJoinAttempted = false;
           openModal("join");
@@ -1189,6 +1305,16 @@ const LiveRoomController = (() => {
         }
       }
     } catch (_) {}
+    if (!handledRoomParam) {
+      const savedCode = readActiveRoomSession();
+      const hasName = typeof AvatarStore === "undefined"
+        || typeof AvatarStore.hasCustomName !== "function"
+        || AvatarStore.hasCustomName();
+      if (savedCode && hasName) {
+        pendingRejoinCode = savedCode;
+        pendingRejoinAttempted = false;
+      }
+    }
     renderUI();
   }
 
@@ -1349,6 +1475,12 @@ const LiveRoomController = (() => {
     recordRoundWinners,
     getStars,
     renderStarBadgeHtml,
+    getReactionList,
+    getReactionMeta,
+    getMyReaction,
+    sendReaction,
+    readActiveRoomSession,
+    clearActiveRoomSession,
     isCurrentRoundRematch: () => currentRoundIsRematch,
     getMyWinStreak: () => myWinStreak
   };

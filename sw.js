@@ -1,5 +1,5 @@
 // Poggle Party Offline Service Worker (Modular PWA + GitHub Pages + Airplane/Captive-Portal Proof)
-const CACHE_NAME = "poggle-party-pwa-v80";
+const CACHE_NAME = "poggle-party-pwa-v81";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -82,7 +82,12 @@ self.addEventListener("install", (event) => {
       })
     );
   })());
-  self.skipWaiting();
+});
+
+self.addEventListener("message", (event) => {
+  if (event && event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {
