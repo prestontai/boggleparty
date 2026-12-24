@@ -364,6 +364,12 @@ def run_e2e_checks(base_url: str) -> None:
             blooper_btn = page.locator('#avatarPickerGrid [data-avatar-id="blooper"]')
             assert blooper_btn.count() == 1 and "Blooper" in (blooper_btn.text_content() or ""), "Expected Blooper avatar option"
             assert blooper_btn.locator('img[src^="data:image/jpeg;base64,"]').count() == 1, "Expected embedded JPEG data URI for Blooper avatar"
+            hamster_btn = page.locator('#avatarPickerGrid [data-avatar-id="hamster"]')
+            assert hamster_btn.count() == 1 and "Hamster" in (hamster_btn.text_content() or ""), "Expected Hamster avatar option"
+            assert page.locator('#avatarPickerGrid [data-avatar-id="mochi_cat"]').count() == 0, "Expected mochi_cat removed from avatar picker"
+            assert page.evaluate('() => AvatarStore.getSvgById("mochi_cat") === AvatarStore.getSvgById("hamster")'), (
+                "Expected legacy mochi_cat ID to fall back to Hamster SVG"
+            )
             assert_no_overflow(page, "avatar picker modal mobile")
             other_avatar = page.locator("#avatarPickerGrid [data-avatar-id]:not(.border-\\[\\#32f58c\\])").first
             assert other_avatar.count() == 1, "Expected at least one non-active avatar option"

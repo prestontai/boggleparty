@@ -3549,10 +3549,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v82";
+    const APP_VERSION = "v83";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v83",
+        date: "Dec 23, 2026",
+        title: "Hamster Avatar",
+        items: [
+          "Replaced Mochi Cat with a new Hamster avatar in Profile & Avatar"
+        ]
+      },
       {
         version: "v82",
         date: "Dec 23, 2026",

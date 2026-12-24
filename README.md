@@ -43,7 +43,7 @@ Zero-build static PWA (no bundler or `npm` install needed; Tailwind CSS via CDN)
 | [audio.js](audio.js) | Web Audio SFX synthesizer and lazy mode-aware loader for `audio/*.mp3` voiceover clips |
 | [audio/](audio/) | 23 standalone binary British woman MP3 voiceover clips (12 core + 11 multiplayer) |
 | [avatars.js](avatars.js) | 9 avatars (8 cartoon SVG + Blooper photo), nickname persistence, live profile sync, and promo cards |
-| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v82"`, persistent `poggle-party-audio-v1` cache, cross-origin API bypass) |
+| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v83"`, persistent `poggle-party-audio-v1` cache, cross-origin API bypass) |
 | [manifest.json](manifest.json) | PWA web app manifest |
 | [firestore.rules](firestore.rules) | Cloud Firestore security rules for `/rooms`, `/players`, sealed `/submissions`, `/profiles`, and `/dailyScores` |
 

@@ -29,24 +29,27 @@
           </svg>`
         },
         {
-          id: "mochi_cat",
-          name: "Mochi Cat",
+          id: "hamster",
+          name: "Hamster",
           svg: `<svg viewBox="0 0 64 64" class="h-full w-full" fill="none">
             <rect width="64" height="64" fill="#fce7f3"/>
-            <path d="M14 28 L15 12 L28 21 Z" fill="#fff7ed" stroke="#4a2511" stroke-width="2.4" stroke-linejoin="round"/>
-            <path d="M50 28 L49 12 L36 21 Z" fill="#fff7ed" stroke="#4a2511" stroke-width="2.4" stroke-linejoin="round"/>
-            <path d="M17.5 25 L18 16.5 L24.5 21 Z" fill="#fbcfe8"/>
-            <path d="M46.5 25 L46 16.5 L39.5 21 Z" fill="#fbcfe8"/>
-            <ellipse cx="32" cy="39" rx="22" ry="18" fill="#fff7ed" stroke="#4a2511" stroke-width="2.4"/>
-            <ellipse cx="22" cy="24" rx="7" ry="4" transform="rotate(-15 22 24)" fill="#fdba74" opacity="0.85"/>
-            <circle cx="23.5" cy="36" r="3" fill="#3b1d0c"/>
-            <circle cx="40.5" cy="36" r="3" fill="#3b1d0c"/>
-            <circle cx="24.5" cy="34.8" r="1.1" fill="#ffffff"/>
-            <circle cx="41.5" cy="34.8" r="1.1" fill="#ffffff"/>
-            <ellipse cx="17" cy="40.5" rx="3.5" ry="2" fill="#f9a8d4" opacity="0.85"/>
-            <ellipse cx="47" cy="40.5" rx="3.5" ry="2" fill="#f9a8d4" opacity="0.85"/>
-            <polygon points="32,38.5 29.8,41 34.2,41" fill="#fb7185"/>
-            <path d="M27.5 43.5 Q29.8 46.2 32 43 Q34.2 46.2 36.5 43.5" stroke="#3b1d0c" stroke-width="2" stroke-linecap="round" fill="none"/>
+            <circle cx="17" cy="21" r="6.5" fill="#f59e0b" stroke="#4a2511" stroke-width="2.4"/>
+            <circle cx="47" cy="21" r="6.5" fill="#f59e0b" stroke="#4a2511" stroke-width="2.4"/>
+            <circle cx="17.2" cy="21.2" r="3.4" fill="#fbcfe8"/>
+            <circle cx="46.8" cy="21.2" r="3.4" fill="#fbcfe8"/>
+            <path d="M14 35 C14 23 22 18 32 18 C42 18 50 23 50 35 C54 39 54 48 48 53 C43 57 38 57 32 57 C26 57 21 57 16 53 C10 48 10 39 14 35 Z" fill="#f5b064" stroke="#4a2511" stroke-width="2.4" stroke-linejoin="round"/>
+            <path d="M29 19.3 Q32 18.8 35 19.3 L34.2 31.2 Q32 33 29.8 31.2 Z" fill="#fffbeb"/>
+            <path d="M13 42 C13 36 21 35 32 38 C43 35 51 36 51 42 C52 50 45 55.6 32 55.6 C19 55.6 12 50 13 42 Z" fill="#fffbeb"/>
+            <circle cx="23.5" cy="34.5" r="3.1" fill="#291202"/>
+            <circle cx="40.5" cy="34.5" r="3.1" fill="#291202"/>
+            <circle cx="24.5" cy="33.4" r="1.15" fill="#ffffff"/>
+            <circle cx="41.5" cy="33.4" r="1.15" fill="#ffffff"/>
+            <ellipse cx="18" cy="43.5" rx="4.6" ry="3.1" fill="#fda4af" opacity="0.82"/>
+            <ellipse cx="46" cy="43.5" rx="4.6" ry="3.1" fill="#fda4af" opacity="0.82"/>
+            <path d="M10.5 41.2 L15.5 42 M10.5 45 L15.5 44.4 M53.5 41.2 L48.5 42 M53.5 45 L48.5 44.4" stroke="#78350f" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>
+            <rect x="30.6" y="42.5" width="2.8" height="2.7" rx="0.8" fill="#ffffff" stroke="#4a2511" stroke-width="1.2"/>
+            <path d="M27.8 42.6 Q29.9 45.2 32 42.2 Q34.1 45.2 36.2 42.6" stroke="#4a2511" stroke-width="2" stroke-linecap="round" fill="none"/>
+            <ellipse cx="32" cy="39" rx="2.5" ry="1.8" fill="#fb7185"/>
           </svg>`
         },
         {
@@ -173,10 +176,19 @@
         }
       ];
 
+      const LEGACY_AVATAR_MAP = { mochi_cat: "hamster" };
+      function normalizeAvatarId(id) {
+        return LEGACY_AVATAR_MAP[id] || id;
+      }
+
       let currentId = "shiba_pup";
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved && AVATARS.some(a => a.id === saved)) currentId = saved;
+        const normalized = normalizeAvatarId(saved);
+        if (normalized && AVATARS.some(a => a.id === normalized)) {
+          currentId = normalized;
+          if (normalized !== saved) localStorage.setItem(STORAGE_KEY, normalized);
+        }
       } catch (_) {}
 
       function getCurrent() {
@@ -365,7 +377,8 @@
       }
 
       function getSvgById(id) {
-        const av = AVATARS.find(a => a.id === id) || AVATARS[0];
+        const normalized = normalizeAvatarId(id);
+        const av = AVATARS.find(a => a.id === normalized) || AVATARS[0];
         return av ? av.svg : "";
       }
 
