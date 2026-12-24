@@ -440,19 +440,22 @@ const HistoryStore = (() => {
       const playerCount = Number(item.playerCount) || 1;
       const rank = Number(item.rank) || 1;
       const longest = String(item.longest || "");
+      const isForfeit = item.outcome === "forfeit";
 
-      if (!highScore || score > (Number(highScore.score) || 0)) highScore = item;
-      if (longest.length > longestWord.length) {
-        longestWord = longest;
-        longestMeta = `${longest.length} letters · ${gridSize}×${gridSize}`;
-      }
-      if (wordCount > mostWords) {
-        mostWords = wordCount;
-        mostWordsMeta = `${gridSize}×${gridSize} ${item.mode === "survival" ? "Survival" : durationSec + "s"}`;
+      if (!isForfeit) {
+        if (!highScore || score > (Number(highScore.score) || 0)) highScore = item;
+        if (longest.length > longestWord.length) {
+          longestWord = longest;
+          longestMeta = `${longest.length} letters · ${gridSize}×${gridSize}`;
+        }
+        if (wordCount > mostWords) {
+          mostWords = wordCount;
+          mostWordsMeta = `${gridSize}×${gridSize} ${item.mode === "survival" ? "Survival" : durationSec + "s"}`;
+        }
       }
       if (item.mode === "party" && playerCount > 1) {
         mpGames++;
-        if (rank === 1) mpWins++;
+        if (rank === 1 && !isForfeit) mpWins++;
       }
       if (item.mode === "survival" && durationSec > bestSurvivalSec) {
         bestSurvivalSec = durationSec;
@@ -519,11 +522,14 @@ const HistoryStore = (() => {
         : item.mode === "survival"
           ? `Survival · ${formatTime(durationSec)}`
           : `Party · ${durationSec}s`;
-      const badge = item.mode === "party" && playerCount > 1
-        ? (rank === 1
-            ? `<span class="rounded-lg border-2 border-[#170838] bg-[#ffe600] px-2 py-0.5 text-[10px] font-black text-[#170838]">🏆 #1/${playerCount}</span>`
-            : `<span class="rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-200">#${rank}/${playerCount}</span>`)
-        : `<span class="rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">${item.mode === "daily" ? "📅 Daily" : (item.mode === "survival" ? "⏱️ Survival" : "Solo")}</span>`;
+      const isForfeit = item.outcome === "forfeit";
+      const badge = isForfeit
+        ? `<span class="rounded-lg border border-rose-400/40 bg-rose-600/85 px-2 py-0.5 text-[10px] font-black text-white">🏳️ Forfeit</span>`
+        : item.mode === "party" && playerCount > 1
+          ? (rank === 1
+              ? `<span class="rounded-lg border-2 border-[#170838] bg-[#ffe600] px-2 py-0.5 text-[10px] font-black text-[#170838]">🏆 #1/${playerCount}</span>`
+              : `<span class="rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-200">#${rank}/${playerCount}</span>`)
+          : `<span class="rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-bold text-cyan-200">${item.mode === "daily" ? "📅 Daily" : (item.mode === "survival" ? "⏱️ Survival" : "Solo")}</span>`;
 
       return `
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#170838] bg-[#2a166b]/85 px-3.5 py-2.5 text-xs">

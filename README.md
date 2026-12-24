@@ -7,7 +7,7 @@ Offline-capable, zero-build word game PWA with **84,040** words, **Party**, **Su
 - **Game Modes:**
   - **Party Mode:** `4×4`, `5×5`, or `6×6` grids, `30s–180s` timers, `3+`/`4+`/`5+` minimum word lengths, solo or against up to 3 bots (`Easy`, `Med`, `Hard`) with **2× Unique** word bonuses.
   - **Live Play (Multiplayer):** Opens to **Join** with an **Open Rooms** list, room code/link entry, and live camera QR scanner; host **Public** or **Private** Party Rooms (up to 10 players online; internally supports 10 human players + `0–3` deterministic bots = 13 max) with automatic name/avatar onboarding, lobby win stars (`★`), auto-rejoin on accidental refresh, a synced 3-2-1 countdown, live leaderboard, true `2× Unique` word scoring, and post-round emoji reactions (`😂 😡 😏 🫩`, plus deterministic bot reactions including bot-only `🤖`).
-  - **Survival Mode:** Pick `Easy`, `Med`, or `Hard` calibrated to bot pace. Starts on a centered `4×4` board inside a `6×6` frame (`30s` clock); escalating clock drain and decaying word boosts ramp pressure across 4 directional expansions (`Up → Right → Down → Left` to `6×6`) with blinking warnings before tiles swap.
+  - **Survival Mode:** Pick `Easy`, `Med`, or `Hard` calibrated to bot pace. Starts on a centered `4×4` board inside a `6×6` frame (`45s` clock); escalating clock drain and decaying word boosts ramp pressure across 4 directional expansions (`Up → Right → Down → Left` to `6×6`) with blinking warnings before tiles swap.
   - **Daily Puzzle:** Deterministic seeded `4×4` (`90s`, `3+`) board shared by everyone each day, tracking streaks, 7-day history, and a **Daily Top 100 Ranking** (official 1st-try score per day with Today & Yesterday tabs).
 - **84,040-Word Offline Dictionary & Zero Dead Letters:** Compressed prefix-encoded word bank (`data.js`) and trie solver (`engine.js`) ensure every tile on every board participates in at least one valid word.
 - **Tactile Controls & Feedback:** 8-way swipe with inscribed-circle hitboxes and rubber-band trail, tap-to-spell, full keyboard support (`Enter` submit, `Space` rotate `90°`, `Esc` clear), hints, pause/resume, wake lock, and seasonal themes.
@@ -43,7 +43,7 @@ Zero-build static PWA (no bundler or `npm` install needed; precompiled `tailwind
 | [audio.js](audio.js) | Web Audio SFX synthesizer and lazy mode-aware loader for `audio/*.mp3` voiceover clips |
 | [audio/](audio/) | 23 standalone binary British woman MP3 voiceover clips (12 core + 11 multiplayer) |
 | [avatars.js](avatars.js) | 9 avatars (8 cartoon SVG + Blooper photo), nickname persistence, live profile sync, and promo cards |
-| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v84"`, persistent `poggle-party-audio-v1` cache, cross-origin API bypass) |
+| [sw.js](sw.js) | Offline service worker (`CACHE_NAME = "poggle-party-pwa-v85"`, persistent `poggle-party-audio-v1` cache, cross-origin API bypass) |
 | [manifest.json](manifest.json) | PWA web app manifest |
 | [firestore.rules](firestore.rules) | Cloud Firestore security rules for `/rooms`, `/players`, sealed `/submissions`, `/profiles`, and `/dailyScores` |
 

@@ -58,7 +58,8 @@
       liveRoundEndMs: 0,
       isLiveRound: false,
       inCountdown: false,
-      roundRecorded: false
+      roundRecorded: false,
+      roundOutcome: ""
     };
 
     // =========================================================================
@@ -167,7 +168,7 @@
         || BOT_ONLY_REACTIONS.find(r => r.id === id)
         || null;
     }
-    function pickBotReaction(botPlayer, rankIdx, players, seedKey) {
+    function pickBotReaction(botPlayer, rankIdx, players, seedKey, outcome = "") {
       const str = `${seedKey}|${botPlayer.id}|${rankIdx}|${botPlayer.total}`;
       let hash = 2166136261;
       for (let i = 0; i < str.length; i++) {
@@ -175,6 +176,7 @@
         hash = Math.imul(hash, 16777619) >>> 0;
       }
       const roll = hash % 100;
+      if (outcome === "no_contest") return roll < 40 ? "tired" : (roll < 75 ? "laugh" : "robot");
       const gap = players.length >= 2 ? (players[0].total - players[1].total) : 0;
       if (rankIdx === 0) return roll < 50 ? "smirk" : (roll < 75 ? "robot" : "laugh");
       if (rankIdx === 1 && players.length >= 2 && gap <= 4) return roll < 50 ? "angry" : (roll < 80 ? "tired" : "robot");
@@ -182,8 +184,8 @@
       if (players.length >= 2 && gap >= 15) return roll < 45 ? "tired" : (roll < 75 ? "angry" : "robot");
       return roll < 35 ? "laugh" : (roll < 60 ? "tired" : (roll < 80 ? "smirk" : "robot"));
     }
-    function scheduleBotReactions(players, seedKey, baseDelayMs) {
-      const key = `${seedKey}|${players.map(p => `${p.id}:${p.total}`).join(",")}`;
+    function scheduleBotReactions(players, seedKey, baseDelayMs, outcome = "") {
+      const key = `${seedKey}|${outcome}|${players.map(p => `${p.id}:${p.total}`).join(",")}`;
       if (key === botReactionsScheduledSig) return;
       clearBotReactionTimers();
       botReactionsScheduledSig = key;
@@ -195,7 +197,7 @@
         const delayMs = reduceMotion ? 0 : (baseDelayMs + myOrder * 420);
         const t = setTimeout(() => {
           if (State.screen !== "scoreboard" || State.config.mode !== "party" || liveRevealStage === "tally") return;
-          const rid = pickBotReaction(p, rankIdx, players, seedKey);
+          const rid = pickBotReaction(p, rankIdx, players, seedKey, outcome);
           botReactionsMap.set(p.id, rid);
           updatePodiumReactionsInPlace([{ id: p.id, reaction: rid }]);
         }, delayMs);
@@ -681,50 +683,55 @@
       return SURVIVAL_STAGES[stage] || SURVIVAL_STAGES[1];
     }
 
+    const SURVIVAL_START_SEC = 45;
+    const SURVIVAL_SWAP_WARN_SEC = 6;
+
     // Calibrated to Easy / Med / Hard bot pace (~0.144 / 0.244 / 0.400 words/sec):
-    // Matching bot survives all 4 expansions (Up -> Right -> Down -> Left, 6x6 at 60s) + ~20-22s into 6x6.
+    // 45s start (60s cap), 4 directional expansions every 25s (6x6 at 100s), 6s swap warning.
+    // Simulated 3+ letter runs: EasyBot in Easy ~2:04, MedBot in Med ~2:23,
+    // HardBot in Med ~2:57 (~3 min), HardBot in Hard ~2:04 (~2 min, all expanded).
     const SURVIVAL_TIERS = {
       casual: {
         label: "Easy",
-        maxClock: 45,
-        expandSecs: [15, 30, 45, 60],
-        expandWords: [3, 6, 9, 12],
-        swapInterval: 14,
+        maxClock: 60,
+        expandSecs: [25, 50, 75, 100],
+        expandWords: [4, 8, 12, 16],
+        swapInterval: 16,
         swapCount: 3,
-        boosts: [5.9, 7.3, 8.7, 10.2],
-        decayStart: 25,
-        decayHalf: 88,
+        boosts: [5.4, 6.8, 8.2, 9.6],
+        decayStart: 35,
+        decayHalf: 115,
         minBoostMult: 0.25,
-        drainStages: [0.86, 0.95, 1.05, 1.15, 1.32],
-        drainRampPerSec: 0.024
+        drainStages: [0.85, 0.94, 1.04, 1.15, 1.32],
+        drainRampPerSec: 0.015
       },
       sharp: {
         label: "Med",
-        maxClock: 45,
-        expandSecs: [15, 30, 45, 60],
-        expandWords: [5, 10, 15, 20],
-        swapInterval: 11,
+        maxClock: 60,
+        expandSecs: [25, 50, 75, 100],
+        expandWords: [7, 14, 21, 28],
+        swapInterval: 13,
         swapCount: 3,
-        boosts: [3.4, 4.6, 5.8, 7.1],
-        decayStart: 20,
-        decayHalf: 76,
-        minBoostMult: 0.22,
-        drainStages: [0.90, 1.00, 1.12, 1.24, 1.46],
-        drainRampPerSec: 0.031
+        boosts: [3.6, 4.8, 6.1, 7.5],
+        decayStart: 30,
+        decayHalf: 120,
+        minBoostMult: 0.24,
+        drainStages: [0.90, 1.00, 1.12, 1.24, 1.36],
+        drainRampPerSec: 0.014
       },
       pro: {
         label: "Hard",
-        maxClock: 45,
-        expandSecs: [15, 30, 45, 60],
-        expandWords: [7, 14, 21, 28],
-        swapInterval: 9,
+        maxClock: 60,
+        expandSecs: [25, 50, 75, 100],
+        expandWords: [11, 22, 33, 44],
+        swapInterval: 11,
         swapCount: 4,
-        boosts: [2.0, 2.8, 3.8, 4.9],
-        decayStart: 18,
-        decayHalf: 66,
+        boosts: [1.9, 2.7, 3.6, 4.6],
+        decayStart: 25,
+        decayHalf: 88,
         minBoostMult: 0.20,
-        drainStages: [0.96, 1.08, 1.20, 1.35, 1.60],
-        drainRampPerSec: 0.038
+        drainStages: [0.96, 1.08, 1.20, 1.34, 1.58],
+        drainRampPerSec: 0.032
       }
     };
 
@@ -820,7 +827,7 @@
       } else {
         const rem = Math.max(0, State.nextSwapAt - State.elapsedSec);
         els.survivalStageText.textContent = `Max Grid · 6×6 · ${tier.label}${drainTag}`;
-        if (rem <= 3 && State.pendingSwapIndices.length > 0) {
+        if (rem <= SURVIVAL_SWAP_WARN_SEC && State.pendingSwapIndices.length > 0) {
           els.survivalNextEvent.textContent = `⚠️ Swapping ${State.pendingSwapIndices.length} tiles in ${Math.max(0, rem)}s!`;
         } else {
           els.survivalNextEvent.textContent = `Letter swap in ${rem}s`;
@@ -936,6 +943,7 @@
       State.isSwiping = false;
       State.activePointerId = null;
       State.roundRecorded = false;
+      State.roundOutcome = "";
       lastHudSec = -1;
       lastHudRatio = "";
       lastHudTier = "";
@@ -1017,7 +1025,7 @@
       State.lastValidWordAt = 0;
       State.typedBuffer = "";
       State.invalidLockUntil = 0;
-      State.maxTime = isDaily ? 90 : (State.config.mode === "survival" ? 30 : State.config.timerSec);
+      State.maxTime = isDaily ? 90 : (State.config.mode === "survival" ? SURVIVAL_START_SEC : State.config.timerSec);
       State.timeLeft = State.maxTime;
       if (isLive) {
         const botRng = createSeededRng("poggle_live_bots_v1|" + liveOpts.roundSeed);
@@ -1090,7 +1098,7 @@
             State.timeLeft--;
           }
 
-          // Survival mode: expand Up -> Right -> Down -> Left (4 expansions to 6x6), then warn 3s before swapping letters
+          // Survival mode: expand Up -> Right -> Down -> Left (4 expansions to 6x6), then warn 6s before swapping letters
           if (State.config.mode === "survival" && State.timeLeft > 0) {
             const tier = getSurvivalTier();
             if (State.survivalStage < 5) {
@@ -1100,7 +1108,7 @@
               }
             } else {
               const remSwap = State.nextSwapAt - State.elapsedSec;
-              if (remSwap <= 3 && remSwap > 0 && State.pendingSwapIndices.length === 0) {
+              if (remSwap <= SURVIVAL_SWAP_WARN_SEC && remSwap > 0 && State.pendingSwapIndices.length === 0) {
                 State.pendingSwapIndices = pickPendingSwapIndices(tier.swapCount);
                 applyPendingSwapWarningVisuals();
                 HapticsEngine.trigger("tick");
@@ -1207,7 +1215,7 @@
       return true;
     }
 
-    function endRound(skipRemoteFinish = false) {
+    function endRound(skipRemoteFinish = false, endedEarly = false) {
       clearTimers();
       clearLiveRevealTimers();
       if (mpResultVoiceTimer) { clearTimeout(mpResultVoiceTimer); mpResultVoiceTimer = null; }
@@ -1220,13 +1228,27 @@
       const cdOv = document.getElementById("roundCountdownOverlay");
       if (cdOv) cdOv.classList.add("hidden");
       WakeLockManager.release();
-      AudioEngine.roundEnd();
-      VoiceoverEngine.triggerCue("times_up");
-      HapticsEngine.trigger("roundEnd");
 
       const isLive = !!(State.isLiveRound && State.config.mode === "party" && typeof LiveRoomController !== "undefined");
+      const liveServerEarly = isLive && typeof LiveRoomController.isCurrentRoundEndedEarly === "function"
+        ? LiveRoomController.isCurrentRoundEndedEarly() === true
+        : false;
+      const isEarlyEnd = Boolean((endedEarly && State.timeLeft > 0) || liveServerEarly);
+      if (isEarlyEnd && State.config.mode === "party") {
+        State.roundOutcome = (!isLive && State.bots.length > 0) ? "forfeit" : "no_contest";
+      } else {
+        State.roundOutcome = "";
+      }
+
+      AudioEngine.roundEnd();
+      if (!isEarlyEnd) {
+        VoiceoverEngine.triggerCue("times_up");
+      }
+      HapticsEngine.trigger("roundEnd");
+
       const isOfflinePartyBots = !isLive && State.config.mode === "party" && State.bots.length > 0;
-      if (isLive || isOfflinePartyBots) {
+      const shouldTally = isLive || (isOfflinePartyBots && State.roundOutcome !== "forfeit");
+      if (shouldTally) {
         const myBasePts = State.foundWords.reduce((s, item) => s + item.pts, 0);
         liveRevealBasePts = myBasePts;
         liveRevealStage = "tally";
@@ -2331,10 +2353,18 @@
 
     function renderScoreboard(isLiveRefresh = false) {
       const isLiveRound = !!(State.isLiveRound && State.config.mode === "party" && typeof LiveRoomController !== "undefined");
-      const isPartyReveal = State.config.mode === "party" && (isLiveRound || State.bots.length > 0);
+      if (isLiveRound && State.roundOutcome !== "no_contest"
+        && typeof LiveRoomController.isCurrentRoundEndedEarly === "function"
+        && LiveRoomController.isCurrentRoundEndedEarly() === true) {
+        State.roundOutcome = "no_contest";
+      }
+      const roundOutcome = State.roundOutcome || "";
+      const isForfeit = roundOutcome === "forfeit";
+      const isNoContest = roundOutcome === "no_contest";
+      const isPartyReveal = State.config.mode === "party" && (isLiveRound || (State.bots.length > 0 && !isForfeit));
       const botDiffLabel = formatBotSkillLabel(State.config.botSkill);
       if (isPartyReveal && liveRevealStage === "tally") {
-        renderLiveTallyCard(isLiveRound, isLiveRefresh, botDiffLabel);
+        renderLiveTallyCard(isLiveRound, isLiveRefresh, botDiffLabel, isNoContest);
         return;
       }
 
@@ -2342,16 +2372,16 @@
       if (fromTally) liveRevealJustEnteredPodium = false;
 
       const isPartyReactions = isLiveRound || (State.config.mode === "party" && State.bots.length > 0);
-      const players = computeStandings(isLiveRound);
+      const players = computeStandings(isLiveRound, roundOutcome);
       const isMultiplayer = players.length > 1;
       const waiting = isLiveRound && LiveRoomController.isWaitingForSubmissions();
-      const standingsSig = players.map(p => `${p.id}|${p.total}|${p.words.length}|${p.isPending ? 1 : 0}`).join(";");
+      const standingsSig = `${roundOutcome}::` + players.map(p => `${p.id}|${p.total}|${p.words.length}|${p.isPending ? 1 : 0}|${p.isForfeit ? 1 : 0}`).join(";");
       if (isLiveRefresh && !fromTally && standingsSig === lastScoreboardStandingsSig && els.podiumGrid && els.podiumGrid.querySelector("[data-podium-player-id]")) {
         updatePodiumReactionsInPlace(players);
         renderLiveReactionBar(isPartyReactions);
         if (isPartyReactions && State.bots.length > 0 && !waiting) {
           const seedKey = isLiveRound ? `${State.liveRoomCode}|${State.liveRoundNum}` : `offline|${State.board.join("")}|${players[0].total}`;
-          scheduleBotReactions(players, seedKey, 260);
+          scheduleBotReactions(players, seedKey, 260, roundOutcome);
         }
         return;
       }
@@ -2365,7 +2395,7 @@
       const hasBots = State.bots.length > 0;
       const dictReady = typeof Dictionary !== "undefined" && Dictionary.isReady();
       const shouldRecord = !State.roundRecorded && (!isLiveRound || (!waiting && dictReady));
-      const beatHardBots = shouldRecord && hasBots && isMultiplayer && top.isYou && State.config.botSkill === "pro";
+      const beatHardBots = shouldRecord && !isForfeit && !isNoContest && hasBots && isMultiplayer && top.isYou && State.config.botSkill === "pro";
       const prevHardWins = (typeof AchievementsStore !== "undefined" && AchievementsStore.load)
         ? (AchievementsStore.load().progress.hardWins || 0)
         : 0;
@@ -2430,24 +2460,38 @@
         if (playAgainBtn) { playAgainBtn.textContent = "New Board"; playAgainBtn.disabled = false; }
       }
 
-      els.winnerHeadline.textContent = State.config.mode === "daily"
-        ? `📅 Daily Puzzle — ${youPlayer.total} pts`
-        : isMultiplayer
-          ? (top.isYou ? (top.name === "You" ? `🏆 You Win with ${top.total} pts!` : `🏆 ${top.name} Wins with ${top.total} pts!`) : `${youPlayer.name} Placed #${yourPlace} (${youPlayer.total} pts) · ${top.name} Wins`)
-          : `🎉 Round Finished — ${top.total} pts`;
+      els.winnerHeadline.textContent = isForfeit
+        ? (State.bots.length === 1 ? `🏳️ Forfeited — ${top.name} Wins` : "🏳️ You Forfeited — Bots Win")
+        : isNoContest
+          ? "⚖️ No Contest — Round Ended Early"
+          : State.config.mode === "daily"
+            ? `📅 Daily Puzzle — ${youPlayer.total} pts`
+            : isMultiplayer
+              ? (top.isYou ? (top.name === "You" ? `🏆 You Win with ${top.total} pts!` : `🏆 ${top.name} Wins with ${top.total} pts!`) : `${youPlayer.name} Placed #${yourPlace} (${youPlayer.total} pts) · ${top.name} Wins`)
+              : `🎉 Round Finished — ${top.total} pts`;
 
       const survDiffLabel = getSurvivalTier().label;
       const survDimsLabel = getSurvivalStageDims(State.survivalStage).label;
-      els.winnerSubline.textContent = State.config.mode === "daily"
-        ? `${State.dailyDateKey} · 4×4 Daily Board · 🔥 ${dailyMeta ? dailyMeta.streak : 1}-Day Streak${dailyMeta && !dailyMeta.isFirstToday ? ` (Official 1st try: ${dailyMeta.firstScore} pts)` : ""}`
-        : State.config.mode === "survival"
-          ? `Survival Mode (${survDiffLabel}) · Survived ${formatTime(State.elapsedSec)} · Ended on ${survDimsLabel} Grid · Min ${State.config.minLen} Letters`
-          : isLiveRound
-            ? `Room ${State.liveRoomCode} · Board #${State.liveRoundNum} · ${State.activeGridSize}×${State.activeGridSize} · ${State.config.timerSec}s · Min ${State.config.minLen} Letters`
-            : `${State.activeGridSize}×${State.activeGridSize} Grid · ${State.config.timerSec}s Party Round · Min ${State.config.minLen} Letters${isMultiplayer ? ` · ${botDiffLabel} Bots` : ""}`;
+      const liveElapsed = (isLiveRound && typeof LiveRoomController.getFinishedRoundElapsedSec === "function")
+        ? LiveRoomController.getFinishedRoundElapsedSec()
+        : null;
+      const earlyElapsedSec = liveElapsed !== null ? liveElapsed : clamp(State.elapsedSec, 0, State.config.timerSec);
+      els.winnerSubline.textContent = isForfeit
+        ? `Ended early (${formatTime(earlyElapsedSec)}/${formatTime(State.config.timerSec)}) · ${State.activeGridSize}×${State.activeGridSize} Grid · Min ${State.config.minLen} Letters · ${botDiffLabel} Bots`
+        : isNoContest
+          ? (isLiveRound
+              ? `Room ${State.liveRoomCode} · Board #${State.liveRoundNum} · Ended early (${formatTime(earlyElapsedSec)}/${formatTime(State.config.timerSec)}) · ${State.activeGridSize}×${State.activeGridSize} · Min ${State.config.minLen} Letters`
+              : `Ended early (${formatTime(earlyElapsedSec)}/${formatTime(State.config.timerSec)}) · ${State.activeGridSize}×${State.activeGridSize} Grid · Min ${State.config.minLen} Letters`)
+          : State.config.mode === "daily"
+            ? `${State.dailyDateKey} · 4×4 Daily Board · 🔥 ${dailyMeta ? dailyMeta.streak : 1}-Day Streak${dailyMeta && !dailyMeta.isFirstToday ? ` (Official 1st try: ${dailyMeta.firstScore} pts)` : ""}`
+            : State.config.mode === "survival"
+              ? `Survival Mode (${survDiffLabel}) · Survived ${formatTime(State.elapsedSec)} · Ended on ${survDimsLabel} Grid · Min ${State.config.minLen} Letters`
+              : isLiveRound
+                ? `Room ${State.liveRoomCode} · Board #${State.liveRoundNum} · ${State.activeGridSize}×${State.activeGridSize} · ${State.config.timerSec}s · Min ${State.config.minLen} Letters`
+                : `${State.activeGridSize}×${State.activeGridSize} Grid · ${State.config.timerSec}s Party Round · Min ${State.config.minLen} Letters${isMultiplayer ? ` · ${botDiffLabel} Bots` : ""}`;
 
-      // Record lobby round win stars immediately before rendering podium cards
-      if (shouldRecord && isLiveRound && typeof LiveRoomController !== "undefined") {
+      // Record lobby round win stars immediately before rendering podium cards (never on No Contest / Forfeit)
+      if (shouldRecord && isLiveRound && !isNoContest && !isForfeit && typeof LiveRoomController !== "undefined") {
         LiveRoomController.recordRoundWinners(State.liveRoomCode, State.liveRoundNum, players);
       }
 
@@ -2467,7 +2511,10 @@
         standingsSig,
         reduceMotion,
         beatHardBots,
-        youPlayer
+        youPlayer,
+        roundOutcome,
+        isForfeit,
+        isNoContest
       });
 
       if (shouldRecord && youPlayer) {
@@ -2476,7 +2523,9 @@
           isMultiplayer,
           beatHardBots,
           dailyMeta,
-          reduceMotion
+          reduceMotion,
+          isForfeit,
+          isNoContest
         });
       }
 
@@ -2498,14 +2547,16 @@
       scheduleSecondaryScoreboardRender();
     }
 
-    function renderLiveTallyCard(isLiveRound, isLiveRefresh, botDiffLabel) {
+    function renderLiveTallyCard(isLiveRound, isLiveRefresh, botDiffLabel, isNoContest = false) {
       const waiting = isLiveRound ? LiveRoomController.isWaitingForSubmissions() : false;
       if (!waiting && liveRevealMinDone) {
         enterLiveRevealPodium();
         return;
       }
       const statusMsg = isLiveRound
-        ? (!waiting ? "Room synced! Tap to reveal podium" : "Checking room for 2× Unique bonuses…")
+        ? (isNoContest
+            ? (!waiting ? "Room synced! Tap to view results" : "Syncing room words…")
+            : (!waiting ? "Room synced! Tap to reveal podium" : "Checking room for 2× Unique bonuses…"))
         : "Checking 2× Unique bonuses…";
       const dotReady = isLiveRound && !waiting;
       if (isLiveRefresh) {
@@ -2529,7 +2580,7 @@
         els.podiumGrid.classList.add("flex-1", "md:grid", "md:grid-cols-2");
         els.podiumGrid.classList.remove("shrink-0", "max-h-[42%]");
       }
-      els.winnerHeadline.textContent = "Tallying Your Score…";
+      els.winnerHeadline.textContent = isNoContest ? "Round Ended Early — Tallying…" : "Tallying Your Score…";
       els.winnerSubline.textContent = isLiveRound
         ? `Room ${State.liveRoomCode} · Board #${State.liveRoundNum} · ${State.activeGridSize}×${State.activeGridSize} · ${State.config.timerSec}s · Min ${State.config.minLen} Letters`
         : `${State.activeGridSize}×${State.activeGridSize} Grid · ${State.config.timerSec}s Party Round · Min ${State.config.minLen} Letters · ${botDiffLabel} Bots`;
@@ -2576,7 +2627,7 @@
       scheduleSecondaryScoreboardRender();
     }
 
-    function computeStandings(isLiveRound) {
+    function computeStandings(isLiveRound, outcome = "") {
       const liveHumanPlayers = isLiveRound ? LiveRoomController.getScoreboardPlayers() : [];
       const hasLiveSelf = liveHumanPlayers.some(p => p.isYou);
       const players = isLiveRound && hasLiveSelf
@@ -2612,9 +2663,13 @@
         p.total = total;
         p.uniqueCount = uniqueCount;
         p.longest = longest;
+        p.isForfeit = (outcome === "forfeit" && !!p.isYou);
       });
 
-      players.sort((a, b) => b.total - a.total || b.words.length - a.words.length);
+      players.sort((a, b) => {
+        if (!!a.isForfeit !== !!b.isForfeit) return a.isForfeit ? 1 : -1;
+        return b.total - a.total || b.words.length - a.words.length;
+      });
       return players;
     }
 
@@ -2622,7 +2677,8 @@
       const {
         isLiveRound, isLiveRefresh, isPartyReveal, isPartyReactions, isMultiplayer,
         fromTally, waiting, botDiffLabel, uniqueBonus, prevExpandedPlayerId,
-        prevPodiumScrollTop, standingsSig, reduceMotion, beatHardBots, youPlayer
+        prevPodiumScrollTop, standingsSig, reduceMotion, beatHardBots, youPlayer,
+        roundOutcome = "", isForfeit = false, isNoContest = false
       } = opts;
       const getBottomUpDelayMs = (idx) => {
         const reverseIdx = (players.length - 1) - idx;
@@ -2630,18 +2686,22 @@
       };
       // Podium Cards: Highlight YOU distinctly + tap any card to expand/collapse that player's words!
       els.podiumGrid.innerHTML = players.map((p, idx) => {
-        const cardStyle = p.isYou
-          ? (idx === 0
-              ? "bg-gradient-to-b from-[#ff2e93] to-[#b91168] ring-[3px] ring-[#32f58c] shadow-[0_0_24px_rgba(50,245,140,0.45)]"
-              : "bg-gradient-to-b from-[#1f4d7a] to-[#1a2b6b] ring-[3px] ring-[#32f58c] shadow-[0_0_22px_rgba(50,245,140,0.4)]")
-          : "bg-gradient-to-b from-[#3b1b8c] to-[#23105c] opacity-95";
-        const badgeHtml = p.isYou
-          ? '<span class="rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">YOU</span>'
-          : (p.isHuman
-              ? (p.isHost
-                  ? '<span class="rounded-md bg-[#ffe600]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#ffe600]">Host</span>'
-                  : '<span class="rounded-md bg-cyan-400/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-200">Player</span>')
-              : `<span class="rounded-md bg-white/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-200">${botDiffLabel} Bot</span>`);
+        const cardStyle = p.isForfeit
+          ? "bg-rose-950/50 border-2 border-rose-400/40 opacity-95"
+          : p.isYou
+            ? ((idx === 0 && !isNoContest)
+                ? "bg-gradient-to-b from-[#ff2e93] to-[#b91168] ring-[3px] ring-[#32f58c] shadow-[0_0_24px_rgba(50,245,140,0.45)]"
+                : "bg-gradient-to-b from-[#1f4d7a] to-[#1a2b6b] ring-[3px] ring-[#32f58c] shadow-[0_0_22px_rgba(50,245,140,0.4)]")
+            : "bg-gradient-to-b from-[#3b1b8c] to-[#23105c] opacity-95";
+        const badgeHtml = p.isForfeit
+          ? '<span class="rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">YOU</span> <span class="rounded-md bg-rose-600/85 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">FORFEIT</span>'
+          : p.isYou
+            ? '<span class="rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">YOU</span>'
+            : (p.isHuman
+                ? (p.isHost
+                    ? '<span class="rounded-md bg-[#ffe600]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#ffe600]">Host</span>'
+                    : '<span class="rounded-md bg-cyan-400/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-200">Player</span>')
+                : `<span class="rounded-md bg-white/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-200">${botDiffLabel} Bot</span>`);
         const cardDelayMs = (fromTally || (!isLiveRefresh && isPartyReveal))
           ? getBottomUpDelayMs(idx)
           : Math.min(idx, 7) * 55;
@@ -2652,6 +2712,12 @@
           ? LiveRoomController.renderStarBadgeHtml(LiveRoomController.getStars(p.id))
           : "";
         const pendingTag = p.isPending ? ' <span class="text-amber-300 text-[10px]">(syncing…)</span>' : "";
+        const rankLabelHtml = p.isForfeit
+          ? `Forfeited · ${p.words.length} words`
+          : isNoContest
+            ? `No Contest · ${p.words.length} words${pendingTag}`
+            : `#${idx + 1} · ${p.words.length} words${pendingTag}`;
+        const rankColorCls = p.isForfeit ? "text-rose-200" : (p.isYou ? "text-[#32f58c]" : "text-slate-300");
         const slotCls = (fromTally || !isLiveRefresh) ? "podium-slot-in" : "";
         const slotStyle = (fromTally || !isLiveRefresh) ? `style="animation-delay:${cardDelayMs}ms"` : "";
         const displayScore = (p.isYou && fromTally) ? liveRevealBasePts : p.total;
@@ -2675,9 +2741,9 @@
                     ${badgeHtml}
                     ${bonusPopHtml}
                     ${starBadge}
-                    ${idx === 0 ? '<span title="1st Place">👑</span>' : ""}
+                    ${(!isNoContest && idx === 0 && !p.isForfeit) ? '<span title="1st Place">👑</span>' : ""}
                   </div>
-                  <div class="text-[11px] font-bold ${p.isYou ? "text-[#32f58c]" : "text-slate-300"}">#${idx + 1} · ${p.words.length} words${pendingTag}</div>
+                  <div class="text-[11px] font-bold ${rankColorCls}">${rankLabelHtml}</div>
                 </div>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
@@ -2717,7 +2783,7 @@
       if (isPartyReactions && State.bots.length > 0 && !waiting) {
         const seedKey = isLiveRound ? `${State.liveRoomCode}|${State.liveRoundNum}` : `offline|${State.board.join("")}|${players[0].total}`;
         const baseDelayMs = (fromTally || !isLiveRefresh) ? (Math.min(players.length - 1, 6) * 130 + 480) : 260;
-        scheduleBotReactions(players, seedKey, baseDelayMs);
+        scheduleBotReactions(players, seedKey, baseDelayMs, roundOutcome);
       }
 
       const youScoreEl = els.podiumGrid.querySelector('[data-podium-score="you"]');
@@ -2789,12 +2855,37 @@
     }
 
     function recordCompletedRound(players, youObj, opts) {
-      const { isLiveRound, isMultiplayer, beatHardBots, dailyMeta, reduceMotion } = opts;
+      const { isLiveRound, isMultiplayer, beatHardBots, dailyMeta, reduceMotion, isForfeit = false, isNoContest = false } = opts;
       State.roundRecorded = true;
-      let isNewBest = false;
       const logicalGridSize = State.config.mode === "survival"
         ? (State.survivalStage >= 5 ? 6 : (State.survivalStage >= 2 ? 5 : 4))
         : State.activeGridSize;
+      if (isNoContest) {
+        const achBanner = document.getElementById("newAchBanner");
+        if (achBanner) achBanner.classList.add("hidden");
+        els.scoreboardStatsLine.textContent = `No Contest (ended early) · You found ${youObj.words.length} of ${State.solvedWords.size} possible words`;
+        return;
+      }
+      if (isForfeit) {
+        HistoryStore.record({
+          ts: Date.now(),
+          mode: State.config.mode,
+          gridSize: logicalGridSize,
+          durationSec: State.elapsedSec,
+          score: youObj.total,
+          wordCount: youObj.words.length,
+          uniqueCount: isMultiplayer ? youObj.uniqueCount : 0,
+          longest: youObj.longest || "",
+          rank: players.length,
+          playerCount: players.length,
+          outcome: "forfeit"
+        });
+        const achBanner = document.getElementById("newAchBanner");
+        if (achBanner) achBanner.classList.add("hidden");
+        els.scoreboardStatsLine.textContent = `Forfeited after ${formatTime(State.elapsedSec)} · You found ${youObj.words.length} of ${State.solvedWords.size} possible words`;
+        return;
+      }
+      let isNewBest = false;
       try {
         const pbKey = `poggle_pb_${State.config.mode}_${logicalGridSize}`;
         const prevPb = Number(localStorage.getItem(pbKey) || "0");
@@ -3121,7 +3212,7 @@
     document.getElementById("btnResumeOverlay").addEventListener("click", () => setPaused(false));
     document.getElementById("btnRotate").addEventListener("click", rotateBoardClockwise);
     document.getElementById("btnHint").addEventListener("click", showHint);
-    document.getElementById("btnEndNow").addEventListener("click", () => endRound(false));
+    document.getElementById("btnEndNow").addEventListener("click", () => endRound(false, true));
     document.getElementById("btnClearSel").addEventListener("click", clearSelection);
     document.getElementById("btnSubmitSel").addEventListener("click", submitCurrentWord);
 
@@ -3341,7 +3432,7 @@
     if (settingsBtnVoiceEl) {
       settingsBtnVoiceEl.addEventListener("click", toggleVoiceover);
     }
-    document.getElementById("menuBtnEnd").addEventListener("click", () => { closeGameMenu(); endRound(); });
+    document.getElementById("menuBtnEnd").addEventListener("click", () => { closeGameMenu(); endRound(false, true); });
     document.getElementById("menuBtnLobby").addEventListener("click", exitToLobby);
 
 
@@ -3494,10 +3585,20 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v84";
+    const APP_VERSION = "v85";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v85",
+        date: "Dec 24, 2026",
+        title: "Party Forfeit, No Contest & Survival Rebalance",
+        items: [
+          "Ending a single-player Party vs. Bots round early now counts as a Forfeit (bots win, logged in History without setting records or unlocking achievements)",
+          "Ending a Live Play or Solo Party round early now finishes as No Contest (no winners, losers, or stars)",
+          "Increased Survival Mode starting bank time by +15s (45s start / 60s cap), lengthened pre-swap warning by +3s (6s), slowed expansion cadence to every 25s, and re-tuned Easy, Med, and Hard difficulty curves"
+        ]
+      },
       {
         version: "v84",
         date: "Dec 23, 2026",

@@ -503,7 +503,7 @@ def run_e2e_checks(base_url: str) -> None:
             assert_hidden(page, "#gameMenuModal")
 
             board_snapshot = page.evaluate("() => State.board.slice()")
-            page.click("#btnEndNow")
+            page.evaluate("() => { State.timeLeft = 0; endRound(); }")
             assert_visible(page, "#screenScoreboard")
             print(f"PASS [5/11]: Party Mode Full Gameplay Loop (swipe='{word1}', dup, kbd='{word2}', Esc, rotate, hint, pause, menu)")
 
@@ -593,13 +593,53 @@ def run_e2e_checks(base_url: str) -> None:
             rematch_board = page.evaluate("() => State.board.slice()")
             assert rematch_board == board_snapshot, "Rematch did not reuse the previous board"
 
+            # Verify early End vs Bots triggers Forfeit (YOU sorted last, no win/achievements, logged as forfeit)
+            fw, fp = pick_solved_word(page)
+            swipe_path(page, fp)
+            assert page.evaluate("() => State.foundWords.length === 1"), f"Forfeit rematch swipe failed for '{fw}'"
             page.click("#btnEndNow")
             assert_visible(page, "#screenScoreboard")
+            assert page.evaluate("() => State.roundOutcome === 'forfeit'"), "Expected State.roundOutcome === 'forfeit'"
+            assert page.locator('[data-live-tally-card="1"]').count() == 0, "Expected no tally card on offline forfeit"
+            assert "Forfeit" in (page.locator("#winnerHeadline").text_content() or ""), "Expected Forfeit headline"
+            assert_hidden(page, "#hardWinBadge")
+            assert_hidden(page, "#newAchBanner")
+            podium_cards = page.locator("#podiumGrid .podium-card")
+            assert podium_cards.count() == 3, "Expected 3 podium cards on forfeit"
+            bot0_txt = podium_cards.nth(0).text_content() or ""
+            you_last_txt = podium_cards.nth(2).text_content() or ""
+            assert "👑" in bot0_txt, f"Expected crown on top bot card on forfeit, got '{bot0_txt}'"
+            assert "FORFEIT" in you_last_txt and "Forfeited" in you_last_txt and "👑" not in you_last_txt, (
+                f"Expected YOU sorted last with FORFEIT badge and no crown, got '{you_last_txt}'"
+            )
+            forfeit_hist_ok = page.evaluate(
+                """() => {
+                  const arr = JSON.parse(localStorage.getItem('poggle_party_history_v1') || '[]');
+                  return arr.length >= 2 && arr[0].outcome === 'forfeit' && arr[0].rank === 3 && arr[0].playerCount === 3;
+                }"""
+            )
+            assert forfeit_hist_ok, "Expected forfeit round logged in HistoryStore with rank=playerCount and outcome='forfeit'"
+
+            # Verify early End in Solo Party triggers No Contest (no crown, not recorded in history)
+            hist_before_nc = page.evaluate("() => JSON.parse(localStorage.getItem('poggle_party_history_v1') || '[]').length")
+            page.click("#btnBackLobby")
+            assert_visible(page, "#screenLobby")
+            page.click('#playerCountGroup [data-players="1"]')
+            page.click("#btnStartGame")
+            assert_visible(page, "#screenGame")
+            page.click("#btnEndNow")
+            assert_visible(page, "#screenScoreboard")
+            assert page.evaluate("() => State.roundOutcome === 'no_contest'"), "Expected State.roundOutcome === 'no_contest' in Solo early end"
+            assert "No Contest" in (page.locator("#winnerHeadline").text_content() or ""), "Expected No Contest headline"
+            assert "👑" not in (page.locator("#podiumGrid").text_content() or ""), "Expected no crown on No Contest"
+            hist_after_nc = page.evaluate("() => JSON.parse(localStorage.getItem('poggle_party_history_v1') || '[]').length")
+            assert hist_after_nc == hist_before_nc, f"No Contest should not record history ({hist_before_nc} -> {hist_after_nc})"
+
             page.click("#btnPlayAgain")
             assert_visible(page, "#screenGame")
             page.click("#btnGameExit")
             assert_visible(page, "#screenLobby")
-            print("PASS [6/11]: Scoreboard 3-Page Results, Path Tracing, Rematch & New Board")
+            print("PASS [6/11]: Scoreboard 3-Page Results, Path Tracing, Rematch, Forfeit & No Contest")
 
             # 7. Survival Mode Core Experience (Difficulty Tiers, Escalating Drain, Pre-Swap Warning)
             page.click('#modeGroup [data-mode="survival"]')
@@ -613,6 +653,9 @@ def run_e2e_checks(base_url: str) -> None:
             assert_hidden(page, "#partyFeedCard")
             assert page.evaluate("() => State.config.survivalSkill === 'pro'"), "Expected survivalSkill='pro'"
             assert page.evaluate("() => State.activeGridSize === 6"), "Expected State.activeGridSize === 6 in Survival mode"
+            assert page.evaluate("() => State.timeLeft === 45 && State.maxTime === 45"), "Expected 45s starting bank in Survival mode"
+            assert page.evaluate("() => getSurvivalTier().maxClock === 60 && SURVIVAL_SWAP_WARN_SEC === 6"), "Expected maxClock=60 and SURVIVAL_SWAP_WARN_SEC=6"
+            assert page.evaluate("() => JSON.stringify(getSurvivalTier().expandSecs) === '[25,50,75,100]'"), "Expected expandSecs=[25,50,75,100]"
             assert page.locator(".poggle-tile").count() == 16, "Expected 16 active tiles in Survival Stage 1"
             assert page.locator(".poggle-slot-locked").count() == 20, "Expected 20 locked outer slots in Survival Stage 1"
             assert page.evaluate("() => getDeadTileIndices(State.solvedWords, 36, State.board).length === 0"), "Expected 0 dead tiles in Survival mode"
@@ -672,17 +715,19 @@ def run_e2e_checks(base_url: str) -> None:
             new_after_timer = page.locator(".poggle-tile.tile-new").count()
             assert new_after_timer == 0, f"Expected all .tile-new cleared after 480ms timer, got {new_after_timer}"
 
-            # Verify 3s blinking warning & clean swap on full 6x6
+            # Verify 6s blinking warning & clean swap on full 6x6
             page.evaluate(
                 """() => {
                   State.pendingSwapIndices = pickPendingSwapIndices(getSurvivalTier().swapCount);
                   applyPendingSwapWarningVisuals();
-                  State.elapsedSec = State.nextSwapAt - 2;
+                  State.elapsedSec = State.nextSwapAt - 5;
                   updateSurvivalStrip();
                 }"""
             )
             warn_cnt = page.locator(".poggle-tile.tile-swap-warn").count()
             assert warn_cnt == 4, f"Expected 4 blinking pre-swap tiles on Hard, got {warn_cnt}"
+            warn_text = page.locator("#survivalNextEvent").text_content() or ""
+            assert "Swapping 4 tiles in 5s!" in warn_text, f"Expected 6s-window warning text, got '{warn_text}'"
             page.evaluate("() => triggerSurvivalTileSwap()")
             assert page.locator(".poggle-tile.tile-swap-warn").count() == 0, "Expected pre-swap warnings cleared after swap"
             assert page.evaluate("() => getDeadTileIndices(State.solvedWords, 36, State.board).length === 0"), "Expected 0 dead tiles after swap"
@@ -900,6 +945,9 @@ def run_e2e_checks(base_url: str) -> None:
                 label = page.locator("#historyCountLabel").inner_text().strip()
                 count = extract_round_count(label)
                 assert count >= 1, f"Expected >=1 round for history filter '{mode}', got '{label}'"
+                if mode == "party":
+                    hist_text = page.locator("#historyListContainer").text_content() or ""
+                    assert "Forfeit" in hist_text, f"Expected 'Forfeit' badge in party history, got '{hist_text[:200]}'"
             page.click("#btnStatsBack")
             assert_visible(page, "#screenLobby")
             print("PASS [9/11]: Stats, History, Reload Persistence & Mode Filters")
@@ -1362,6 +1410,31 @@ def run_e2e_checks(base_url: str) -> None:
                 assert_no_overflow(page_b, "party room deep link mobile")
             finally:
                 ctx_b.close()
+
+            early_end_ok = page.evaluate(
+                """() => {
+                  const early = LiveRoomController.isRoomEndedEarly({
+                    status: "finished",
+                    timerSec: 90,
+                    roundStartAt: { toMillis: () => 100000 },
+                    finishedAt: { toMillis: () => 143000 }
+                  });
+                  const normal = LiveRoomController.isRoomEndedEarly({
+                    status: "finished",
+                    timerSec: 90,
+                    roundStartAt: { toMillis: () => 100000 },
+                    finishedAt: { toMillis: () => 193200 }
+                  });
+                  const playing = LiveRoomController.isRoomEndedEarly({
+                    status: "playing",
+                    timerSec: 90,
+                    roundStartAt: { toMillis: () => 100000 },
+                    finishedAt: { toMillis: () => 0 }
+                  });
+                  return early === true && normal === false && playing === null;
+                }"""
+            )
+            assert early_end_ok, "LiveRoomController.isRoomEndedEarly returned unexpected results"
             print("PASS [11/11]: Live Play Multiplayer (no sign-in UI, name prompt gate, win stars, QR 0°/90° decode, 0–3 bots, ?room= deep link)")
         finally:
             browser.close()

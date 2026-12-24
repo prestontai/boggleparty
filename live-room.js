@@ -770,7 +770,8 @@ const LiveRoomController = (() => {
         }
       } else if (r.status === "finished") {
         if (State.screen === "game" && State.isLiveRound) {
-          endRound(true);
+          const serverEarly = isCurrentRoundEndedEarly();
+          endRound(true, serverEarly !== null ? serverEarly : State.timeLeft > 1);
         } else if (State.screen === "scoreboard" && State.isLiveRound) {
           renderScoreboard(true);
         }
@@ -922,6 +923,28 @@ const LiveRoomController = (() => {
     if (typeof Dictionary !== "undefined" && !Dictionary.isReady()) return true;
     const roundNum = State.liveRoundNum;
     return lpState.players.some(p => Number(p.submittedRound) !== roundNum || !p.hasSubmissionDoc);
+  }
+
+  function isRoomEndedEarly(room) {
+    if (!room || room.status !== "finished") return null;
+    const startMs = (room.roundStartAt && typeof room.roundStartAt.toMillis === "function") ? room.roundStartAt.toMillis() : 0;
+    const finMs = (room.finishedAt && typeof room.finishedAt.toMillis === "function") ? room.finishedAt.toMillis() : 0;
+    if (startMs <= 0 || finMs <= 0) return null;
+    const expectedEndMs = startMs + ((Number(room.timerSec) || 90) + 3) * 1000;
+    return finMs < expectedEndMs - 1500;
+  }
+
+  function isCurrentRoundEndedEarly() {
+    return isRoomEndedEarly(lpState.room);
+  }
+
+  function getFinishedRoundElapsedSec() {
+    const room = lpState.room;
+    if (!room || room.status !== "finished") return null;
+    const startMs = (room.roundStartAt && typeof room.roundStartAt.toMillis === "function") ? room.roundStartAt.toMillis() : 0;
+    const finMs = (room.finishedAt && typeof room.finishedAt.toMillis === "function") ? room.finishedAt.toMillis() : 0;
+    if (startMs <= 0 || finMs <= 0) return null;
+    return clamp(Math.round((finMs - (startMs + 3000)) / 1000), 0, Number(room.timerSec) || 90);
   }
 
   function getLiveRosterEntries() {
@@ -1433,6 +1456,9 @@ const LiveRoomController = (() => {
     readActiveRoomSession,
     clearActiveRoomSession,
     isCurrentRoundRematch: () => currentRoundIsRematch,
-    getMyWinStreak: () => myWinStreak
+    getMyWinStreak: () => myWinStreak,
+    isRoomEndedEarly,
+    isCurrentRoundEndedEarly,
+    getFinishedRoundElapsedSec
   };
 })();
