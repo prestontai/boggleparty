@@ -176,19 +176,10 @@
         }
       ];
 
-      const LEGACY_AVATAR_MAP = { mochi_cat: "hamster" };
-      function normalizeAvatarId(id) {
-        return LEGACY_AVATAR_MAP[id] || id;
-      }
-
       let currentId = "shiba_pup";
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
-        const normalized = normalizeAvatarId(saved);
-        if (normalized && AVATARS.some(a => a.id === normalized)) {
-          currentId = normalized;
-          if (normalized !== saved) localStorage.setItem(STORAGE_KEY, normalized);
-        }
+        if (saved && AVATARS.some(a => a.id === saved)) currentId = saved;
       } catch (_) {}
 
       function getCurrent() {
@@ -327,6 +318,23 @@
           `;
         }).join("");
 
+        const applyAvatarSelectionStyles = (selectedId) => {
+          grid.querySelectorAll("[data-avatar-id]").forEach(b => {
+            const isSel = b.dataset.avatarId === selectedId;
+            b.classList.toggle("border-[#32f58c]", isSel);
+            b.classList.toggle("bg-[#32f58c]/20", isSel);
+            b.classList.toggle("ring-2", isSel);
+            b.classList.toggle("ring-[#32f58c]/60", isSel);
+            b.classList.toggle("border-white/15", !isSel);
+            b.classList.toggle("bg-white/5", !isSel);
+            const lbl = b.querySelector("span:last-child");
+            if (lbl) {
+              lbl.classList.toggle("text-[#32f58c]", isSel);
+              lbl.classList.toggle("text-white", !isSel);
+            }
+          });
+        };
+
         grid.querySelectorAll("[data-avatar-id]").forEach(btn => {
           btn.addEventListener("click", () => {
             currentId = btn.dataset.avatarId;
@@ -336,20 +344,7 @@
               const cleaned = input ? cleanRawNickname(input.value) : "";
               if (!cleaned || cleaned.toLowerCase() === "you") {
                 renderEverywhere();
-                grid.querySelectorAll("[data-avatar-id]").forEach(b => {
-                  const isSel = b.dataset.avatarId === currentId;
-                  b.classList.toggle("border-[#32f58c]", isSel);
-                  b.classList.toggle("bg-[#32f58c]/20", isSel);
-                  b.classList.toggle("ring-2", isSel);
-                  b.classList.toggle("ring-[#32f58c]/60", isSel);
-                  b.classList.toggle("border-white/15", !isSel);
-                  b.classList.toggle("bg-white/5", !isSel);
-                  const lbl = b.querySelector("span:last-child");
-                  if (lbl) {
-                    lbl.classList.toggle("text-[#32f58c]", isSel);
-                    lbl.classList.toggle("text-white", !isSel);
-                  }
-                });
+                applyAvatarSelectionStyles(currentId);
                 if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
                 if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
                 showPromptHint("Avatar picked! Now enter your name above and tap Save.");
@@ -357,7 +352,6 @@
                 return;
               }
               setNickname(input.value);
-              renderEverywhere();
               if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
               if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
               closeModal(true);
@@ -367,8 +361,8 @@
               setNickname(input.value);
             } else {
               syncLiveProfile();
+              renderEverywhere();
             }
-            renderEverywhere();
             if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
             if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
             closeModal(false);
@@ -377,8 +371,7 @@
       }
 
       function getSvgById(id) {
-        const normalized = normalizeAvatarId(id);
-        const av = AVATARS.find(a => a.id === normalized) || AVATARS[0];
+        const av = AVATARS.find(a => a.id === id) || AVATARS[0];
         return av ? av.svg : "";
       }
 

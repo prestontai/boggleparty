@@ -110,7 +110,6 @@
                   <span class="text-sm sm:text-base font-extrabold">📅 Daily</span>
                   <span id="dailyStreakBadge" class="hidden rounded bg-[#ffe600] px-1 py-0.5 text-[10px] font-black text-[#1e0338]">🔥0</span>
                 </div>
-                <div id="dailyStatusSub" class="hidden"></div>
               </button>
             </div>
           </div>
@@ -297,8 +296,8 @@
 
           <!-- Survival Mode Status Strip -->
           <div id="survivalStrip" class="hidden flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 max-w-full rounded-full border-2 border-[#260347] bg-[#2d0854]/90 px-3 py-0.5 text-center text-[11px] font-bold text-amber-200 shadow">
-            <span id="survivalStageText">Stage 1 · 4×4 Grid</span>
-            <span id="survivalNextEvent" class="text-cyan-300">Expands in 25s</span>
+            <span id="survivalStageText">Stage 1/5 · 4×4 Grid</span>
+            <span id="survivalNextEvent" class="text-cyan-300">Expand Up in 15s</span>
           </div>
 
           <!-- Row 3 (Peripheral Focal Zone right above board): Centered Timer Pill -->
@@ -592,7 +591,7 @@
             <ul class="mt-1 space-y-1 text-[11px] text-slate-300 list-disc pl-4">
               <li><b>Party Mode:</b> Race the clock solo or vs. 1–3 bots on 4×4, 5×5, or 6×6 grids.</li>
               <li><b>Live Play:</b> Host public or private rooms or join via Open Rooms, QR scan, or code (up to 10 players) with synced countdowns, 2× Unique scoring, lobby win stars, and post-round emoji reactions.</li>
-              <li><b>Survival Mode:</b> Pick Easy, Med, or Hard. Start with 30s on 4×4 as clock drain speeds up across 5×5 → 6×6, with blinking warnings before tiles swap.</li>
+              <li><b>Survival Mode:</b> Pick Easy, Med, or Hard. Start with 30s on 4×4 and expand 4 times (Up → Right → Down → Left) to 6×6 as clock drain speeds up, with blinking warnings before tiles swap.</li>
               <li><b>Daily Puzzle:</b> Same 4×4 90s board for everyone each day, with streak tracking and a Daily Top 100 ranking (official 1st try).</li>
             </ul>
           </div>
@@ -607,55 +606,6 @@
             </ul>
           </div>
         </div>
-      </div>
-    </div>
-
-    <!-- ================= MODAL: BRITISH VOICE STUDIO ================= -->
-    <div id="voiceStudioDrawer" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
-      <div class="bp-card w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-4 sm:p-5 space-y-3">
-        <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
-          <div>
-            <h2 class="font-display text-lg font-black text-white">🇬🇧 British Voice Studio</h2>
-            <div id="lobbyVoiceStatus" class="text-[11px] text-emerald-300">23/23 British woman MP3 clips built in!</div>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <button id="btnLobbyVoice" class="seg-btn active rounded-lg px-2.5 py-1 text-xs font-extrabold">On</button>
-            <button id="btnTestAudio" class="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-bold text-white hover:bg-white/20">🎵 Test</button>
-            <button id="btnCloseStudio" class="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-extrabold text-white hover:bg-white/20">✕</button>
-          </div>
-        </div>
-
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">23-Clip Cue Sheet (Preview or Record)</span>
-            <div class="flex items-center gap-1.5">
-              <label for="voiceClipUpload" class="cursor-pointer rounded border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] font-bold text-slate-200 hover:bg-white/15">Upload .mp3/.wav</label>
-              <input id="voiceClipUpload" type="file" accept="audio/*" multiple class="hidden" />
-              <button id="btnClearClips" class="rounded border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-bold text-rose-300 hover:bg-rose-500/15">Clear</button>
-            </div>
-          </div>
-          <div id="cueListContainer" class="grid grid-cols-1 gap-1.5 sm:grid-cols-2"></div>
-        </div>
-
-        <details class="rounded-xl border border-white/10 bg-[#170b42]/80 p-2.5 text-xs">
-          <summary class="cursor-pointer font-bold text-amber-300">✨ Regenerate Clips via Gemini API Key (Optional)</summary>
-          <div class="mt-2 space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] text-slate-300">Voice:</span>
-              <select id="selGeminiVoice" class="rounded-md border border-white/15 bg-[#2a166b] px-2 py-1 text-[11px] font-bold text-white">
-                <option value="Aoede">Aoede (Breezy)</option>
-                <option value="Leda">Leda (Youthful)</option>
-                <option value="Laomedeia">Laomedeia (Upbeat)</option>
-                <option value="Zephyr">Zephyr (Bright)</option>
-              </select>
-            </div>
-            <div class="flex flex-col gap-2 sm:flex-row">
-              <input id="inputGeminiKey" type="password" placeholder="Paste Gemini API key" class="flex-1 rounded-lg border border-white/15 bg-[#1f1056] px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-cyan-400 focus:outline-none" />
-              <button id="btnGenAllUkClips" class="rounded-lg bg-[#ff2e93] px-3 py-1.5 text-xs font-extrabold text-white hover:brightness-110 shrink-0">Generate Missing Clips</button>
-            </div>
-            <div id="studioGenStatus" class="text-[11px] text-slate-400">All 23 clips are already baked in; use this only if you want to customize voices.</div>
-          </div>
-        </details>
       </div>
     </div>
 
@@ -774,7 +724,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v83</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v84</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>

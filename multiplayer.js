@@ -34,12 +34,20 @@ const OperationType = {
   WRITE: "write"
 };
 
+const {
+  MAX_PLAYERS,
+  MAX_BOTS,
+  VALID_ROOM_CODE_RX: VALID_CODE_RX,
+  VALID_WORD_RX,
+  VALID_GRID_SIZES,
+  VALID_MIN_LENS,
+  VALID_TIMER_SECS,
+  VALID_BOT_SKILLS,
+  LIVE_REACTIONS
+} = window.PP_CONST;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const VALID_CODE_RX = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
-const VALID_WORD_RX = /^[a-z]{3,24}$/;
 const VALID_DATE_KEY_RX = /^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$/;
-const VALID_REACTIONS = ["laugh", "angry", "smirk", "tired"];
-const VALID_REACTION_SET = new Set(VALID_REACTIONS);
+const VALID_REACTION_SET = new Set(LIVE_REACTIONS.map(r => r.id));
 function isValidDateKey(dk) {
   if (typeof dk !== "string" || !VALID_DATE_KEY_RX.test(dk)) return false;
   if (dk.slice(5) === "02-29") {
@@ -48,8 +56,6 @@ function isValidDateKey(dk) {
   }
   return true;
 }
-const MAX_PLAYERS = 10; // Human player cap (independent of MAX_BOTS = 3, up to 13 total in a lobby)
-const MAX_BOTS = 3;
 const OPEN_ROOM_MAX_AGE_MS = 20 * 60 * 1000;
 const MAX_CLOCK_SYNC_RTT_MS = 8000;
 const MAX_CLOCK_OFFSET_MS = 24 * 60 * 60 * 1000;
@@ -59,7 +65,7 @@ const state = {
   ready: false,
   initError: null,
   authError: "",
-  user: null, // { uid, displayName, isAnonymous }
+  user: null, // { uid }
   roomCode: "",
   room: null,
   players: [], // sorted player docs filtered to active memberIds, merged with sealed submissions
@@ -172,7 +178,7 @@ function parseWordsCsv(csv) {
 }
 
 function encodeWordsCsv(words, minLen = 3) {
-  const minL = [3, 4, 5].includes(Number(minLen)) ? Number(minLen) : 3;
+  const minL = VALID_MIN_LENS.includes(Number(minLen)) ? Number(minLen) : 3;
   const seen = new Set();
   const out = [];
   const arr = Array.isArray(words) ? words : [];
@@ -191,30 +197,8 @@ function encodeWordsCsv(words, minLen = 3) {
   return { csv, count: out.length };
 }
 
-function isLocalSubmitWindowClosed(room) {
-  if (!room || room.status === "lobby") return true;
-  const nowMs = getServerNowMs();
-  const startMs = (room.roundStartAt && typeof room.roundStartAt.toMillis === "function")
-    ? room.roundStartAt.toMillis()
-    : 0;
-  const finMs = (room.finishedAt && typeof room.finishedAt.toMillis === "function")
-    ? room.finishedAt.toMillis()
-    : 0;
-  const timerSec = Number(room.timerSec) || 90;
-  const maxRoundMs = startMs > 0 ? startMs + (timerSec + 25) * 1000 + 1000 : 0;
-  if (room.status === "finished") {
-    const maxFinMs = finMs > 0 ? finMs + 15000 + 1000 : 0;
-    return (maxFinMs > 0 && nowMs > maxFinMs) || (maxRoundMs > 0 && nowMs > maxRoundMs);
-  }
-  if (room.status === "playing") {
-    return maxRoundMs > 0 && nowMs > maxRoundMs;
-  }
-  return false;
-}
-
-function getSubmitWindowRemainingMs(room) {
+function getSubmitWindowCutoffMs(room) {
   if (!room || room.status === "lobby") return 0;
-  const nowMs = getServerNowMs();
   const startMs = (room.roundStartAt && typeof room.roundStartAt.toMillis === "function")
     ? room.roundStartAt.toMillis()
     : 0;
@@ -228,7 +212,19 @@ function getSubmitWindowRemainingMs(room) {
     const maxFinMs = finMs + 15000;
     cutoffMs = maxRoundMs > 0 ? Math.min(maxRoundMs, maxFinMs) : maxFinMs;
   }
-  return cutoffMs > 0 ? Math.max(0, cutoffMs - nowMs) : 0;
+  return cutoffMs;
+}
+
+function isLocalSubmitWindowClosed(room) {
+  if (!room || room.status === "lobby") return true;
+  if (room.status !== "finished" && room.status !== "playing") return false;
+  const cutoffMs = getSubmitWindowCutoffMs(room);
+  return cutoffMs > 0 && getServerNowMs() > cutoffMs + 1000;
+}
+
+function getSubmitWindowRemainingMs(room) {
+  const cutoffMs = getSubmitWindowCutoffMs(room);
+  return cutoffMs > 0 ? Math.max(0, cutoffMs - getServerNowMs()) : 0;
 }
 
 function beginSelfClockSync() {
@@ -590,11 +586,7 @@ async function ensureAnonymousSession() {
   authPromise = (async () => {
     try {
       const cred = await signInAnonymously(auth);
-      state.user = {
-        uid: cred.user.uid,
-        displayName: "Player",
-        isAnonymous: true
-      };
+      state.user = { uid: cred.user.uid };
       state.authError = "";
       state.lastError = "";
       emit();
@@ -628,11 +620,11 @@ async function createRoom(opts = {}) {
   }
 
   const uid = auth.currentUser.uid;
-  const gridSize = [4, 5, 6].includes(Number(opts.gridSize)) ? Number(opts.gridSize) : 4;
-  const minLen = [3, 4, 5].includes(Number(opts.minLen)) ? Number(opts.minLen) : 3;
-  const timerSec = [30, 60, 90, 120, 180].includes(Number(opts.timerSec)) ? Number(opts.timerSec) : 90;
+  const gridSize = VALID_GRID_SIZES.includes(Number(opts.gridSize)) ? Number(opts.gridSize) : 4;
+  const minLen = VALID_MIN_LENS.includes(Number(opts.minLen)) ? Number(opts.minLen) : 3;
+  const timerSec = VALID_TIMER_SECS.includes(Number(opts.timerSec)) ? Number(opts.timerSec) : 90;
   const botCount = clampInt(opts.botCount, 0, MAX_BOTS, 0);
-  const botSkill = ["casual", "sharp", "pro"].includes(opts.botSkill) ? opts.botSkill : "sharp";
+  const botSkill = VALID_BOT_SKILLS.includes(opts.botSkill) ? opts.botSkill : "sharp";
   const isPublic = opts.isPublic !== false;
   const tzOffsetMin = clampInt(
     opts.tzOffsetMin !== undefined ? opts.tzOffsetMin : new Date().getTimezoneOffset(),
@@ -925,11 +917,11 @@ async function updateRoomSettings(patch = {}) {
   if (state.room.status !== "lobby") return;
 
   const next = { updatedAt: serverTimestamp() };
-  if ([4, 5, 6].includes(Number(patch.gridSize))) next.gridSize = Number(patch.gridSize);
-  if ([3, 4, 5].includes(Number(patch.minLen))) next.minLen = Number(patch.minLen);
-  if ([30, 60, 90, 120, 180].includes(Number(patch.timerSec))) next.timerSec = Number(patch.timerSec);
+  if (VALID_GRID_SIZES.includes(Number(patch.gridSize))) next.gridSize = Number(patch.gridSize);
+  if (VALID_MIN_LENS.includes(Number(patch.minLen))) next.minLen = Number(patch.minLen);
+  if (VALID_TIMER_SECS.includes(Number(patch.timerSec))) next.timerSec = Number(patch.timerSec);
   if (patch.botCount !== undefined) next.botCount = clampInt(patch.botCount, 0, MAX_BOTS, 0);
-  if (["casual", "sharp", "pro"].includes(patch.botSkill)) next.botSkill = patch.botSkill;
+  if (VALID_BOT_SKILLS.includes(patch.botSkill)) next.botSkill = patch.botSkill;
 
   const roomRef = doc(db, "rooms", state.roomCode);
   try {
@@ -1010,21 +1002,11 @@ async function fetchProfilesByUids(uids) {
 }
 
 function resolveDailyEntriesWithProfiles(entries, profilesByUid) {
-  const list = Array.isArray(entries) ? entries : [];
-  return list.map((e) => {
-    const uid = e && typeof e.uid === "string" ? e.uid : "";
-    let prof = null;
-    if (profilesByUid instanceof Map) {
-      prof = uid ? (profilesByUid.get(uid) || null) : null;
-    } else if (profilesByUid && typeof profilesByUid === "object" && uid) {
-      prof = profilesByUid[uid] || null;
-    }
-    return {
-      ...e,
-      name: sanitizeName((prof && prof.name) || (e && e.name) || "Player"),
-      avatarId: sanitizeAvatarId((prof && prof.avatarId) || (e && e.avatarId) || "shiba_pup")
-    };
-  });
+  return window.DailyLeaderboardUI.resolveWithProfiles(entries, profilesByUid).map((e) => ({
+    ...e,
+    name: sanitizeName(e.name),
+    avatarId: sanitizeAvatarId(e.avatarId)
+  }));
 }
 
 async function updateMyProfile(profile = {}) {
@@ -1108,7 +1090,7 @@ async function resetMyRoundDoc(roundNum) {
   }
 }
 
-function sendReaction(roundNum, reactionId) {
+function sendReaction(reactionId) {
   if (!state.roomCode || !state.room || !auth || !auth.currentUser || !db) return;
   const curBoard = Number(state.room.boardNum) || 0;
   if (curBoard < 1) return;
@@ -1270,7 +1252,7 @@ async function submitFinalWords(roundNum, words, score) {
   if (!state.roomCode || state.roomCode !== code || !auth || !auth.currentUser || auth.currentUser.uid !== uid) {
     return false;
   }
-  const minLen = state.room && [3, 4, 5].includes(Number(state.room.minLen)) ? Number(state.room.minLen) : 3;
+  const minLen = state.room && VALID_MIN_LENS.includes(Number(state.room.minLen)) ? Number(state.room.minLen) : 3;
   const { csv, count } = encodeWordsCsv(words, minLen);
   const safeScore = count === 0 ? 0 : clampInt(score, 0, count * 24, 0);
   const playerRef = doc(db, "rooms", code, "players", uid);
@@ -1382,20 +1364,11 @@ function subscribe(fn) {
 }
 
 function rankDailyEntries(entries, myUid = "") {
-  const list = Array.isArray(entries) ? entries.slice() : [];
-  list.sort((a, b) => {
-    const scoreDiff = (Number(b.score) || 0) - (Number(a.score) || 0);
-    if (scoreDiff !== 0) return scoreDiff;
-    const wordDiff = (Number(b.wordCount) || 0) - (Number(a.wordCount) || 0);
-    if (wordDiff !== 0) return wordDiff;
-    const aMs = (Number(a.createdAtMs) || 0) > 0 ? Number(a.createdAtMs) : Number.MAX_SAFE_INTEGER;
-    const bMs = (Number(b.createdAtMs) || 0) > 0 ? Number(b.createdAtMs) : Number.MAX_SAFE_INTEGER;
-    if (aMs !== bMs) return aMs - bMs;
-    return String(a.name || "").localeCompare(String(b.name || ""));
-  });
-  const top = list.slice(0, 100).map((e, idx) => ({ ...e, rank: idx + 1 }));
-  const myEntry = myUid ? (top.find((e) => e.uid === myUid) || null) : null;
-  return { entries: top, myRank: myEntry ? myEntry.rank : 0, myEntry };
+  return window.DailyLeaderboardUI.rankEntries(entries, myUid);
+}
+
+function dailyLbError(message) {
+  return { ok: false, entries: [], total: 0, myUid: "", myRank: 0, myEntry: null, message };
 }
 
 async function submitDailyScore({ dateKey, score, wordCount, longest, name, avatarId } = {}) {
@@ -1444,19 +1417,11 @@ async function submitDailyScore({ dateKey, score, wordCount, longest, name, avat
 async function fetchDailyLeaderboard(dateKey, maxEntries = 100) {
   const dk = String(dateKey || "").trim();
   if (!isValidDateKey(dk)) {
-    return { ok: false, entries: [], total: 0, myUid: "", myRank: 0, myEntry: null, message: "Invalid daily date key." };
+    return dailyLbError("Invalid daily date key.");
   }
   const session = await ensureAnonymousSession();
   if (!session.ok || !auth || !auth.currentUser || !db) {
-    return {
-      ok: false,
-      entries: [],
-      total: 0,
-      myUid: "",
-      myRank: 0,
-      myEntry: null,
-      message: session.message || "Daily rankings unavailable offline."
-    };
+    return dailyLbError(session.message || "Daily rankings unavailable offline.");
   }
   try {
     const cap = clampInt(maxEntries, 1, 100, 100);
@@ -1471,8 +1436,6 @@ async function fetchDailyLeaderboard(dateKey, maxEntries = 100) {
       rawList.push({
         uid: typeof data.uid === "string" && data.uid ? data.uid : d.id,
         dateKey: typeof data.dateKey === "string" ? data.dateKey : dk,
-        name: typeof data.name === "string" ? data.name : "",
-        avatarId: typeof data.avatarId === "string" ? data.avatarId : "",
         score: Number(data.score) || 0,
         wordCount: Number(data.wordCount) || 0,
         longest: typeof data.longest === "string" ? data.longest : "",
@@ -1493,15 +1456,7 @@ async function fetchDailyLeaderboard(dateKey, maxEntries = 100) {
       myEntry: ranked.myEntry
     };
   } catch (_) {
-    return {
-      ok: false,
-      entries: [],
-      total: 0,
-      myUid: "",
-      myRank: 0,
-      myEntry: null,
-      message: "Could not load Daily Ranking right now."
-    };
+    return dailyLbError("Could not load Daily Ranking right now.");
   }
 }
 
@@ -1553,14 +1508,14 @@ function sortAndFilterOpenRooms(rooms, opts = {}) {
   return filtered;
 }
 
-function buildOpenRoomsQuery(cap, useOrderBy = true) {
-  const constraints = [
+function buildOpenRoomsQuery(cap) {
+  return query(
+    collection(db, "rooms"),
     where("status", "==", "lobby"),
-    where("isPublic", "==", true)
-  ];
-  if (useOrderBy) constraints.push(orderBy("updatedAt", "desc"));
-  constraints.push(limit(cap));
-  return query(collection(db, "rooms"), ...constraints);
+    where("isPublic", "==", true),
+    orderBy("updatedAt", "desc"),
+    limit(cap)
+  );
 }
 
 function extractRawRooms(snap) {
@@ -1610,16 +1565,7 @@ async function fetchOpenRooms(maxRooms = 30) {
   }
   const cap = clampInt(maxRooms, 1, 30, 30);
   try {
-    let snap;
-    try {
-      snap = await getDocs(buildOpenRoomsQuery(cap, true));
-    } catch (err) {
-      if (err && err.code === "failed-precondition") {
-        snap = await getDocs(buildOpenRoomsQuery(cap, false));
-      } else {
-        throw err;
-      }
-    }
+    const snap = await getDocs(buildOpenRoomsQuery(cap));
     const raw = extractRawRooms(snap);
     const rooms = await hydrateOpenRooms(raw);
     return { ok: true, rooms };
@@ -1637,20 +1583,24 @@ function subscribeOpenRooms(onUpdate, maxRooms = 30) {
   let cancelled = false;
   let activeUnsub = null;
   let snapSeq = 0;
-  let fallbackUsed = false;
   const cap = clampInt(maxRooms, 1, 30, 30);
   const safeNotify = (payload) => {
     if (!cancelled && typeof onUpdate === "function") onUpdate(payload);
   };
 
-  const attach = (useOrderBy) => {
-    if (cancelled || !db) return;
-    if (activeUnsub) {
-      try { activeUnsub(); } catch (_) {}
-      activeUnsub = null;
+  (async () => {
+    const session = await ensureAnonymousSession();
+    if (cancelled) return;
+    if (!session.ok || !auth || !auth.currentUser || !db) {
+      safeNotify({
+        ok: false,
+        rooms: [],
+        message: session.message || "Open rooms unavailable offline."
+      });
+      return;
     }
     activeUnsub = onSnapshot(
-      buildOpenRoomsQuery(cap, useOrderBy),
+      buildOpenRoomsQuery(cap),
       async (snap) => {
         if (cancelled) return;
         if (snap.empty && snap.metadata && snap.metadata.fromCache) return;
@@ -1668,29 +1618,10 @@ function subscribeOpenRooms(onUpdate, maxRooms = 30) {
       },
       (err) => {
         if (cancelled) return;
-        if (!fallbackUsed && err && err.code === "failed-precondition") {
-          fallbackUsed = true;
-          attach(false);
-          return;
-        }
         console.warn("Open rooms stream error:", (err && err.code) || err);
         safeNotify({ ok: false, rooms: [], message: "Could not load open rooms right now." });
       }
     );
-  };
-
-  (async () => {
-    const session = await ensureAnonymousSession();
-    if (cancelled) return;
-    if (!session.ok || !auth || !auth.currentUser || !db) {
-      safeNotify({
-        ok: false,
-        rooms: [],
-        message: session.message || "Open rooms unavailable offline."
-      });
-      return;
-    }
-    attach(true);
   })();
 
   return () => {
@@ -1714,7 +1645,6 @@ window.LiveParty = {
   joinRoom,
   leaveRoom,
   updateRoomSettings,
-  upsertMyProfile,
   updateMyProfile,
   startRound,
   resetMyRoundDoc,
@@ -1747,11 +1677,7 @@ async function init() {
 
     onAuthStateChanged(auth, (user) => {
       if (user) {
-        state.user = {
-          uid: user.uid,
-          displayName: user.displayName || "Player",
-          isAnonymous: !!user.isAnonymous
-        };
+        state.user = { uid: user.uid };
         upsertMyProfile(getLocalAvatarProfile()).catch(() => {});
       } else {
         detachRoomListeners();

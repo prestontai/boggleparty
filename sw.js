@@ -1,5 +1,5 @@
 // Poggle Party Offline Service Worker (Modular PWA + GitHub Pages + Airplane/Captive-Portal Proof)
-const CACHE_NAME = "poggle-party-pwa-v83";
+const CACHE_NAME = "poggle-party-pwa-v84";
 const AUDIO_CACHE_NAME = "poggle-party-audio-v1";
 const CORE_ASSETS = [
   "./",
@@ -18,7 +18,6 @@ const CORE_ASSETS = [
   "./app.js",
   "./multiplayer.js"
 ];
-const CDN_PRECACHE = [];
 
 function isCacheableExternalRequest(url) {
   if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") return true;
@@ -67,19 +66,6 @@ self.addEventListener("install", (event) => {
             await cache.put(assetUrl, resp);
           }
         } catch (_) {}
-      })
-    );
-    await Promise.all(
-      CDN_PRECACHE.map(async (url) => {
-        try {
-          const resp = await fetch(url, { mode: "cors" });
-          if (isSafeAssetResponse(resp)) await cache.put(url, resp);
-        } catch (_) {
-          try {
-            const resp = await fetch(new Request(url, { mode: "no-cors" }));
-            if (resp && resp.type === "opaque") await cache.put(url, resp);
-          } catch (_) {}
-        }
       })
     );
   })());

@@ -367,8 +367,8 @@ def run_e2e_checks(base_url: str) -> None:
             hamster_btn = page.locator('#avatarPickerGrid [data-avatar-id="hamster"]')
             assert hamster_btn.count() == 1 and "Hamster" in (hamster_btn.text_content() or ""), "Expected Hamster avatar option"
             assert page.locator('#avatarPickerGrid [data-avatar-id="mochi_cat"]').count() == 0, "Expected mochi_cat removed from avatar picker"
-            assert page.evaluate('() => AvatarStore.getSvgById("mochi_cat") === AvatarStore.getSvgById("hamster")'), (
-                "Expected legacy mochi_cat ID to fall back to Hamster SVG"
+            assert page.evaluate('() => AvatarStore.getSvgById("mochi_cat") === AvatarStore.getSvgById("shiba_pup")'), (
+                "Expected retired mochi_cat ID to fall back to default shiba_pup SVG"
             )
             assert_no_overflow(page, "avatar picker modal mobile")
             other_avatar = page.locator("#avatarPickerGrid [data-avatar-id]:not(.border-\\[\\#32f58c\\])").first
@@ -619,8 +619,8 @@ def run_e2e_checks(base_url: str) -> None:
 
             surv_math = page.evaluate(
                 """() => {
-                  const earlyDrain = getSurvivalDrainRate(10, 4);
-                  const lateDrain = getSurvivalDrainRate(150, 6);
+                  const earlyDrain = getSurvivalDrainRate(10, 1);
+                  const lateDrain = getSurvivalDrainRate(150, 5);
                   State.elapsedSec = 0;
                   const earlyBoost = computeSurvivalWordBoost("cat");
                   State.elapsedSec = 140;
@@ -636,11 +636,45 @@ def run_e2e_checks(base_url: str) -> None:
             swipe_path(page, surv_path)
             assert page.evaluate("() => State.foundWords.length === 1"), f"Survival swipe failed for '{surv_word}'"
 
-            # Expand to Stage 3 (6x6), verify 3s blinking warning & clean swap
+            # Expand all 4 directions (Up -> Right -> Down -> Left) and verify tile counts, cells & 0 dead tiles
+            expected_expansions = [
+                (2, 20, [1, 2, 3, 4], "Up"),
+                (3, 25, [5, 11, 17, 23, 29], "Right"),
+                (4, 30, [31, 32, 33, 34, 35], "Down"),
+                (5, 36, [0, 6, 12, 18, 24, 30], "Left"),
+            ]
+            for exp_stage, exp_tiles, exp_cells, dir_name in expected_expansions:
+                step = page.evaluate(
+                    """() => {
+                      triggerSurvivalExpansion();
+                      return {
+                        stage: State.survivalStage,
+                        tileCount: document.querySelectorAll('.poggle-tile').length,
+                        deadCount: getDeadTileIndices(State.solvedWords, 36, State.board).length,
+                        filled: State.board.map((v, i) => v ? i : -1).filter(i => i >= 0),
+                        newCnt: document.querySelectorAll('.poggle-tile.tile-new').length,
+                      };
+                    }"""
+                )
+                assert step["stage"] == exp_stage, f"After {dir_name}: expected stage {exp_stage}, got {step['stage']}"
+                assert step["tileCount"] == exp_tiles, f"After {dir_name}: expected {exp_tiles} tiles, got {step['tileCount']}"
+                assert step["deadCount"] == 0, f"After {dir_name}: expected 0 dead tiles, got {step['deadCount']}"
+                for idx in exp_cells:
+                    assert idx in step["filled"], f"After {dir_name}: expected cell {idx} to be filled"
+
+            # Verify .tile-new glitch fix right after Expansion 4 (Left added 6 tiles: [0,6,12,18,24,30])
+            new_before = page.locator(".poggle-tile.tile-new").count()
+            assert new_before == 6, f"Expected 6 .tile-new tiles after Left expansion, got {new_before}"
+            page.evaluate("() => flashTiles([0, 6], 'valid', 85, 400)")
+            new_after_flash = page.locator(".poggle-tile.tile-new").count()
+            assert new_after_flash == 4, f"Expected .tile-new stripped on flashed tiles (4 left), got {new_after_flash}"
+            page.wait_for_timeout(550)
+            new_after_timer = page.locator(".poggle-tile.tile-new").count()
+            assert new_after_timer == 0, f"Expected all .tile-new cleared after 480ms timer, got {new_after_timer}"
+
+            # Verify 3s blinking warning & clean swap on full 6x6
             page.evaluate(
                 """() => {
-                  triggerSurvivalExpansion();
-                  triggerSurvivalExpansion();
                   State.pendingSwapIndices = pickPendingSwapIndices(getSurvivalTier().swapCount);
                   applyPendingSwapWarningVisuals();
                   State.elapsedSec = State.nextSwapAt - 2;
@@ -656,10 +690,11 @@ def run_e2e_checks(base_url: str) -> None:
             page.click("#btnEndNow")
             assert_visible(page, "#screenScoreboard")
             assert_hidden(page, "#liveReactionBar")
-            assert "Hard" in (page.locator("#winnerSubline").text_content() or ""), "Expected Hard difficulty in Survival scoreboard subline"
+            subline = page.locator("#winnerSubline").text_content() or ""
+            assert "Hard" in subline and "6×6" in subline, f"Expected Hard & 6×6 in Survival scoreboard subline, got '{subline}'"
             page.click("#btnBackLobby")
             assert_visible(page, "#screenLobby")
-            print(f"PASS [7/11]: Survival Mode Core Experience (Hard tier, scaling drain, blinking swap warn={warn_cnt}, word='{surv_word}')")
+            print(f"PASS [7/11]: Survival Mode Core Experience (4 expansions Up→Right→Down→Left, tile-new fix, blinking swap warn={warn_cnt}, word='{surv_word}')")
 
             # 8. Daily Puzzle Core Experience & Top 100 Ranking
             page.click('#modeGroup [data-mode="daily"]')

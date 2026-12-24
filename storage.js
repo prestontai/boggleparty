@@ -27,16 +27,51 @@ function formatBotSkillLabel(skill) {
   return skill === "casual" ? "Easy" : skill === "pro" ? "Hard" : "Med";
 }
 
+const PP_CONST = Object.freeze({
+  MAX_PLAYERS: 10,
+  MAX_BOTS: 3,
+  VALID_ROOM_CODE_RX: /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/,
+  VALID_WORD_RX: /^[a-z]{3,24}$/,
+  VALID_GRID_SIZES: [4, 5, 6],
+  VALID_MIN_LENS: [3, 4, 5],
+  VALID_TIMER_SECS: [30, 60, 90, 120, 180],
+  VALID_BOT_SKILLS: ["casual", "sharp", "pro"],
+  LIVE_REACTIONS: [
+    { id: "laugh", emoji: "😂", label: "Haha!" },
+    { id: "angry", emoji: "😡", label: "Grr!" },
+    { id: "smirk", emoji: "😏", label: "Smug!" },
+    { id: "tired", emoji: "🫩", label: "Exhausted!" }
+  ]
+});
+window.PP_CONST = PP_CONST;
+
+function prefersReducedMotion() {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function bindClick(id, fn) {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("click", fn);
+  return el;
+}
+
+function shuffleInPlace(arr, rng = Math.random) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 // =========================================================================
 // DAILY PUZZLE STORE (STREAKS & 7-DAY HISTORY)
 // =========================================================================
 const DailyStore = (() => {
   const KEY = "poggle_daily_meta_v1";
-  const LEGACY_KEY = "boggle_daily_meta_v1";
 
   function load() {
     try {
-      const raw = localStorage.getItem(KEY) || localStorage.getItem(LEGACY_KEY);
+      const raw = localStorage.getItem(KEY);
       const parsed = raw ? JSON.parse(raw) : null;
       return parsed && typeof parsed === "object"
         ? {
@@ -229,7 +264,6 @@ const DailyStore = (() => {
   }
 
   return {
-    load,
     recordCompletion,
     renderLobbyBadge,
     getDayRecord,
@@ -245,7 +279,6 @@ const DailyStore = (() => {
 // =========================================================================
 const HistoryStore = (() => {
   const STORAGE_KEY = "poggle_party_history_v1";
-  const LEGACY_STORAGE_KEY = "boggle_party_history_v1";
   const IDB_NAME = "poggle_party_offline_stats_db";
   const IDB_STORE = "kv";
   const MAX_PER_MODE = 20;
@@ -332,7 +365,7 @@ const HistoryStore = (() => {
 
   function readLocal() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY);
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr : [];
     } catch (_) {
@@ -526,7 +559,6 @@ const HistoryStore = (() => {
 // =========================================================================
 const AchievementsStore = (() => {
   const STORAGE_KEY = "poggle_party_achievements_v1";
-  const LEGACY_STORAGE_KEY = "boggle_party_achievements_v1";
   let activeFilter = "all";
 
   const CAT_META = {
@@ -758,7 +790,7 @@ const AchievementsStore = (() => {
 
   function load() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultData();
       const parsed = JSON.parse(raw);
       return {
@@ -772,6 +804,20 @@ const AchievementsStore = (() => {
 
   function save(data) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (_) {}
+  }
+
+  function unlockAndSave(data) {
+    const p = data.progress;
+    const newlyUnlocked = [];
+    DEFS.forEach(def => {
+      if (!data.unlocked[def.id] && def.metric(p) >= def.target) {
+        data.unlocked[def.id] = Date.now();
+        newlyUnlocked.push(def);
+      }
+    });
+    save(data);
+    renderDockCount();
+    return newlyUnlocked;
   }
 
   function evaluateRound(ctx) {
@@ -871,17 +917,7 @@ const AchievementsStore = (() => {
     if (hr >= 5 && hr < 8) p.earlyBirdRounds++;
     if (hr >= 12 && hr < 14) p.lunchRounds++;
 
-    const newlyUnlocked = [];
-    DEFS.forEach(def => {
-      if (!data.unlocked[def.id] && def.metric(p) >= def.target) {
-        data.unlocked[def.id] = Date.now();
-        newlyUnlocked.push(def);
-      }
-    });
-
-    save(data);
-    renderDockCount();
-    return newlyUnlocked;
+    return unlockAndSave(data);
   }
 
   function renderDockCount() {
@@ -943,7 +979,7 @@ const AchievementsStore = (() => {
     }).join("");
   }
 
-  function evaluateDailyRank({ dateKey, rank, totalPlayers } = {}) {
+  function evaluateDailyRank({ rank } = {}) {
     const r = Number(rank) || 0;
     if (r < 1) return [];
     const data = load();
@@ -952,18 +988,7 @@ const AchievementsStore = (() => {
     if (r <= 10) p.dailyTop10Finishes = Math.max(p.dailyTop10Finishes, 1);
     if (r <= 3) p.dailyTop3Finishes = Math.max(p.dailyTop3Finishes, 1);
     if (r === 1) p.dailyFirstPlaces = Math.max(p.dailyFirstPlaces, 1);
-
-    const newlyUnlocked = [];
-    DEFS.forEach(def => {
-      if (!data.unlocked[def.id] && def.metric(p) >= def.target) {
-        data.unlocked[def.id] = Date.now();
-        newlyUnlocked.push(def);
-      }
-    });
-
-    save(data);
-    renderDockCount();
-    return newlyUnlocked;
+    return unlockAndSave(data);
   }
 
   return { load, evaluateRound, evaluateDailyRank, renderDockCount, renderScreen, setFilter };
@@ -979,9 +1004,6 @@ const DailyLeaderboardUI = (() => {
   const cache = new Map(); // dateKey -> { ts, res }
 
   function rankEntries(entries, myUid = "") {
-    if (window.LiveParty && typeof window.LiveParty.rankDailyEntries === "function") {
-      return window.LiveParty.rankDailyEntries(entries, myUid);
-    }
     const list = Array.isArray(entries) ? entries.slice() : [];
     list.sort((a, b) => {
       const scoreDiff = (Number(b.score) || 0) - (Number(a.score) || 0);
@@ -999,9 +1021,6 @@ const DailyLeaderboardUI = (() => {
   }
 
   function resolveWithProfiles(entries, profilesByUid) {
-    if (window.LiveParty && typeof window.LiveParty.resolveDailyEntriesWithProfiles === "function") {
-      return window.LiveParty.resolveDailyEntriesWithProfiles(entries, profilesByUid);
-    }
     const list = Array.isArray(entries) ? entries : [];
     return list.map((e) => {
       const uid = e && typeof e.uid === "string" ? e.uid : "";
@@ -1013,8 +1032,8 @@ const DailyLeaderboardUI = (() => {
       }
       return {
         ...e,
-        name: (prof && prof.name) || (e && e.name) || "Player",
-        avatarId: (prof && prof.avatarId) || (e && e.avatarId) || "shiba_pup"
+        name: (prof && prof.name) || "Player",
+        avatarId: (prof && prof.avatarId) || "shiba_pup"
       };
     });
   }
@@ -1087,12 +1106,13 @@ const DailyLeaderboardUI = (() => {
     const achBanner = document.getElementById("newAchBanner");
     if (!achBanner) return;
     const extra = newlyUnlocked.map(a => `${a.icon} ${a.title}`).join(" · ");
-    if (!achBanner.classList.contains("hidden") && achBanner.textContent) {
-      achBanner.textContent = `${achBanner.textContent} · ${extra}`;
-    } else {
-      achBanner.textContent = `🏅 Achievement${newlyUnlocked.length > 1 ? "s" : ""} Unlocked: ${extra}`;
-      achBanner.classList.remove("hidden");
-    }
+    const prevSpan = achBanner.querySelector("span > span:first-child");
+    const prevText = (!achBanner.classList.contains("hidden") && prevSpan) ? prevSpan.textContent : "";
+    const text = prevText
+      ? `${prevText} · ${extra}`
+      : `🏅 Achievement${newlyUnlocked.length > 1 ? "s" : ""} Unlocked: ${extra}`;
+    achBanner.innerHTML = `<span class="flex items-center justify-between gap-2"><span class="min-w-0">${escapeHtml(text)}</span><span class="shrink-0 opacity-80" aria-hidden="true">✕</span></span>`;
+    achBanner.classList.remove("hidden");
   }
 
   function updateLobbyBadgeFromCache(dateKey) {
@@ -1221,6 +1241,19 @@ const DailyLeaderboardUI = (() => {
     }
   }
 
+  function renderModalResult(summaryEl, listEl, dk, res) {
+    if (summaryEl) {
+      summaryEl.textContent = res.myRank > 0
+        ? `${dk} · You ranked #${res.myRank} of ${res.total}`
+        : `${dk} · Top ${res.total} official 1st-try scores`;
+    }
+    if (listEl) {
+      listEl.innerHTML = res.entries.length
+        ? renderRowsHtml(res.entries, res.myUid)
+        : '<div class="py-6 text-center text-xs font-bold text-purple-200/80">No scores recorded for this day yet.</div>';
+    }
+  }
+
   async function loadModalTab(tab, forceRefresh = false) {
     activeTab = tab === "yesterday" ? "yesterday" : "today";
     const tToday = document.getElementById("dailyLbTabToday");
@@ -1236,17 +1269,7 @@ const DailyLeaderboardUI = (() => {
 
     const cached = cache.get(dk);
     if (!forceRefresh && cached && Date.now() - cached.ts < 30000 && cached.res && cached.res.ok) {
-      const res = cached.res;
-      if (summaryEl) {
-        summaryEl.textContent = res.myRank > 0
-          ? `${dk} · You ranked #${res.myRank} of ${res.total}`
-          : `${dk} · Top ${res.total} official 1st-try scores`;
-      }
-      if (listEl) {
-        listEl.innerHTML = res.entries.length
-          ? renderRowsHtml(res.entries, res.myUid)
-          : '<div class="py-6 text-center text-xs font-bold text-purple-200/80">No scores recorded for this day yet.</div>';
-      }
+      renderModalResult(summaryEl, listEl, dk, cached.res);
       return;
     }
 
@@ -1270,16 +1293,7 @@ const DailyLeaderboardUI = (() => {
         const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
         appendUnlockedBanner(newly);
       }
-      if (summaryEl) {
-        summaryEl.textContent = res.myRank > 0
-          ? `${dk} · You ranked #${res.myRank} of ${res.total}`
-          : `${dk} · Top ${res.total} official 1st-try scores`;
-      }
-      if (listEl) {
-        listEl.innerHTML = res.entries.length
-          ? renderRowsHtml(res.entries, res.myUid)
-          : '<div class="py-6 text-center text-xs font-bold text-purple-200/80">No scores recorded for this day yet.</div>';
-      }
+      renderModalResult(summaryEl, listEl, dk, res);
     } else {
       if (summaryEl) summaryEl.textContent = `${dk} · Unavailable`;
       if (listEl) {
@@ -1321,18 +1335,14 @@ const DailyLeaderboardUI = (() => {
   function bindModalEvents() {
     if (modalWired) return;
     modalWired = true;
-    const bind = (id, fn) => {
-      const el = document.getElementById(id);
-      if (el) el.addEventListener("click", fn);
-    };
-    bind("btnOpenDailyLeaderboard", () => openModal("today"));
-    bind("btnDailyRankFullModal", () => openModal("today"));
-    bind("btnCloseDailyLb", closeModal);
-    bind("dailyLbTabToday", () => loadModalTab("today", false));
-    bind("dailyLbTabYesterday", () => loadModalTab("yesterday", false));
-    bind("btnDailyLbRefresh", () => loadModalTab(activeTab, true));
-    bind("btnDailyRankSetName", promptSetNameForRanking);
-    bind("btnDailyLbSetName", promptSetNameForRanking);
+    bindClick("btnOpenDailyLeaderboard", () => openModal("today"));
+    bindClick("btnDailyRankFullModal", () => openModal("today"));
+    bindClick("btnCloseDailyLb", closeModal);
+    bindClick("dailyLbTabToday", () => loadModalTab("today", false));
+    bindClick("dailyLbTabYesterday", () => loadModalTab("yesterday", false));
+    bindClick("btnDailyLbRefresh", () => loadModalTab(activeTab, true));
+    bindClick("btnDailyRankSetName", promptSetNameForRanking);
+    bindClick("btnDailyLbSetName", promptSetNameForRanking);
     const modal = document.getElementById("dailyLeaderboardModal");
     if (modal) {
       modal.addEventListener("click", (e) => {
@@ -1348,9 +1358,8 @@ const DailyLeaderboardUI = (() => {
     renderRowsHtml,
     prefetchToday,
     syncAndLoadForScoreboard,
-    openModal,
     closeModal,
-    bindModalEvents,
-    updateLobbyBadgeFromCache
+    bindModalEvents
   };
 })();
+window.DailyLeaderboardUI = DailyLeaderboardUI;

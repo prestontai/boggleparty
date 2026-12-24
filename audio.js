@@ -95,11 +95,8 @@
         return buf;
       }
 
-      // Addicting flow-state acoustic SFX engine (Balatro/Candy Crush combo pitch escalation + Boggle Party tactile marimba/wood balance)
+      // Addicting flow-state acoustic SFX engine (Poggle Party tactile marimba/wood balance)
       const SWIPE_SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
-      let rapidComboStep = 0;
-      let lastValidAt = 0;
-      const COMBO_WINDOW_MS = 750; // Consecutive valid words within 0.75s transpose up 1 semitone each (capped +7)
 
       function playSwipePip(freq, stepIdx, vol = 0.85, isUpstroke = false, warm = false) {
         const c = ensureCtx();
@@ -267,19 +264,14 @@
       const CHIME_MODE_KEY = "poggle_chime_mode_v1";
       let chimeMode = "chord"; // chord (default: steady C-major chord) | minimal (monotone key taps + monotone pop)
       try {
-        const savedChime = localStorage.getItem(CHIME_MODE_KEY);
-        if (savedChime === "minimal") {
+        if (localStorage.getItem(CHIME_MODE_KEY) === "minimal") {
           chimeMode = "minimal";
-        } else if (savedChime === "chord" || savedChime === "static" || savedChime === "streak") {
-          chimeMode = "chord";
         }
       } catch (_) {}
 
       function setChimeMode(mode) {
         const normalized = mode === "minimal" ? "minimal" : "chord";
         chimeMode = normalized;
-        rapidComboStep = 0;
-        lastValidAt = 0;
         try { localStorage.setItem(CHIME_MODE_KEY, normalized); } catch (_) {}
       }
 
@@ -395,8 +387,6 @@
       }
 
       function roundStart() {
-        rapidComboStep = 0;
-        lastValidAt = 0;
         // Warm Netflix-style low cinematic swell + bright start chime
         tone(110, 0.38, "sawtooth", 0.16, 0, 146.83);
         tone(440, 0.16, "triangle", 0.32, 0.12);
@@ -577,26 +567,36 @@
       }
 
       return {
-        trigger,
-        isEnabled: () => true
+        trigger
       };
     })();
 
     // =========================================================================
-    // 3B. 8-CLIP BRITISH VOICEOVER ENGINE (SINGLE-CHANNEL QUEUE + DUCKING + FALLBACK)
+    // 3B. 23-CLIP BRITISH VOICEOVER ENGINE (LAZY MP3 + SINGLE-CHANNEL QUEUE + DUCKING)
     // =========================================================================
     const VoiceoverEngine = (() => {
       let enabled = true;
       let clipAudioCtx = null;
       const clipBuffers = new Map();
+      const clipFetchPromises = new Map();
       let activeSource = null;
       let activePriority = 0;
-      let ukFemaleVoice = null;
-      let activeUtterance = null;
       let lastCooldownAt = Object.create(null);
       let roundFiredOnce = new Set();
-      let embeddedInitPromise = null;
-      let cachedLoadPromise = null;
+      let corePreloadPromise = null;
+      let mpPreloadPromise = null;
+
+      const AUDIO_CLIP_BASE = "./audio/";
+      const CORE_CLIP_KEYS = [
+        "round_start", "thirty_sec", "ten_sec", "times_up",
+        "streak_3", "streak_4", "streak_5", "streak_6", "streak_7",
+        "big_word", "huge_word", "new_high"
+      ];
+      const MP_CLIP_KEYS = [
+        "mp_round_start", "mp_rematch_start", "mp_take_lead", "mp_lost_lead",
+        "mp_thirty_close", "mp_win", "mp_win_close", "mp_tie",
+        "mp_close_second", "mp_win_uniques", "mp_win_streak"
+      ];
 
       // 23-clip cue sheet (12 core + 11 multiplayer cues) with strict 0.75s rapid-streak tiers & long-word callouts
       const CUE_SHEET = {
@@ -636,22 +636,6 @@
         return clipAudioCtx;
       }
 
-      const AUDIO_CLIP_BASE = "./audio/";
-      const CORE_CLIP_KEYS = [
-        "round_start", "thirty_sec", "ten_sec", "times_up",
-        "streak_3", "streak_4", "streak_5", "streak_6", "streak_7",
-        "big_word", "huge_word", "new_high"
-      ];
-      const MP_CLIP_KEYS = [
-        "mp_round_start", "mp_rematch_start", "mp_take_lead", "mp_lost_lead",
-        "mp_thirty_close", "mp_win", "mp_win_close", "mp_tie",
-        "mp_close_second", "mp_win_uniques", "mp_win_streak"
-      ];
-      const clipFetchPromises = new Map();
-      let corePreloadPromise = null;
-      let mpPreloadPromise = null;
-      let userClearedClips = false;
-
       function unlock() {
         const ctx = getAudioCtx();
         if (!ctx) return;
@@ -662,28 +646,7 @@
           src.connect(ctx.destination);
           src.start(0);
         } catch (_) {}
-        if (!enabled) return;
-        loadCachedClips();
-        if (!userClearedClips) preloadPack("core");
-      }
-
-      function pickUkFemaleVoice() {
-        if (!("speechSynthesis" in window)) return null;
-        const voices = window.speechSynthesis.getVoices() || [];
-        if (!voices.length) return null;
-        const gb = voices.filter(v => /^en[-_]GB/i.test(v.lang));
-        if (gb.length) {
-          const female = gb.find(v => /google uk english female|sonia|libby|martha|serena|kate|amy|emma|hazel|susan/i.test(v.name));
-          ukFemaleVoice = female || gb[0];
-        } else {
-          ukFemaleVoice = voices.find(v => /^en/i.test(v.lang)) || null;
-        }
-        return ukFemaleVoice;
-      }
-
-      if ("speechSynthesis" in window) {
-        pickUkFemaleVoice();
-        window.speechSynthesis.onvoiceschanged = pickUkFemaleVoice;
+        if (enabled) preloadPack("core");
       }
 
       function loadClip(key) {
@@ -699,7 +662,6 @@
             const arr = await resp.arrayBuffer();
             const buf = await ctx.decodeAudioData(arr);
             if (!clipBuffers.has(key)) clipBuffers.set(key, buf);
-            updateClipStatus();
             return clipBuffers.get(key) || buf;
           } catch (_) {
             return null;
@@ -711,76 +673,31 @@
         return p;
       }
 
+      function preloadKeys(keys) {
+        return (async () => {
+          for (let i = 0; i < keys.length; i++) {
+            await loadClip(keys[i]);
+            if (i < keys.length - 1) await new Promise((r) => setTimeout(r, 0));
+          }
+        })();
+      }
+
       function preloadPack(pack = "core") {
-        if (userClearedClips && pack !== "all") return Promise.resolve();
         if (pack === "all") {
-          return Promise.all([
-            userClearedClips ? Promise.resolve() : preloadPack("core"),
-            userClearedClips ? Promise.resolve() : preloadPack("multiplayer")
-          ]).then(() => undefined);
+          return Promise.all([preloadPack("core"), preloadPack("multiplayer")]).then(() => undefined);
         }
         if (pack === "multiplayer") {
           if (mpPreloadPromise) return mpPreloadPromise;
-          mpPreloadPromise = (async () => {
-            try {
-              for (let i = 0; i < MP_CLIP_KEYS.length; i++) {
-                if (userClearedClips) return;
-                await loadClip(MP_CLIP_KEYS[i]);
-                if (i < MP_CLIP_KEYS.length - 1) await new Promise((r) => setTimeout(r, 0));
-              }
-            } finally {
-              if (!MP_CLIP_KEYS.every(k => clipBuffers.has(k))) mpPreloadPromise = null;
-            }
-          })();
+          mpPreloadPromise = preloadKeys(MP_CLIP_KEYS).finally(() => {
+            if (!MP_CLIP_KEYS.every(k => clipBuffers.has(k))) mpPreloadPromise = null;
+          });
           return mpPreloadPromise;
         }
         if (corePreloadPromise) return corePreloadPromise;
-        corePreloadPromise = (async () => {
-          try {
-            for (let i = 0; i < CORE_CLIP_KEYS.length; i++) {
-              if (userClearedClips) return;
-              await loadClip(CORE_CLIP_KEYS[i]);
-              if (i < CORE_CLIP_KEYS.length - 1) await new Promise((r) => setTimeout(r, 0));
-            }
-          } finally {
-            if (!CORE_CLIP_KEYS.every(k => clipBuffers.has(k))) corePreloadPromise = null;
-          }
-        })();
+        corePreloadPromise = preloadKeys(CORE_CLIP_KEYS).finally(() => {
+          if (!CORE_CLIP_KEYS.every(k => clipBuffers.has(k))) corePreloadPromise = null;
+        });
         return corePreloadPromise;
-      }
-
-      function initEmbeddedClips() {
-        return preloadPack("all");
-      }
-
-      async function loadFiles(fileList) {
-        const ctx = getAudioCtx();
-        if (!ctx || !fileList || !fileList.length) return;
-        let loaded = 0;
-        for (const file of Array.from(fileList)) {
-          try {
-            const arr = await file.arrayBuffer();
-            const buf = await ctx.decodeAudioData(arr);
-            const stem = file.name.replace(/\.[^.]+$/, "").toLowerCase().replace(/_64k$/, "");
-            clipBuffers.set(stem, buf);
-            await saveClipToDb(stem, arr);
-            loaded++;
-          } catch (_) {}
-        }
-        if (loaded > 0) {
-          updateClipStatus();
-          renderCueStudioList();
-          playAnyClip();
-        }
-      }
-
-      function updateClipStatus() {
-        const el = document.getElementById("lobbyVoiceStatus");
-        if (!el) return;
-        if (clipBuffers.size > 0) {
-          el.textContent = `${clipBuffers.size}/${Object.keys(CUE_SHEET).length} British voice clips loaded (single-channel + SFX ducking active).`;
-          el.classList.add("text-emerald-300");
-        }
       }
 
       function stopActive() {
@@ -788,7 +705,6 @@
           try { activeSource.onended = null; activeSource.stop(); } catch (_) {}
           activeSource = null;
         }
-        try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (_) {}
         activePriority = 0;
         AudioEngine.setDucking(false);
       }
@@ -796,7 +712,7 @@
       function playBuffer(buf, priority) {
         const ctx = getAudioCtx();
         if (!ctx || !buf) return false;
-        if (activeSource && priority < activePriority) return true; // Lower priority yields to higher active clip
+        if (activeSource && priority < activePriority) return true;
         stopActive();
         try {
           const src = ctx.createBufferSource();
@@ -820,51 +736,6 @@
         } catch (_) {
           AudioEngine.setDucking(false);
           return false;
-        }
-      }
-
-      function speakFallback(text, priority, sfxFallbackFn) {
-        if (!("speechSynthesis" in window)) {
-          if (sfxFallbackFn) sfxFallbackFn();
-          return;
-        }
-        const synth = window.speechSynthesis;
-        const v = ukFemaleVoice || pickUkFemaleVoice();
-        if (!v) {
-          if (sfxFallbackFn) sfxFallbackFn();
-          return;
-        }
-        const run = () => {
-          try {
-            if (synth.paused) synth.resume();
-            const u = new SpeechSynthesisUtterance(text);
-            u.voice = v;
-            u.lang = v.lang || "en-GB";
-            u.rate = 1.06;
-            u.pitch = 1.04;
-            u.volume = 0.65;
-            let started = false;
-            u.onstart = () => { started = true; AudioEngine.setDucking(true); };
-            u.onend = () => { AudioEngine.setDucking(false); };
-            u.onerror = () => { AudioEngine.setDucking(false); if (sfxFallbackFn) sfxFallbackFn(); };
-            activeUtterance = u;
-            synth.speak(u);
-            setTimeout(() => {
-              if (!started && !synth.speaking && !synth.pending && sfxFallbackFn) {
-                sfxFallbackFn();
-              }
-            }, 350);
-          } catch (_) {
-            if (sfxFallbackFn) sfxFallbackFn();
-          }
-        };
-        if (synth.speaking || synth.pending) {
-          if (priority >= 3) {
-            synth.cancel();
-            setTimeout(run, 50);
-          }
-        } else {
-          run();
         }
       }
 
@@ -893,21 +764,14 @@
           playBuffer(buf, spec.priority);
           return;
         }
-        if (!userClearedClips) {
-          const reqAt = Date.now();
-          loadClip(cueKey).then((loadedBuf) => {
-            if (loadedBuf && enabled && (Date.now() - reqAt) <= 450) {
-              playBuffer(loadedBuf, spec.priority);
-            } else if (!loadedBuf && enabled) {
-              speakFallback(spec.text, spec.priority, sfxFallbackFn);
-            } else if (sfxFallbackFn && enabled) {
-              sfxFallbackFn();
-            }
-          });
-          return;
-        }
-        // Fallback when user cleared built-in clips: en-GB female speechSynthesis -> Web Audio fanfare
-        speakFallback(spec.text, spec.priority, sfxFallbackFn);
+        const reqAt = Date.now();
+        loadClip(cueKey).then((loadedBuf) => {
+          if (loadedBuf && enabled && (Date.now() - reqAt) <= 450) {
+            playBuffer(loadedBuf, spec.priority);
+          } else if (sfxFallbackFn && enabled) {
+            sfxFallbackFn();
+          }
+        });
       }
 
       function onWordFound(word, streak) {
@@ -929,361 +793,16 @@
         }
       }
 
-      function playAnyClip() {
-        const all = Array.from(clipBuffers.values());
-        if (all.length) {
-          return playBuffer(all[Math.floor(Math.random() * all.length)], 2);
-        }
-        return false;
-      }
-
-      function speak() {}
-
-      // ---- IndexedDB cache so generated/recorded clips persist on phone ----
-      const DB_NAME = "poggle_uk_voice_db";
-      const STORE_NAME = "clips";
-
-      function openDb() {
-        return new Promise((resolve) => {
-          try {
-            if (!window.indexedDB) return resolve(null);
-            const req = indexedDB.open(DB_NAME, 1);
-            req.onupgradeneeded = () => {
-              const db = req.result;
-              if (!db.objectStoreNames.contains(STORE_NAME)) {
-                db.createObjectStore(STORE_NAME);
-              }
-            };
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => resolve(null);
-          } catch (_) {
-            resolve(null);
-          }
-        });
-      }
-
-      async function saveClipToDb(key, arrayBuffer) {
-        const db = await openDb();
-        if (!db) return;
-        return new Promise((resolve) => {
-          try {
-            const tx = db.transaction(STORE_NAME, "readwrite");
-            tx.objectStore(STORE_NAME).put(arrayBuffer.slice(0), key);
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => resolve();
-          } catch (_) { resolve(); }
-        });
-      }
-
-      function loadCachedClips() {
-        if (cachedLoadPromise) return cachedLoadPromise;
-        cachedLoadPromise = (async () => {
-          const db = await openDb();
-          if (!db) return;
-          return new Promise((resolve) => {
-            try {
-              const tx = db.transaction(STORE_NAME, "readonly");
-              const store = tx.objectStore(STORE_NAME);
-              const req = store.openCursor();
-              const entries = [];
-              req.onsuccess = async (e) => {
-                const cur = e.target.result;
-                if (cur) {
-                  entries.push([cur.key, cur.value]);
-                  cur.continue();
-                } else {
-                  const ctx = getAudioCtx();
-                  if (ctx && entries.length) {
-                    for (const [k, ab] of entries) {
-                      try {
-                        const buf = await ctx.decodeAudioData(ab.slice(0));
-                        clipBuffers.set(k, buf);
-                      } catch (_) {}
-                    }
-                    updateClipStatus();
-                    renderCueStudioList();
-                  }
-                  resolve();
-                }
-              };
-              req.onerror = () => resolve();
-            } catch (_) { resolve(); }
-          });
-        })();
-        return cachedLoadPromise;
-      }
-
-      async function clearAllClips() {
-        userClearedClips = true;
-        corePreloadPromise = null;
-        mpPreloadPromise = null;
-        clipFetchPromises.clear();
-        clipBuffers.clear();
-        const db = await openDb();
-        if (db) {
-          try {
-            const tx = db.transaction(STORE_NAME, "readwrite");
-            tx.objectStore(STORE_NAME).clear();
-          } catch (_) {}
-        }
-        const el = document.getElementById("lobbyVoiceStatus");
-        if (el) {
-          el.textContent = `Cleared saved clips. Generate ${Object.keys(CUE_SHEET).length} UK clips, record on mic, or upload .mp3/.wav.`;
-          el.classList.remove("text-emerald-300");
-        }
-        renderCueStudioList();
-      }
-
-      // ---- Convert 24kHz 16-bit mono PCM (Gemini TTS output) to WAV ArrayBuffer ----
-      function pcmToWavArrayBuffer(pcmBytes, sampleRate = 24000) {
-        const wavLen = 44 + pcmBytes.length;
-        const buf = new ArrayBuffer(wavLen);
-        const view = new DataView(buf);
-        const writeStr = (off, str) => {
-          for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
-        };
-        writeStr(0, "RIFF");
-        view.setUint32(4, 36 + pcmBytes.length, true);
-        writeStr(8, "WAVE");
-        writeStr(12, "fmt ");
-        view.setUint32(16, 16, true);
-        view.setUint16(20, 1, true); // PCM
-        view.setUint16(22, 1, true); // Mono
-        view.setUint32(24, sampleRate, true);
-        view.setUint32(28, sampleRate * 2, true);
-        view.setUint16(32, 2, true);
-        view.setUint16(34, 16, true);
-        writeStr(36, "data");
-        view.setUint32(40, pcmBytes.length, true);
-        new Uint8Array(buf, 44).set(pcmBytes);
-        return buf;
-      }
-
-      const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-
-      async function countdownWait(sec, label, onProgress) {
-        for (let s = sec; s > 0; s--) {
-          if (onProgress) onProgress(`${label} (${s}s)…`);
-          await sleep(1000);
-        }
-      }
-
-      async function generateSingleClipWithRetry(cleanKey, voiceName, k, labelPrefix, onProgress) {
-        const ctx = getAudioCtx();
-        if (!ctx) throw new Error("AudioContext unavailable.");
-        const phrase = CUE_SHEET[k].text;
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(cleanKey)}`;
-        const style = "Speak cheerfully and briskly in a crisp, warm British woman's game-show host accent (Southern English RP): ";
-
-        for (let attempt = 1; attempt <= 4; attempt++) {
-          if (onProgress) onProgress(`${labelPrefix} "${phrase}"…`);
-          const resp = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: style + phrase }] }],
-              generationConfig: {
-                responseModalities: ["AUDIO"],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: voiceName || "Aoede" }
-                  }
-                }
-              }
-            })
-          });
-
-          if (resp.status === 429) {
-            const errTxt = await resp.text().catch(() => "");
-            // Check if it's a daily quota exhaustion vs per-minute RPM limit
-            if (/per day|daily|RPD/i.test(errTxt) && attempt >= 2) {
-              throw new Error("Daily free-tier TTS quota reached — already generated clips are saved! You can record the rest on mic or resume tomorrow.");
-            }
-            const m = errTxt.match(/"retryDelay"\s*:\s*"(\d+)s"/i) || errTxt.match(/retry in (\d+)/i);
-            const waitSec = m ? Math.min(65, Math.max(15, Number(m[1]) + 2)) : 22;
-            await countdownWait(waitSec, `Rate limit hit — auto-retrying ${labelPrefix}`, onProgress);
-            continue;
-          }
-
-          if (!resp.ok) {
-            const errTxt = await resp.text().catch(() => "");
-            throw new Error(`API error ${resp.status}: ${errTxt.slice(0, 120) || "Check your API key"}`);
-          }
-
-          const json = await resp.json();
-          const parts = (json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts) || [];
-          const audioPart = parts.find(p => p.inlineData && p.inlineData.data);
-          if (!audioPart) throw new Error(`No audio returned for ${k}`);
-
-          const b64 = audioPart.inlineData.data;
-          const bin = atob(b64);
-          const bytes = new Uint8Array(bin.length);
-          for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
-
-          const mime = (audioPart.inlineData.mimeType || "").toLowerCase();
-          const wavAb = mime.includes("wav") ? bytes.buffer : pcmToWavArrayBuffer(bytes, 24000);
-          await saveClipToDb(k, wavAb);
-          const decoded = await ctx.decodeAudioData(wavAb.slice(0));
-          clipBuffers.set(k, decoded);
-          updateClipStatus();
-          renderCueStudioList();
-          return;
-        }
-        throw new Error(`Still rate-limited on "${phrase}". Already generated clips are safely saved—wait a minute and tap Generate again to finish the rest!`);
-      }
-
-      async function generateAllWithGemini(apiKey, voiceName, onProgress) {
-        const cleanKey = (apiKey || "").trim();
-        if (!cleanKey) throw new Error("Paste your Gemini API key first.");
-
-        const allKeys = Object.keys(CUE_SHEET);
-        const missingKeys = allKeys.filter(k => !clipBuffers.has(k));
-        if (!missingKeys.length) {
-          if (onProgress) onProgress(`All ${allKeys.length} clips are already saved on your phone! Tap Clear if you want to regenerate them.`);
-          return;
-        }
-
-        for (let i = 0; i < missingKeys.length; i++) {
-          const k = missingKeys[i];
-          const doneCount = allKeys.length - missingKeys.length + i + 1;
-          await generateSingleClipWithRetry(cleanKey, voiceName, k, `Generating ${doneCount}/${allKeys.length}:`, onProgress);
-          // Pace requests to stay under Gemini TTS free-tier RPM limits (~3 RPM -> ~21s spacing after first 2)
-          if (i < missingKeys.length - 1) {
-            const paceSec = i >= 1 ? 21 : 3;
-            await countdownWait(paceSec, `Saved ${doneCount}/${allKeys.length} · pacing to avoid rate limit`, onProgress);
-          }
-        }
-        updateClipStatus();
-      }
-
-      // ---- 1-Tap Phone Mic Recorder for any cue ----
-      let mediaRecorder = null;
-      let recordingKey = null;
-      let recChunks = [];
-
-      async function toggleRecordCue(key) {
-        if (mediaRecorder && mediaRecorder.state === "recording") {
-          mediaRecorder.stop();
-          return;
-        }
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          const st = document.getElementById("studioGenStatus");
-          if (st) st.textContent = "Microphone recording isn't available in this browser view—try the Gemini API key generator or Upload.";
-          return;
-        }
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          recChunks = [];
-          recordingKey = key;
-          mediaRecorder = new MediaRecorder(stream);
-          mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
-          mediaRecorder.onstop = async () => {
-            const recKey = recordingKey;
-            stream.getTracks().forEach(t => t.stop());
-            const blob = new Blob(recChunks, { type: (mediaRecorder && mediaRecorder.mimeType) || "audio/webm" });
-            const ab = await blob.arrayBuffer();
-            const ctx = getAudioCtx();
-            if (ctx && recKey) {
-              try {
-                const decoded = await ctx.decodeAudioData(ab.slice(0));
-                clipBuffers.set(recKey, decoded);
-                await saveClipToDb(recKey, ab);
-                updateClipStatus();
-                playBuffer(decoded, 3);
-              } catch (_) {}
-            }
-            recordingKey = null;
-            mediaRecorder = null;
-            renderCueStudioList();
-          };
-          mediaRecorder.start();
-          renderCueStudioList();
-        } catch (_) {
-          const st = document.getElementById("studioGenStatus");
-          if (st) st.textContent = "Microphone permission was blocked. Use the Gemini API key generator or Upload .mp3/.wav.";
-        }
-      }
-
-      function renderCueStudioList() {
-        const box = document.getElementById("cueListContainer");
-        if (!box) return;
-        box.innerHTML = Object.entries(CUE_SHEET).map(([key, spec]) => {
-          const has = clipBuffers.has(key);
-          const isRec = recordingKey === key;
-          return `
-            <div class="flex items-center justify-between gap-2 rounded-lg border ${has ? "border-emerald-500/35 bg-emerald-500/10" : "border-white/10 bg-[#170b42]"} px-2.5 py-1.5">
-              <div class="min-w-0">
-                <div class="text-[11px] font-extrabold ${has ? "text-emerald-200" : "text-slate-200"} truncate">${spec.text}</div>
-                <div class="text-[10px] text-slate-400">${key}${has ? " · ready" : ""}</div>
-              </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <button data-cue-play="${key}" class="rounded border border-white/10 bg-white/5 px-1.5 py-1 text-[10px] font-bold text-slate-200 hover:bg-white/15" title="Preview">▶</button>
-                <button data-cue-gen="${key}" class="rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-500/25" title="Generate this 1 clip via Gemini">✨</button>
-                <button data-cue-rec="${key}" class="rounded border ${isRec ? "border-red-400 bg-red-600 text-white" : "border-white/10 bg-white/5 text-slate-200 hover:bg-white/15"} px-1.5 py-1 text-[10px] font-bold" title="Record on mic">${isRec ? "⏹" : "🎙️"}</button>
-              </div>
-            </div>
-          `;
-        }).join("");
-
-        box.querySelectorAll("[data-cue-play]").forEach(btn => {
-          btn.addEventListener("click", async () => {
-            unlock();
-            const k = btn.dataset.cuePlay;
-            if (!clipBuffers.has(k) && !userClearedClips) {
-              await loadClip(k);
-            }
-            const buf = clipBuffers.get(k);
-            if (buf) playBuffer(buf, 4);
-            else triggerCue(k, () => AudioEngine.streakStinger(3));
-          });
-        });
-        box.querySelectorAll("[data-cue-gen]").forEach(btn => {
-          btn.addEventListener("click", async () => {
-            unlock();
-            const k = btn.dataset.cueGen;
-            const keyEl = document.getElementById("inputGeminiKey");
-            const voiceEl = document.getElementById("selGeminiVoice");
-            const st = document.getElementById("studioGenStatus");
-            btn.disabled = true;
-            try {
-              await generateSingleClipWithRetry(keyEl ? keyEl.value.trim() : "", voiceEl ? voiceEl.value : "Aoede", k, `Generating [${k}]:`, (m) => {
-                if (st) { st.textContent = m; st.className = "text-[11px] text-cyan-300"; }
-              });
-              if (st) { st.textContent = `Saved "${CUE_SHEET[k].text}"!`; st.className = "text-[11px] text-emerald-300 font-bold"; }
-              const buf = clipBuffers.get(k);
-              if (buf) playBuffer(buf, 4);
-            } catch (err) {
-              if (st) { st.textContent = err && err.message ? err.message : "Failed to generate clip."; st.className = "text-[11px] text-rose-400"; }
-            } finally {
-              btn.disabled = false;
-            }
-          });
-        });
-        box.querySelectorAll("[data-cue-rec]").forEach(btn => {
-          btn.addEventListener("click", () => toggleRecordCue(btn.dataset.cueRec));
-        });
-      }
-
       return {
-        speak,
         unlock,
         resetRound,
         triggerCue,
         onWordFound,
         loadClip,
         preloadPack,
-        initEmbeddedClips,
-        loadCachedClips,
-        loadFiles,
-        clearAllClips,
-        generateAllWithGemini,
-        renderCueStudioList,
-        playAnyClip,
         getCueKeys: () => Object.keys(CUE_SHEET),
         getLoadedCount: () => clipBuffers.size,
-        hasClips: () => clipBuffers.size > 0,
         setEnabled: (v) => { enabled = !!v; if (!enabled) stopActive(); else unlock(); },
         isEnabled: () => enabled
       };
     })();
-

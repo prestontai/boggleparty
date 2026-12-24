@@ -215,7 +215,6 @@
       const targetLong = size === 4 ? 8 : size === 5 ? 20 : 35;
 
       let bestBoard = null;
-      let bestSolved = null;
       let bestScore = -1e9;
 
       for (let attempt = 0; attempt < 55; attempt++) {
@@ -234,7 +233,6 @@
         if (score > bestScore) {
           bestScore = score;
           bestBoard = candidate;
-          bestSolved = solved;
         }
       }
       if (!bestBoard) {
@@ -272,52 +270,60 @@
       return { board: board36, solved };
     }
 
+    const SURVIVAL_DIR_ORDER = ["up", "right", "down", "left"];
+
     function expandSurvivalCenterOut(board36, currentStage, minLen) {
       const next = board36.slice();
       const newIndices = [];
-      const nextStage = currentStage === 4 ? 5 : 6;
-      if (currentStage === 4) {
-        // Stage 1 (4x4 centered at rows 1..4, cols 1..4) -> Stage 2 (5x5: rows 0..4, cols 0..4)
-        for (let r = 0; r <= 4; r++) {
-          for (let c = 0; c <= 4; c++) {
-            const idx = r * 6 + c;
-            if (!next[idx]) {
-              next[idx] = pickWeightedSurvivalLetter(next);
-              newIndices.push(idx);
-            }
-          }
-        }
-      } else {
-        // Stage 2 (5x5) -> Stage 3 (full 6x6)
-        for (let idx = 0; idx < 36; idx++) {
-          if (!next[idx]) {
-            next[idx] = pickWeightedSurvivalLetter(next);
-            newIndices.push(idx);
+      let minR = 6, maxR = -1, minC = 6, maxC = -1;
+      for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+          if (next[r * 6 + c]) {
+            if (r < minR) minR = r;
+            if (r > maxR) maxR = r;
+            if (c < minC) minC = c;
+            if (c > maxC) maxC = c;
           }
         }
       }
-      const repaired = repairDeadTiles(next, 6, minLen, new Set(newIndices));
-      return { board: repaired.board, solved: repaired.solved, nextStage, newIndices };
-    }
+      if (maxR < minR) { minR = 1; maxR = 4; minC = 1; maxC = 4; }
 
-    function swapRandomTilesInPlace(board, size, minLen, protectedSet, swapCount = 3) {
-      const candidates = [];
-      for (let i = 0; i < board.length; i++) {
-        if (board[i] && !protectedSet.has(i)) candidates.push(i);
+      const st = Math.max(1, Math.min(4, Number(currentStage) || 1));
+      const preferred = SURVIVAL_DIR_ORDER[st - 1];
+      const canExpand = (d) => {
+        if (d === "up") return minR > 0;
+        if (d === "right") return maxC < 5;
+        if (d === "down") return maxR < 5;
+        if (d === "left") return minC > 0;
+        return false;
+      };
+      const dir = canExpand(preferred) ? preferred : (SURVIVAL_DIR_ORDER.find(canExpand) || preferred);
+
+      const addCell = (r, c) => {
+        const idx = r * 6 + c;
+        if (!next[idx]) {
+          next[idx] = pickWeightedSurvivalLetter(next);
+          newIndices.push(idx);
+        }
+      };
+
+      if (dir === "up" && minR > 0) {
+        const r = minR - 1;
+        for (let c = minC; c <= maxC; c++) addCell(r, c);
+      } else if (dir === "right" && maxC < 5) {
+        const c = maxC + 1;
+        for (let r = minR; r <= maxR; r++) addCell(r, c);
+      } else if (dir === "down" && maxR < 5) {
+        const r = maxR + 1;
+        for (let c = minC; c <= maxC; c++) addCell(r, c);
+      } else if (dir === "left" && minC > 0) {
+        const c = minC - 1;
+        for (let r = minR; r <= maxR; r++) addCell(r, c);
       }
-      for (let i = candidates.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-      }
-      const swapped = candidates.slice(0, Math.min(swapCount, candidates.length));
-      const next = board.slice();
-      swapped.forEach(idx => {
-        let ch = pickWeightedSurvivalLetter(next);
-        if (ch === next[idx]) ch = pickWeightedSurvivalLetter(next);
-        next[idx] = ch;
-      });
-      const repaired = repairDeadTiles(next, size, minLen);
-      return { board: repaired.board, solved: repaired.solved, swapped };
+
+      const nextStage = Math.min(5, st + 1);
+      const repaired = repairDeadTiles(next, 6, minLen, new Set(newIndices));
+      return { board: repaired.board, solved: repaired.solved, nextStage, newIndices, direction: dir };
     }
 
     function solveBoard(grid, size, minLen) {
@@ -368,13 +374,6 @@
 
     function basePoints(word) {
       return Math.max(1, word.length - 2);
-    }
-
-    function survivalBoost(word) {
-      if (word.length <= 3) return 2;
-      if (word.length === 4) return 3;
-      if (word.length === 5) return 4;
-      return 5;
     }
 
     function isAdjacent(a, b, size) {

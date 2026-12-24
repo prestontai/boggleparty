@@ -1,17 +1,5 @@
 :root {
-      --pp-sky-top: #62d0ff;
-      --pp-sky-mid: #39a3ff;
-      --pp-sky-bot: #7288ff;
       --pp-ink: #1e0338;
-      --pp-plum-dark: #2d0854;
-      --pp-plum-card: #340a5e;
-      --pp-plum-soft: #431270;
-      --pp-pink: #ff2e93;
-      --pp-yellow: #ffe600;
-      --pp-mint: #32f58c;
-      --pp-mint-edge: #0c7e40;
-      --pp-tile-top: #4b0d82;
-      --pp-tile-bot: #34065e;
       --pp-tile-edge: #21033d;
     }
 
@@ -107,6 +95,7 @@
     }
     #boardGrid {
       container-type: inline-size;
+      touch-action: none;
     }
     #boardGrid[data-grid="4"] .poggle-tile { font-size: clamp(3.1rem, 22.5cqw, 5.8rem); }
     #boardGrid[data-grid="4"] .poggle-tile[data-qu="1"] { font-size: clamp(2.05rem, 14.8cqw, 3.9rem); letter-spacing: -0.04em; }
@@ -117,11 +106,6 @@
 
     h1, h2, .font-display {
       font-family: 'Fredoka', 'Nunito', sans-serif;
-    }
-    .poggle-tile {
-      font-family: 'Fredoka', 'Nunito', sans-serif;
-      font-weight: 700;
-      letter-spacing: 0em;
     }
 
     /* Deep Plum Poggle Party Card & Button Style */
@@ -199,6 +183,9 @@
 
     /* Deep Midnight Indigo 3D Poggle Tiles -> Crisp Ice-Cyan when Swiping (zero G/Y/R overlap) */
     .poggle-tile {
+      font-family: 'Fredoka', 'Nunito', sans-serif;
+      font-weight: 700;
+      letter-spacing: 0em;
       background: linear-gradient(180deg, #2d1c4f 0%, #22143e 65%, #1a0f32 100%);
       color: #eae8f5;
       border: 3px solid #0e071f;
@@ -213,7 +200,6 @@
       user-select: none;
       -webkit-user-select: none;
       -webkit-touch-callout: none;
-      -webkit-tap-highlight-color: transparent;
       cursor: pointer;
       position: relative;
       z-index: 2;
@@ -225,6 +211,14 @@
         transform: translateY(-1.5px);
         filter: brightness(1.08);
       }
+    }
+
+    .poggle-tile.tile-new {
+      animation: tileFlipIn 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow:
+        0 5px 0 var(--pp-tile-edge),
+        0 0 22px rgba(255, 230, 0, 0.9),
+        inset 0 3px 0 rgba(255, 255, 255, 0.45);
     }
 
     .poggle-tile.selected {
@@ -284,14 +278,6 @@
       pointer-events: none;
       user-select: none;
       -webkit-user-select: none;
-    }
-
-    .poggle-tile.tile-new {
-      animation: tileFlipIn 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-      box-shadow:
-        0 5px 0 var(--pp-tile-edge),
-        0 0 22px rgba(255, 230, 0, 0.9),
-        inset 0 3px 0 rgba(255, 255, 255, 0.45);
     }
 
     .poggle-tile.tile-swap-warn {
@@ -392,10 +378,6 @@
       box-shadow: 0 3px 0 var(--pp-ink), 0 0 16px rgba(255, 46, 147, 0.55);
     }
 
-    #boardGrid {
-      touch-action: none;
-    }
-
     /* Podium rising bars */
     .podium-card {
       border: 3px solid var(--pp-ink);
@@ -427,7 +409,7 @@
     }
 
     /* =====================================================================
-       SEASONAL THEMES: Spring (Mar), Summer (Jun), Fall (Sep), Halloween (Oct), Christmas (Dec)
+       SEASONAL THEMES: CNY (Feb), Spring (Mar), Summer (Jun), Fall (Sep), Halloween (Oct), Thanksgiving (Nov), Christmas (Dec)
        ===================================================================== */
 
     /* 🌸 SPRING (March) — Cherry Blossom & Fresh Meadow */
@@ -542,7 +524,6 @@
       border: 5px solid #ffffff;
       box-shadow: 0 6px 18px rgba(22, 99, 58, 0.22), 0 0 16px rgba(255, 255, 255, 0.85);
     }
-/* Bright Glossy Candy-Apple Red & Cheerful Holly Green 3D Tiles on Pure White Snow */
 /* =====================================================================
        WHIMSICAL SEASONAL AMBIENT ANIMATIONS (GPU-friendly, pointer-events: none)
        ===================================================================== */
@@ -840,7 +821,7 @@
       filter: grayscale(0.25);
     }
 
-    /* Static HUD timer & feedback colors (avoid mid-round Tailwind CDN class mutations) */
+    /* Static HUD timer & feedback colors (avoid mid-round utility class mutations) */
     .hud-timer-normal { color: #ffffff; }
     .hud-timer-warn { color: #ffe600; }
     .hud-timer-urgent { color: #fda4af; }

@@ -1,16 +1,7 @@
 // Live Party Rooms UI controller (QR hosting/scanning, invite links, auth gate, room sync)
 const LiveRoomController = (() => {
-  const MAX_PLAYERS = 10; // Human player cap (independent of MAX_BOTS = 3, up to 13 total in a lobby)
-  const MAX_BOTS = 3;
+  const { MAX_PLAYERS, MAX_BOTS, VALID_ROOM_CODE_RX, VALID_WORD_RX, LIVE_REACTIONS } = PP_CONST;
   const ACTIVE_ROOM_SESSION_KEY = "poggle_active_live_room_v1";
-  const VALID_ROOM_CODE_RX = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
-  const VALID_WORD_RX = /^[a-z]{3,24}$/;
-  const LIVE_REACTIONS = [
-    { id: "laugh", emoji: "😂", label: "Haha!" },
-    { id: "angry", emoji: "😡", label: "Grr!" },
-    { id: "smirk", emoji: "😏", label: "Smug!" },
-    { id: "tired", emoji: "🫩", label: "Exhausted!" }
-  ];
   const LIVE_REACTION_MAP = new Map(LIVE_REACTIONS.map(r => [r.id, r]));
 
   function saveActiveRoomSession(code) {
@@ -108,7 +99,7 @@ const LiveRoomController = (() => {
     }
     if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(4);
     if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
-    try { window.LiveParty.sendReaction(rn, nextId); } catch (_) {}
+    try { window.LiveParty.sendReaction(nextId); } catch (_) {}
     return nextId;
   }
 
@@ -117,6 +108,23 @@ const LiveRoomController = (() => {
     lastRoundSeed = "";
     lastRoundBoardNum = 0;
     currentRoundIsRematch = false;
+  }
+
+  function resetLiveRoundState({ clearCountdown = true, clearRoomCode = false, clearRoundNum = false, resetRematch = true } = {}) {
+    if (clearCountdown) {
+      const cdOv = document.getElementById("roundCountdownOverlay");
+      if (cdOv) cdOv.classList.add("hidden");
+      State.inCountdown = false;
+    }
+    State.isLiveRound = false;
+    if (clearRoomCode) State.liveRoomCode = "";
+    if (clearRoundNum) State.liveRoundNum = 0;
+    activeRoundKey = "";
+    localReactionState = { roundKey: "", reaction: "" };
+    peerWordsCache.clear();
+    if (resetRematch) resetRematchTracking();
+    if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
+    if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
   }
 
   function syncStarsStorageForRoom(roomCode) {
@@ -684,16 +692,7 @@ const LiveRoomController = (() => {
     if (lpState.lastError && !isInRoom() && State.isLiveRound) {
       clearTimers();
       clearActiveRoomSession();
-      const cdOv = document.getElementById("roundCountdownOverlay");
-      if (cdOv) cdOv.classList.add("hidden");
-      State.inCountdown = false;
-      State.isLiveRound = false;
-      State.liveRoomCode = "";
-      activeRoundKey = "";
-      localReactionState = { roundKey: "", reaction: "" };
-      resetRematchTracking();
-      if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
-      if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
+      resetLiveRoundState({ clearRoomCode: true });
       showScreen("lobby");
       if (typeof showUpdateToast === "function") showUpdateToast(lpState.lastError, true);
     }
@@ -778,16 +777,7 @@ const LiveRoomController = (() => {
       } else if (r.status === "lobby") {
         if ((State.screen === "game" || State.screen === "scoreboard") && State.isLiveRound && !isHost()) {
           clearTimers();
-          const cdOv = document.getElementById("roundCountdownOverlay");
-          if (cdOv) cdOv.classList.add("hidden");
-          State.inCountdown = false;
-          State.isLiveRound = false;
-          activeRoundKey = "";
-          localReactionState = { roundKey: "", reaction: "" };
-          resetRematchTracking();
-          peerWordsCache.clear();
-          if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
-          if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
+          resetLiveRoundState();
           showScreen("lobby");
           if (typeof showUpdateToast === "function") showUpdateToast("Host returned the room to Lobby.");
         }
@@ -1027,12 +1017,7 @@ const LiveRoomController = (() => {
 
   async function hostReturnToLobby() {
     if (!window.LiveParty || !isHost()) return;
-    State.isLiveRound = false;
-    activeRoundKey = "";
-    localReactionState = { roundKey: "", reaction: "" };
-    peerWordsCache.clear();
-    if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
-    if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
+    resetLiveRoundState({ clearCountdown: false, resetRematch: false });
     try { await window.LiveParty.returnToRoomLobby(); } catch (_) {}
   }
 
@@ -1040,20 +1025,9 @@ const LiveRoomController = (() => {
     stopScanner();
     clearTimers();
     clearActiveRoomSession();
-    const cdOv = document.getElementById("roundCountdownOverlay");
-    if (cdOv) cdOv.classList.add("hidden");
     const wasInGameOrBoard = State.screen === "game" || State.screen === "scoreboard";
-    State.inCountdown = false;
-    activeRoundKey = "";
-    localReactionState = { roundKey: "", reaction: "" };
-    peerWordsCache.clear();
-    State.isLiveRound = false;
-    State.liveRoomCode = "";
-    State.liveRoundNum = 0;
+    resetLiveRoundState({ clearCountdown: true, clearRoomCode: true, clearRoundNum: true, resetRematch: true });
     syncStarsStorageForRoom("");
-    resetRematchTracking();
-    if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
-    if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
     if (window.LiveParty) {
       try { await window.LiveParty.leaveRoom(); } catch (_) {}
     }
@@ -1101,28 +1075,11 @@ const LiveRoomController = (() => {
   function copyShareLink() {
     if (!window.LiveParty) return;
     const url = window.LiveParty.getShareUrl();
-    const done = () => showShareFeedback("Room link copied!");
+    const fail = () => showShareFeedback("Copy failed — share the 6-char room code instead.", true);
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      navigator.clipboard.writeText(url).then(done).catch(() => fallbackCopy(url, done));
+      navigator.clipboard.writeText(url).then(() => showShareFeedback("Room link copied!")).catch(fail);
     } else {
-      fallbackCopy(url, done);
-    }
-  }
-
-  function fallbackCopy(text, onDone) {
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-      onDone();
-    } catch (_) {
-      showShareFeedback("Copy failed — share the 6-char room code instead.", true);
+      fail();
     }
   }
 
@@ -1321,19 +1278,15 @@ const LiveRoomController = (() => {
   function wireEvents() {
     if (wired) return;
     wired = true;
-    const bind = (id, fn) => {
-      const el = document.getElementById(id);
-      if (el) el.addEventListener("click", fn);
-    };
 
-    bind("btnOpenPartyRoom", () => openModal());
-    bind("btnPartyOpenQr", () => openModal("host"));
-    bind("btnClosePartyRoom", closeModal);
+    bindClick("btnOpenPartyRoom", () => openModal());
+    bindClick("btnPartyOpenQr", () => openModal("host"));
+    bindClick("btnClosePartyRoom", closeModal);
     const modal = document.getElementById("partyRoomModal");
     if (modal) modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
 
-    bind("partyTabHost", () => setTab("host"));
-    bind("partyTabJoin", () => setTab("join"));
+    bindClick("partyTabHost", () => setTab("host"));
+    bindClick("partyTabJoin", () => setTab("join"));
 
     const visGroup = document.getElementById("roomVisibilityGroup");
     const visHint = document.getElementById("roomVisibilityHint");
@@ -1386,19 +1339,19 @@ const LiveRoomController = (() => {
       }
     };
 
-    bind("btnCreateLiveRoom", () => {
+    bindClick("btnCreateLiveRoom", () => {
       if (requireNameThen("Pick your name & avatar to host a Live Play room", createLiveRoomNow)) {
         createLiveRoomNow();
       }
     });
 
-    bind("btnCopyRoomLink", copyShareLink);
-    bind("btnNativeShareRoom", nativeShare);
-    bind("btnLeaveLiveRoom", () => requestLeaveRoom({ closePartyModal: true }));
-    bind("btnPartyLeaveBanner", () => requestLeaveRoom());
-    bind("menuBtnLeaveRoom", () => requestLeaveRoom());
-    bind("btnCancelLeaveRoom", closeLeaveConfirm);
-    bind("btnConfirmLeaveRoom", async () => {
+    bindClick("btnCopyRoomLink", copyShareLink);
+    bindClick("btnNativeShareRoom", nativeShare);
+    bindClick("btnLeaveLiveRoom", () => requestLeaveRoom({ closePartyModal: true }));
+    bindClick("btnPartyLeaveBanner", () => requestLeaveRoom());
+    bindClick("menuBtnLeaveRoom", () => requestLeaveRoom());
+    bindClick("btnCancelLeaveRoom", closeLeaveConfirm);
+    bindClick("btnConfirmLeaveRoom", async () => {
       const opts = pendingLeaveOpts || {};
       closeLeaveConfirm();
       await leaveCurrentRoom();
@@ -1411,12 +1364,12 @@ const LiveRoomController = (() => {
       });
     }
 
-    bind("btnStartQrScan", () => {
+    bindClick("btnStartQrScan", () => {
       if (scanning) stopScanner();
       else startScanner();
     });
-    bind("btnStopQrScan", stopScanner);
-    bind("btnRefreshOpenRooms", () => loadOpenRooms(true));
+    bindClick("btnStopQrScan", stopScanner);
+    bindClick("btnRefreshOpenRooms", () => loadOpenRooms(true));
 
     const openRoomsList = document.getElementById("openRoomsList");
     if (openRoomsList) {
@@ -1437,7 +1390,7 @@ const LiveRoomController = (() => {
         }
       });
     }
-    bind("btnJoinLiveRoom", () => {
+    bindClick("btnJoinLiveRoom", () => {
       attemptJoin(joinInput ? joinInput.value : "");
     });
 
@@ -1454,11 +1407,9 @@ const LiveRoomController = (() => {
   return {
     isInRoom,
     isHost,
-    openModal,
     closeModal,
     stopScanner,
     renderUI,
-    updateActionButtonsForRole,
     updateScoreboardButtons,
     getLiveRosterEntries,
     getScoreboardPlayers,
