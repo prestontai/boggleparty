@@ -1435,6 +1435,77 @@ def run_e2e_checks(base_url: str) -> None:
                 }"""
             )
             assert early_end_ok, "LiveRoomController.isRoomEndedEarly returned unexpected results"
+
+            cd_vo_ok = page.evaluate(
+                """() => new Promise((resolve) => {
+                  const tickOk = typeof AudioEngine.countdownTick === "function";
+                  if (!tickOk) return resolve({ ok: false, reason: "no_countdown_tick" });
+                  const origTrigger = VoiceoverEngine.triggerCue;
+                  const origRematch = LiveRoomController.isCurrentRoundRematch;
+                  const calls = [];
+                  try {
+                    VoiceoverEngine.triggerCue = (k) => { calls.push(k); };
+                    LiveRoomController.isCurrentRoundRematch = () => false;
+
+                    // 1) Live Play 3-2-1 countdown: voiceover fires immediately during overlay, NOT again on reveal
+                    startRound(false, {
+                      roomCode: "TEST99",
+                      boardNum: 1,
+                      roundSeed: "cd_test",
+                      gridSize: 4,
+                      minLen: 3,
+                      timerSec: 90,
+                      botCount: 1,
+                      botSkill: "sharp",
+                      isHost: true,
+                      revealAtMs: window.LiveParty.getServerNowMs() + 2800
+                    });
+                    const cdOv = document.getElementById("roundCountdownOverlay");
+                    const liveOverlayVisible = !!(State.inCountdown && cdOv && !cdOv.classList.contains("hidden"));
+                    const liveFiredDuringCd = calls.filter(c => c === "mp_round_start").length;
+                    if (typeof liveBeginActiveClockFn === "function") liveBeginActiveClockFn();
+
+                    setTimeout(() => {
+                      const liveFiredTotal = calls.filter(c => c === "mp_round_start").length;
+                      clearTimers();
+                      State.isLiveRound = false;
+                      showScreen("lobby");
+
+                      // 2) Single-player Party: NO countdown overlay, round_start still fires after 180ms
+                      calls.length = 0;
+                      State.config.mode = "party";
+                      State.config.playerCount = 1;
+                      startRound(false, null);
+                      const spInCountdown = State.inCountdown;
+                      const spOverlayHidden = !cdOv || cdOv.classList.contains("hidden");
+                      const spImmediateCalls = calls.length;
+
+                      setTimeout(() => {
+                        const spFiredRoundStart = calls.filter(c => c === "round_start").length;
+                        clearTimers();
+                        showScreen("lobby");
+                        VoiceoverEngine.triggerCue = origTrigger;
+                        LiveRoomController.isCurrentRoundRematch = origRematch;
+                        resolve({
+                          ok: liveOverlayVisible && liveFiredDuringCd === 1 && liveFiredTotal === 1
+                            && !spInCountdown && spOverlayHidden && spImmediateCalls === 0 && spFiredRoundStart === 1,
+                          liveOverlayVisible, liveFiredDuringCd, liveFiredTotal,
+                          spInCountdown, spOverlayHidden, spImmediateCalls, spFiredRoundStart,
+                          calls
+                        });
+                      }, 280);
+                    }, 280);
+                  } catch (e) {
+                    clearTimers();
+                    State.isLiveRound = false;
+                    showScreen("lobby");
+                    VoiceoverEngine.triggerCue = origTrigger;
+                    LiveRoomController.isCurrentRoundRematch = origRematch;
+                    resolve({ ok: false, reason: String(e) });
+                  }
+                })"""
+            )
+            assert cd_vo_ok.get("ok"), f"Countdown voiceover timing / single-player isolation check failed: {cd_vo_ok}"
             print("PASS [11/11]: Live Play Multiplayer (no sign-in UI, name prompt gate, win stars, QR 0°/90° decode, 0–3 bots, ?room= deep link)")
         finally:
             browser.close()

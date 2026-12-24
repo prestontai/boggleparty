@@ -386,6 +386,11 @@
         tone(freq, 0.07, "sine", 0.32, 0);
       }
 
+      function countdownTick(secLeft) {
+        const freq = secLeft <= 1 ? 880 : 660;
+        tone(freq, 0.06, "sine", 0.22, 0);
+      }
+
       function roundStart() {
         // Warm Netflix-style low cinematic swell + bright start chime
         tone(110, 0.38, "sawtooth", 0.16, 0, 146.83);
@@ -488,7 +493,7 @@
 
       return {
         tileSelect, tileBacktrack, wordValid, wordDuplicate, wordInvalid,
-        boardShuffle, tickUrgent, roundStart, roundEnd, hardWinFanfare, hintPing,
+        boardShuffle, tickUrgent, countdownTick, roundStart, roundEnd, hardWinFanfare, hintPing,
         boardExpand, tileSwap, streakStinger, bigWordStinger, unlock, setDucking, setEnabled, isEnabled, setSfxStyle, getSfxStyle, setChimeMode, getChimeMode
       };
     })();

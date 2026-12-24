@@ -702,6 +702,9 @@ const LiveRoomController = (() => {
       saveActiveRoomSession(r.roomCode);
       pendingRejoinCode = "";
       syncStarsStorageForRoom(r.roomCode);
+      if (typeof VoiceoverEngine !== "undefined" && VoiceoverEngine.isEnabled()) {
+        VoiceoverEngine.preloadPack("multiplayer");
+      }
       if (State.screen === "lobby") {
         State.config.mode = "party";
         State.config.gridSize = r.gridSize;
@@ -823,6 +826,14 @@ const LiveRoomController = (() => {
     }
   }
 
+  function warmLiveAudio() {
+    if (typeof AudioEngine !== "undefined") AudioEngine.unlock();
+    if (typeof VoiceoverEngine !== "undefined") {
+      VoiceoverEngine.unlock();
+      if (VoiceoverEngine.isEnabled()) VoiceoverEngine.preloadPack("multiplayer");
+    }
+  }
+
   async function attemptJoin(raw) {
     if (!window.LiveParty) return;
     const code = window.LiveParty.parseRoomInput(raw);
@@ -842,6 +853,7 @@ const LiveRoomController = (() => {
     }
     const joinBtn = document.getElementById("btnJoinLiveRoom");
     if (joinBtn) joinBtn.disabled = true;
+    warmLiveAudio();
     try {
       const res = await window.LiveParty.joinRoom(code, getCurrentProfile());
       if (!res.ok) {
@@ -1336,6 +1348,7 @@ const LiveRoomController = (() => {
       }
       const createBtn = document.getElementById("btnCreateLiveRoom");
       if (createBtn) createBtn.disabled = true;
+      warmLiveAudio();
       try {
         const profile = getCurrentProfile();
         const res = await window.LiveParty.createRoom({

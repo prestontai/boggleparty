@@ -1059,6 +1059,13 @@
         VoiceoverEngine.preloadPack("multiplayer");
       }
 
+      const isLiveRematchNow = isLive && typeof LiveRoomController !== "undefined" && LiveRoomController.isCurrentRoundRematch();
+      const isOfflinePartyRematch = !isLive && reuseBoard && State.config.mode === "party" && State.bots.length > 0;
+      const startCueKey = (isLiveRematchNow || isOfflinePartyRematch)
+        ? "mp_rematch_start"
+        : (isLive ? "mp_round_start" : "round_start");
+      let countdownVoiceHandled = false;
+
       let liveClockStarted = false;
       const beginActiveClock = () => {
         if (liveClockStarted) return;
@@ -1074,14 +1081,11 @@
           }
         }
         AudioEngine.boardShuffle();
-        const isLiveRematchNow = isLive && typeof LiveRoomController !== "undefined" && LiveRoomController.isCurrentRoundRematch();
-        const isOfflinePartyRematch = !isLive && reuseBoard && State.config.mode === "party" && State.bots.length > 0;
-        const startCueKey = (isLiveRematchNow || isOfflinePartyRematch)
-          ? "mp_rematch_start"
-          : (isLive ? "mp_round_start" : "round_start");
         const startAudioT = setTimeout(() => {
           AudioEngine.roundStart();
-          VoiceoverEngine.triggerCue(startCueKey);
+          if (!countdownVoiceHandled) {
+            VoiceoverEngine.triggerCue(startCueKey);
+          }
         }, 180);
         State.hintTimeouts.push(startAudioT);
         HapticsEngine.trigger("select");
@@ -1150,10 +1154,15 @@
         const remMs = liveOpts.revealAtMs - window.LiveParty.getServerNowMs();
         if (remMs > 150) {
           State.inCountdown = true;
+          countdownVoiceHandled = true;
           const lbl = document.getElementById("countdownRoomLabel");
           const num = document.getElementById("countdownNumber");
           if (lbl) lbl.textContent = `Room ${liveOpts.roomCode} · Board #${liveOpts.boardNum}`;
           if (cdOv) cdOv.classList.remove("hidden");
+          if (remMs >= 1500) {
+            VoiceoverEngine.triggerCue(startCueKey);
+          }
+          let lastCdSec = 0;
           const stepCountdown = () => {
             if (State.screen !== "game" || !State.isLiveRound) return;
             const left = liveOpts.revealAtMs - window.LiveParty.getServerNowMs();
@@ -1162,7 +1171,12 @@
               return;
             }
             const sec = Math.max(1, Math.ceil(left / 1000));
-            if (num) num.textContent = String(sec);
+            if (sec !== lastCdSec) {
+              lastCdSec = sec;
+              if (num) num.textContent = String(sec);
+              AudioEngine.countdownTick(sec);
+              HapticsEngine.trigger("tick");
+            }
             const t = setTimeout(stepCountdown, 120);
             State.hintTimeouts.push(t);
           };
@@ -3585,10 +3599,19 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v85";
+    const APP_VERSION = "v86";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v86",
+        date: "Dec 24, 2026",
+        title: "Synced Live Play Countdown Voiceover",
+        items: [
+          "Live Play start and rematch voiceovers now play during the 3-2-1 countdown overlay so 'go!' lands right as the board reveals",
+          "Added subtle 3-2-1 countdown ticks and preloaded Live Play voiceovers when creating or joining a room"
+        ]
+      },
       {
         version: "v85",
         date: "Dec 24, 2026",
