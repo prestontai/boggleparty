@@ -103,7 +103,23 @@ def run_static_checks(repo_root: Path) -> None:
     assert (repo_root / "live-room.js").read_text(encoding="utf-8").find("QR Image") == -1, (
         "Stale 'QR Image' fallback text should be removed from live-room.js"
     )
-    print(f"PASS [Static 3/3]: sw.js CORE_ASSETS & app.js MODULAR_ASSETS cover all {len(referenced)} local index.html refs + API bypass guard + 23 audio MP3s present")
+    for meta_needle in (
+        'name="description"',
+        'property="og:title"',
+        'property="og:image"',
+        'rel="apple-touch-icon"',
+        'rel="icon"',
+    ):
+        assert meta_needle in index_html, f"index.html missing required share/icon tag: {meta_needle}"
+    icon_refs = set(re.findall(r'href=["\'](\./icons/[^"\'?#]+)["\']', index_html))
+    icon_refs.update(
+        ic.get("src", "") for ic in icons if isinstance(ic, dict) and str(ic.get("src", "")).startswith("./icons/")
+    )
+    icon_refs.add("./icons/og-card.png")
+    for iref in sorted(icon_refs):
+        rel = iref[2:]
+        assert (repo_root / rel).is_file(), f"Icon/share asset '{iref}' missing on disk at {repo_root / rel}"
+    print(f"PASS [Static 3/3]: sw.js CORE_ASSETS & app.js MODULAR_ASSETS cover all {len(referenced)} local index.html refs + API bypass guard + 23 audio MP3s + {len(icon_refs)} icon/share assets present")
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -769,11 +785,31 @@ def run_e2e_checks(base_url: str) -> None:
             daily_word, daily_path = pick_solved_word(page)
             swipe_path(page, daily_path)
             assert page.evaluate("() => State.foundWords.length === 1"), f"Daily swipe failed for '{daily_word}'"
+
+            # Official 1st-try Daily end confirmation guard
             page.click("#btnEndNow")
+            assert_visible(page, "#dailyEndConfirmModal")
+            assert page.evaluate("() => State.screen === 'game'"), "Expected to stay in game when Daily confirm opens"
+            page.click("#btnCancelDailyEnd")
+            assert_hidden(page, "#dailyEndConfirmModal")
+            assert_visible(page, "#screenGame")
+            page.click("#btnEndNow")
+            assert_visible(page, "#dailyEndConfirmModal")
+            page.click("#btnConfirmDailyEnd")
+            assert_hidden(page, "#dailyEndConfirmModal")
             assert_visible(page, "#screenScoreboard")
             assert_visible(page, "#dailyRankCard")
             assert_hidden(page, "#liveReactionBar")
             assert_no_overflow(page, "daily scoreboard mobile")
+
+            # Daily replay bypasses confirmation guard
+            page.click("#btnBackLobby")
+            assert_visible(page, "#screenLobby")
+            page.click("#btnStartGame")
+            assert_visible(page, "#screenGame")
+            page.click("#btnEndNow")
+            assert_hidden(page, "#dailyEndConfirmModal")
+            assert_visible(page, "#screenScoreboard")
 
             rank_ok = page.evaluate(
                 """() => {

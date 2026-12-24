@@ -1,5 +1,5 @@
 // Poggle Party Offline Service Worker (Modular PWA + GitHub Pages + Airplane/Captive-Portal Proof)
-const CACHE_NAME = "poggle-party-pwa-v86";
+const CACHE_NAME = "poggle-party-pwa-v87";
 const AUDIO_CACHE_NAME = "poggle-party-audio-v1";
 const CORE_ASSETS = [
   "./",
@@ -16,7 +16,10 @@ const CORE_ASSETS = [
   "./storage.js",
   "./live-room.js",
   "./app.js",
-  "./multiplayer.js"
+  "./multiplayer.js",
+  "./icons/favicon.svg",
+  "./icons/icon-192.png",
+  "./icons/apple-touch-icon.png"
 ];
 
 function isCacheableExternalRequest(url) {

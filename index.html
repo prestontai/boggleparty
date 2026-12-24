@@ -4,9 +4,28 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Poggle Party</title>
+  <meta name="description" content="Play Poggle Party — fast word-hunting game with Live Play multiplayer rooms, Survival Mode, Daily Top 100 Puzzle, 84K offline dictionary, and 120 achievements." />
   <meta name="theme-color" content="#62d0ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Poggle Party" />
+  <link rel="canonical" href="https://prestontai.github.io/poggleparty/" />
+  <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Poggle Party" />
+  <meta property="og:url" content="https://prestontai.github.io/poggleparty/" />
+  <meta property="og:title" content="Poggle Party — Word-Hunting Party Game" />
+  <meta property="og:description" content="Fast word-hunting rounds with friends! Live Play QR rooms, Survival Mode, Daily Top 100, 84K offline dictionary, and 120 achievements." />
+  <meta property="og:image" content="https://prestontai.github.io/poggleparty/icons/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Poggle Party 4x4 word-hunting game board with glowing connected letters" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Poggle Party — Word-Hunting Party Game" />
+  <meta name="twitter:description" content="Fast word-hunting rounds with friends! Live Play QR rooms, Survival Mode, Daily Top 100, and 84K offline dictionary." />
+  <meta name="twitter:image" content="https://prestontai.github.io/poggleparty/icons/og-card.png" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./tailwind.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -724,7 +743,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v86</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v87</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>
@@ -847,6 +866,19 @@
         <div class="grid grid-cols-2 gap-2 pt-1">
           <button id="btnCancelLeaveRoom" type="button" class="seg-btn rounded-xl py-2.5 text-xs font-extrabold">Stay</button>
           <button id="btnConfirmLeaveRoom" type="button" class="rounded-xl border-2 border-[#170838] bg-rose-600/90 py-2.5 text-xs font-extrabold text-white hover:bg-rose-500 active:scale-95 transition">Leave Room</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: CONFIRM END OFFICIAL DAILY ================= -->
+    <div id="dailyEndConfirmModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-3">
+      <div class="bp-card w-full max-w-xs rounded-3xl p-4 space-y-3 text-center">
+        <div class="text-2xl leading-none">📅</div>
+        <h2 class="font-display text-lg font-black text-[#ffe600]">End Daily Puzzle?</h2>
+        <p id="dailyEndConfirmMsg" class="text-xs font-bold text-purple-100 leading-snug">Ending early locks in your official 1st-try Daily score for today.</p>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="btnCancelDailyEnd" type="button" class="seg-btn rounded-xl py-2.5 text-xs font-extrabold">Keep Playing</button>
+          <button id="btnConfirmDailyEnd" type="button" class="rounded-xl border-2 border-[#170838] bg-rose-600/90 py-2.5 text-xs font-extrabold text-white hover:bg-rose-500 active:scale-95 transition">End &amp; Lock</button>
         </div>
       </div>
     </div>

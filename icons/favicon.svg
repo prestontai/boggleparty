@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4b168a" />
+      <stop offset="100%" stop-color="#2a064b" />
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7c2ae8" />
+      <stop offset="100%" stop-color="#4b0d82" />
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffe600" />
+      <stop offset="100%" stop-color="#ff2e93" />
+    </linearGradient>
+  </defs>
+  <rect width="192" height="192" rx="42" fill="url(#bg)" />
+  <rect x="18" y="22" width="156" height="154" rx="34" fill="#17042b" />
+  <rect x="18" y="14" width="156" height="154" rx="34" fill="url(#tile)" stroke="url(#rim)" stroke-width="6" />
+  <path d="M48 28 H144 Q158 28 158 42 V54 Q96 70 34 54 V42 Q34 28 48 28 Z" fill="#ffffff" opacity="0.16" />
+  <text x="96" y="131" text-anchor="middle" font-family="ui-rounded, 'Arial Rounded MT Bold', 'Nunito', Arial, sans-serif" font-weight="900" font-size="112" fill="#ffffff">P</text>
+</svg>

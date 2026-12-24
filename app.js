@@ -953,6 +953,7 @@
       const pBtn = document.getElementById("btnPause");
       if (ov) ov.classList.add("hidden");
       if (cdOv) cdOv.classList.add("hidden");
+      if (typeof closeDailyEndConfirm === "function") closeDailyEndConfirm();
       if (pBtn) pBtn.textContent = "⏸ Pause";
 
       const isLive = !!liveOpts;
@@ -1241,6 +1242,7 @@
       State.inCountdown = false;
       const cdOv = document.getElementById("roundCountdownOverlay");
       if (cdOv) cdOv.classList.add("hidden");
+      if (typeof closeDailyEndConfirm === "function") closeDailyEndConfirm();
       WakeLockManager.release();
 
       const isLive = !!(State.isLiveRound && State.config.mode === "party" && typeof LiveRoomController !== "undefined");
@@ -1926,6 +1928,11 @@
       }
 
       if (isTextInput) return;
+      const dailyEndEl = document.getElementById("dailyEndConfirmModal");
+      if (dailyEndEl && !dailyEndEl.classList.contains("hidden")) {
+        if (e.key === "Escape") closeDailyEndConfirm();
+        return;
+      }
       if (State.screen !== "game" || State.isPaused || State.inCountdown) return;
       if (e.key === "Enter") {
         e.preventDefault();
@@ -3209,6 +3216,7 @@
       }
       const cdOv = document.getElementById("roundCountdownOverlay");
       if (cdOv) cdOv.classList.add("hidden");
+      if (typeof closeDailyEndConfirm === "function") closeDailyEndConfirm();
       State.inCountdown = false;
       closeGameMenu();
       if (State.isLiveRound && typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom()) {
@@ -3216,6 +3224,32 @@
       }
       State.isLiveRound = false;
       showScreen("lobby");
+    }
+
+    const dailyEndConfirmModal = document.getElementById("dailyEndConfirmModal");
+    function closeDailyEndConfirm() {
+      if (dailyEndConfirmModal) dailyEndConfirmModal.classList.add("hidden");
+    }
+    function isOfficialFirstDailyTry() {
+      return State.config.mode === "daily"
+        && !State.isLiveRound
+        && State.timeLeft > 0
+        && !!State.dailyDateKey
+        && typeof DailyStore !== "undefined"
+        && !DailyStore.getDayRecord(State.dailyDateKey);
+    }
+    function requestEndRound() {
+      if (isOfficialFirstDailyTry() && dailyEndConfirmModal) {
+        const msg = document.getElementById("dailyEndConfirmMsg");
+        if (msg) {
+          const pts = State.foundWords.reduce((s, item) => s + item.pts, 0);
+          const wc = State.foundSet.size;
+          msg.textContent = `This locks in your official 1st-try Daily score (${pts} pts · ${wc} word${wc === 1 ? "" : "s"}) with ${formatTime(Math.ceil(State.timeLeft))} left.`;
+        }
+        dailyEndConfirmModal.classList.remove("hidden");
+        return;
+      }
+      endRound(false, true);
     }
 
     document.getElementById("btnBackLobby").addEventListener("click", exitToLobby);
@@ -3226,9 +3260,23 @@
     document.getElementById("btnResumeOverlay").addEventListener("click", () => setPaused(false));
     document.getElementById("btnRotate").addEventListener("click", rotateBoardClockwise);
     document.getElementById("btnHint").addEventListener("click", showHint);
-    document.getElementById("btnEndNow").addEventListener("click", () => endRound(false, true));
+    document.getElementById("btnEndNow").addEventListener("click", () => requestEndRound());
     document.getElementById("btnClearSel").addEventListener("click", clearSelection);
     document.getElementById("btnSubmitSel").addEventListener("click", submitCurrentWord);
+    const btnCancelDailyEnd = document.getElementById("btnCancelDailyEnd");
+    if (btnCancelDailyEnd) btnCancelDailyEnd.addEventListener("click", closeDailyEndConfirm);
+    const btnConfirmDailyEnd = document.getElementById("btnConfirmDailyEnd");
+    if (btnConfirmDailyEnd) {
+      btnConfirmDailyEnd.addEventListener("click", () => {
+        closeDailyEndConfirm();
+        endRound(false, true);
+      });
+    }
+    if (dailyEndConfirmModal) {
+      dailyEndConfirmModal.addEventListener("click", (e) => {
+        if (e.target === dailyEndConfirmModal) closeDailyEndConfirm();
+      });
+    }
 
     // Top mini-cluster & in-game menu wiring
     const gameMenuModal = document.getElementById("gameMenuModal");
@@ -3446,7 +3494,7 @@
     if (settingsBtnVoiceEl) {
       settingsBtnVoiceEl.addEventListener("click", toggleVoiceover);
     }
-    document.getElementById("menuBtnEnd").addEventListener("click", () => { closeGameMenu(); endRound(false, true); });
+    document.getElementById("menuBtnEnd").addEventListener("click", () => { closeGameMenu(); requestEndRound(); });
     document.getElementById("menuBtnLobby").addEventListener("click", exitToLobby);
 
 
@@ -3515,7 +3563,10 @@
       "./app.js",
       "./multiplayer.js",
       "./manifest.json",
-      "./firebase-applet-config.json"
+      "./firebase-applet-config.json",
+      "./icons/favicon.svg",
+      "./icons/icon-192.png",
+      "./icons/apple-touch-icon.png"
     ];
 
     async function refreshLatestAssets() {
@@ -3599,10 +3650,20 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v86";
+    const APP_VERSION = "v87";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v87",
+        date: "Dec 24, 2026",
+        title: "Share Preview Cards, Icons & Daily End Guard",
+        items: [
+          "Added rich link preview cards, favicon, and iOS home-screen icon for shared game links",
+          "Added a confirmation prompt when ending your official 1st-try Daily Puzzle early so you don't accidentally lock in an incomplete score",
+          "Added automated CI smoke tests for every update"
+        ]
+      },
       {
         version: "v86",
         date: "Dec 24, 2026",
@@ -3778,6 +3839,7 @@
     }
 
     const MODAL_BACK_STACK = [
+      ["dailyEndConfirmModal", () => closeDailyEndConfirm()],
       ["leaveRoomConfirmModal", () => { if (typeof LiveRoomController !== "undefined") LiveRoomController.closeLeaveConfirm(); }],
       ["avatarPickerModal", () => AvatarStore.closeModal()],
       ["dailyLeaderboardModal", () => { if (typeof DailyLeaderboardUI !== "undefined") DailyLeaderboardUI.closeModal(); }],
