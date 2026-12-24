@@ -598,20 +598,31 @@
       let embeddedInitPromise = null;
       let cachedLoadPromise = null;
 
-      // 12-clip cue sheet with strict 0.75s rapid-streak tiers & long-word callouts
+      // 23-clip cue sheet (12 core + 11 multiplayer cues) with strict 0.75s rapid-streak tiers & long-word callouts
       const CUE_SHEET = {
-        round_start: { text: "Eyes on the board—go!", priority: 4, cooldownMs: 0, once: false },
-        streak_3:    { text: "Brilliant! Three in a row!", priority: 2, cooldownMs: 0, once: false },
-        streak_4:    { text: "Smashing! Four on the trot!", priority: 3, cooldownMs: 0, once: false },
-        streak_5:    { text: "Blimey! Five in a row!", priority: 4, cooldownMs: 0, once: false },
-        streak_6:    { text: "Six in a row—positively marvellous!", priority: 5, cooldownMs: 0, once: false },
-        streak_7:    { text: "Seven plus! You're unstoppable!", priority: 5, cooldownMs: 0, once: false },
-        big_word:    { text: "Ooh, lovely word!", priority: 3, cooldownMs: 3000, once: false },
-        huge_word:   { text: "Phenomenal!", priority: 4, cooldownMs: 2000, once: false },
-        thirty_sec:  { text: "Thirty seconds left.", priority: 4, cooldownMs: 0, once: true },
-        ten_sec:     { text: "Ten seconds—hurry!", priority: 5, cooldownMs: 0, once: true },
-        times_up:    { text: "Time's up! Hands off.", priority: 6, cooldownMs: 0, once: true },
-        new_high:    { text: "New high score—well played!", priority: 5, cooldownMs: 0, once: true }
+        round_start:      { text: "Eyes on the board—go!", priority: 4, cooldownMs: 0, once: false },
+        streak_3:         { text: "Brilliant! Three in a row!", priority: 2, cooldownMs: 0, once: false },
+        streak_4:         { text: "Smashing! Four on the trot!", priority: 3, cooldownMs: 0, once: false },
+        streak_5:         { text: "Blimey! Five in a row!", priority: 4, cooldownMs: 0, once: false },
+        streak_6:         { text: "Six in a row—positively marvellous!", priority: 5, cooldownMs: 0, once: false },
+        streak_7:         { text: "Seven plus! You're unstoppable!", priority: 5, cooldownMs: 0, once: false },
+        big_word:         { text: "Ooh, lovely word!", priority: 3, cooldownMs: 3000, once: false },
+        huge_word:        { text: "Phenomenal!", priority: 4, cooldownMs: 2000, once: false },
+        thirty_sec:       { text: "Thirty seconds left.", priority: 4, cooldownMs: 0, once: true },
+        ten_sec:          { text: "Ten seconds—hurry!", priority: 5, cooldownMs: 0, once: true },
+        times_up:         { text: "Time's up! Hands off.", priority: 6, cooldownMs: 0, once: true },
+        new_high:         { text: "New high score—well played!", priority: 5, cooldownMs: 0, once: true },
+        mp_round_start:   { text: "All players ready—eyes on the board, go!", priority: 4, cooldownMs: 0, once: false },
+        mp_rematch_start: { text: "Rematch! Settling the score—go!", priority: 4, cooldownMs: 0, once: false },
+        mp_take_lead:     { text: "Ooh—you've just taken the lead!", priority: 3, cooldownMs: 0, once: true },
+        mp_lost_lead:     { text: "Watch out—someone's pinched the lead!", priority: 3, cooldownMs: 0, once: true },
+        mp_thirty_close:  { text: "Neck and neck—thirty seconds left!", priority: 4, cooldownMs: 0, once: true },
+        mp_win:           { text: "Crown's yours—brilliantly played!", priority: 5, cooldownMs: 0, once: true },
+        mp_win_close:     { text: "By a whisker! What a finish!", priority: 5, cooldownMs: 0, once: true },
+        mp_tie:           { text: "Dead heat! You'll have to share the crown!", priority: 5, cooldownMs: 0, once: true },
+        mp_close_second:  { text: "So close—better call a rematch!", priority: 5, cooldownMs: 0, once: true },
+        mp_win_uniques:   { text: "Uniques stole the show—clever stuff!", priority: 5, cooldownMs: 0, once: true },
+        mp_win_streak:    { text: "Back-to-back champion—any challengers?", priority: 5, cooldownMs: 0, once: true }
       };
 
       function getAudioCtx() {
@@ -625,6 +636,22 @@
         return clipAudioCtx;
       }
 
+      const AUDIO_CLIP_BASE = "./audio/";
+      const CORE_CLIP_KEYS = [
+        "round_start", "thirty_sec", "ten_sec", "times_up",
+        "streak_3", "streak_4", "streak_5", "streak_6", "streak_7",
+        "big_word", "huge_word", "new_high"
+      ];
+      const MP_CLIP_KEYS = [
+        "mp_round_start", "mp_rematch_start", "mp_take_lead", "mp_lost_lead",
+        "mp_thirty_close", "mp_win", "mp_win_close", "mp_tie",
+        "mp_close_second", "mp_win_uniques", "mp_win_streak"
+      ];
+      const clipFetchPromises = new Map();
+      let corePreloadPromise = null;
+      let mpPreloadPromise = null;
+      let userClearedClips = false;
+
       function unlock() {
         const ctx = getAudioCtx();
         if (!ctx) return;
@@ -635,10 +662,9 @@
           src.connect(ctx.destination);
           src.start(0);
         } catch (_) {}
-        if (clipBuffers.size === 0 && typeof UK_VOICE_CLIPS !== "undefined") {
-          initEmbeddedClips();
-        }
+        if (!enabled) return;
         loadCachedClips();
+        if (!userClearedClips) preloadPack("core");
       }
 
       function pickUkFemaleVoice() {
@@ -660,44 +686,71 @@
         window.speechSynthesis.onvoiceschanged = pickUkFemaleVoice;
       }
 
-      async function decodeDataUri(key, dataUri) {
+      function loadClip(key) {
+        if (!CUE_SHEET[key]) return Promise.resolve(null);
+        if (clipBuffers.has(key)) return Promise.resolve(clipBuffers.get(key));
+        if (clipFetchPromises.has(key)) return clipFetchPromises.get(key);
         const ctx = getAudioCtx();
-        if (!ctx || !dataUri) return;
-        try {
-          let arr;
-          const b64Idx = dataUri.indexOf("base64,");
-          if (b64Idx !== -1) {
-            const bin = atob(dataUri.slice(b64Idx + 7));
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            arr = bytes.buffer;
-          } else {
-            const resp = await fetch(dataUri);
-            arr = await resp.arrayBuffer();
+        if (!ctx) return Promise.resolve(null);
+        const p = (async () => {
+          try {
+            const resp = await fetch(`${AUDIO_CLIP_BASE}${key}.mp3`);
+            if (!resp || !resp.ok) return null;
+            const arr = await resp.arrayBuffer();
+            const buf = await ctx.decodeAudioData(arr);
+            if (!clipBuffers.has(key)) clipBuffers.set(key, buf);
+            updateClipStatus();
+            return clipBuffers.get(key) || buf;
+          } catch (_) {
+            return null;
+          } finally {
+            clipFetchPromises.delete(key);
           }
-          const buf = await ctx.decodeAudioData(arr);
-          clipBuffers.set(key, buf);
-        } catch (_) {}
+        })();
+        clipFetchPromises.set(key, p);
+        return p;
+      }
+
+      function preloadPack(pack = "core") {
+        if (userClearedClips && pack !== "all") return Promise.resolve();
+        if (pack === "all") {
+          return Promise.all([
+            userClearedClips ? Promise.resolve() : preloadPack("core"),
+            userClearedClips ? Promise.resolve() : preloadPack("multiplayer")
+          ]).then(() => undefined);
+        }
+        if (pack === "multiplayer") {
+          if (mpPreloadPromise) return mpPreloadPromise;
+          mpPreloadPromise = (async () => {
+            try {
+              for (let i = 0; i < MP_CLIP_KEYS.length; i++) {
+                if (userClearedClips) return;
+                await loadClip(MP_CLIP_KEYS[i]);
+                if (i < MP_CLIP_KEYS.length - 1) await new Promise((r) => setTimeout(r, 0));
+              }
+            } finally {
+              if (!MP_CLIP_KEYS.every(k => clipBuffers.has(k))) mpPreloadPromise = null;
+            }
+          })();
+          return mpPreloadPromise;
+        }
+        if (corePreloadPromise) return corePreloadPromise;
+        corePreloadPromise = (async () => {
+          try {
+            for (let i = 0; i < CORE_CLIP_KEYS.length; i++) {
+              if (userClearedClips) return;
+              await loadClip(CORE_CLIP_KEYS[i]);
+              if (i < CORE_CLIP_KEYS.length - 1) await new Promise((r) => setTimeout(r, 0));
+            }
+          } finally {
+            if (!CORE_CLIP_KEYS.every(k => clipBuffers.has(k))) corePreloadPromise = null;
+          }
+        })();
+        return corePreloadPromise;
       }
 
       function initEmbeddedClips() {
-        if (embeddedInitPromise) return embeddedInitPromise;
-        const keys = Object.keys(UK_VOICE_CLIPS);
-        if (!keys.length) return Promise.resolve();
-        embeddedInitPromise = (async () => {
-          try {
-            for (let i = 0; i < keys.length; i++) {
-              await decodeDataUri(keys[i], UK_VOICE_CLIPS[keys[i]]);
-              if (i < keys.length - 1) {
-                await new Promise((r) => setTimeout(r, 0));
-              }
-            }
-            updateClipStatus();
-          } finally {
-            if (clipBuffers.size === 0) embeddedInitPromise = null;
-          }
-        })();
-        return embeddedInitPromise;
+        return preloadPack("all");
       }
 
       async function loadFiles(fileList) {
@@ -840,7 +893,20 @@
           playBuffer(buf, spec.priority);
           return;
         }
-        // Zero-upload fallback: en-GB female speechSynthesis -> Web Audio fanfare
+        if (!userClearedClips) {
+          const reqAt = Date.now();
+          loadClip(cueKey).then((loadedBuf) => {
+            if (loadedBuf && enabled && (Date.now() - reqAt) <= 450) {
+              playBuffer(loadedBuf, spec.priority);
+            } else if (!loadedBuf && enabled) {
+              speakFallback(spec.text, spec.priority, sfxFallbackFn);
+            } else if (sfxFallbackFn && enabled) {
+              sfxFallbackFn();
+            }
+          });
+          return;
+        }
+        // Fallback when user cleared built-in clips: en-GB female speechSynthesis -> Web Audio fanfare
         speakFallback(spec.text, spec.priority, sfxFallbackFn);
       }
 
@@ -948,6 +1014,10 @@
       }
 
       async function clearAllClips() {
+        userClearedClips = true;
+        corePreloadPromise = null;
+        mpPreloadPromise = null;
+        clipFetchPromises.clear();
         clipBuffers.clear();
         const db = await openDb();
         if (db) {
@@ -958,7 +1028,7 @@
         }
         const el = document.getElementById("lobbyVoiceStatus");
         if (el) {
-          el.textContent = "Cleared saved clips. Generate 12 UK clips, record on mic, or upload .mp3/.wav.";
+          el.textContent = `Cleared saved clips. Generate ${Object.keys(CUE_SHEET).length} UK clips, record on mic, or upload .mp3/.wav.`;
           el.classList.remove("text-emerald-300");
         }
         renderCueStudioList();
@@ -1069,7 +1139,7 @@
         const allKeys = Object.keys(CUE_SHEET);
         const missingKeys = allKeys.filter(k => !clipBuffers.has(k));
         if (!missingKeys.length) {
-          if (onProgress) onProgress("All 12 clips are already saved on your phone! Tap Clear if you want to regenerate them.");
+          if (onProgress) onProgress(`All ${allKeys.length} clips are already saved on your phone! Tap Clear if you want to regenerate them.`);
           return;
         }
 
@@ -1156,9 +1226,12 @@
         }).join("");
 
         box.querySelectorAll("[data-cue-play]").forEach(btn => {
-          btn.addEventListener("click", () => {
+          btn.addEventListener("click", async () => {
             unlock();
             const k = btn.dataset.cuePlay;
+            if (!clipBuffers.has(k) && !userClearedClips) {
+              await loadClip(k);
+            }
             const buf = clipBuffers.get(k);
             if (buf) playBuffer(buf, 4);
             else triggerCue(k, () => AudioEngine.streakStinger(3));
@@ -1197,6 +1270,8 @@
         resetRound,
         triggerCue,
         onWordFound,
+        loadClip,
+        preloadPack,
         initEmbeddedClips,
         loadCachedClips,
         loadFiles,
@@ -1204,8 +1279,10 @@
         generateAllWithGemini,
         renderCueStudioList,
         playAnyClip,
+        getCueKeys: () => Object.keys(CUE_SHEET),
+        getLoadedCount: () => clipBuffers.size,
         hasClips: () => clipBuffers.size > 0,
-        setEnabled: (v) => { enabled = !!v; if (!enabled) stopActive(); },
+        setEnabled: (v) => { enabled = !!v; if (!enabled) stopActive(); else unlock(); },
         isEnabled: () => enabled
       };
     })();

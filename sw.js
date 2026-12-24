@@ -1,5 +1,6 @@
 // Poggle Party Offline Service Worker (Modular PWA + GitHub Pages + Airplane/Captive-Portal Proof)
-const CACHE_NAME = "poggle-party-pwa-v81";
+const CACHE_NAME = "poggle-party-pwa-v82";
+const AUDIO_CACHE_NAME = "poggle-party-audio-v1";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -93,7 +94,7 @@ self.addEventListener("message", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== AUDIO_CACHE_NAME).map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -135,6 +136,22 @@ self.addEventListener("fetch", (event) => {
         status: 503,
         headers: { "Content-Type": "text/plain" }
       });
+    })());
+    return;
+  }
+
+  if (isSameOrigin && /\/audio\/[a-z0-9_]+\.mp3$/i.test(url.pathname)) {
+    event.respondWith((async () => {
+      const audioCache = await caches.open(AUDIO_CACHE_NAME);
+      const cachedAudio = await audioCache.match(event.request, { ignoreSearch: true });
+      if (cachedAudio) return cachedAudio;
+      try {
+        const resp = await fetch(event.request);
+        if (isSafeAssetResponse(resp)) await audioCache.put(event.request, resp.clone());
+        return resp;
+      } catch (_) {
+        return new Response("", { status: 504 });
+      }
     })());
     return;
   }

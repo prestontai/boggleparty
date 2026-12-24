@@ -169,7 +169,7 @@
         "reaction": {
           "type": "string",
           "description": "Optional allowlisted post-round emoji reaction identifier (paired with reactionRound)",
-          "enum": ["", "clap", "fire", "shock", "laugh"],
+          "enum": ["", "laugh", "angry", "smirk", "tired"],
           "maxLength": 16
         },
         "reactionRound": {

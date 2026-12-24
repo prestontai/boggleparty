@@ -132,6 +132,19 @@
     let liveBeginActiveClockFn = null;
     let lastScoreboardStandingsSig = "";
     const lastRenderedReactions = new Map();
+    let offlineMyReaction = "";
+    const botReactionsMap = new Map();
+    let botReactionTimers = [];
+    let botReactionsScheduledSig = "";
+    const FALLBACK_REACTIONS = [
+      { id: "laugh", emoji: "😂", label: "Haha!" },
+      { id: "angry", emoji: "😡", label: "Grr!" },
+      { id: "smirk", emoji: "😏", label: "Smug!" },
+      { id: "tired", emoji: "🫩", label: "Exhausted!" }
+    ];
+    const BOT_ONLY_REACTIONS = [
+      { id: "robot", emoji: "🤖", label: "Beep boop!" }
+    ];
     const LIVE_TALLY_MIN_MS = 1350;
     const LIVE_TALLY_CAP_MS = 2500;
     let liveRevealStage = "idle"; // "idle" | "tally" | "revealed"
@@ -140,10 +153,68 @@
     let liveRevealMinDone = false;
     let liveRevealBasePts = 0;
     let liveRevealJustEnteredPodium = false;
+    function clearBotReactionTimers() {
+      botReactionTimers.forEach(t => clearTimeout(t));
+      botReactionTimers = [];
+      botReactionsScheduledSig = "";
+    }
     function clearLiveRevealTimers() {
       if (liveRevealMinTimer) { clearTimeout(liveRevealMinTimer); liveRevealMinTimer = null; }
       if (liveRevealCapTimer) { clearTimeout(liveRevealCapTimer); liveRevealCapTimer = null; }
       liveRevealMinDone = false;
+      clearBotReactionTimers();
+    }
+    function getReactionListSafe() {
+      if (typeof LiveRoomController !== "undefined" && typeof LiveRoomController.getReactionList === "function") {
+        const list = LiveRoomController.getReactionList();
+        if (Array.isArray(list) && list.length) return list;
+      }
+      return FALLBACK_REACTIONS;
+    }
+    function getReactionMetaSafe(id) {
+      if (!id) return null;
+      if (typeof LiveRoomController !== "undefined" && typeof LiveRoomController.getReactionMeta === "function") {
+        const meta = LiveRoomController.getReactionMeta(id);
+        if (meta) return meta;
+      }
+      return FALLBACK_REACTIONS.find(r => r.id === id)
+        || BOT_ONLY_REACTIONS.find(r => r.id === id)
+        || null;
+    }
+    function pickBotReaction(botPlayer, rankIdx, players, seedKey) {
+      const str = `${seedKey}|${botPlayer.id}|${rankIdx}|${botPlayer.total}`;
+      let hash = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        hash ^= str.charCodeAt(i);
+        hash = Math.imul(hash, 16777619) >>> 0;
+      }
+      const roll = hash % 100;
+      const gap = players.length >= 2 ? (players[0].total - players[1].total) : 0;
+      if (rankIdx === 0) return roll < 50 ? "smirk" : (roll < 75 ? "robot" : "laugh");
+      if (rankIdx === 1 && players.length >= 2 && gap <= 4) return roll < 50 ? "angry" : (roll < 80 ? "tired" : "robot");
+      if (rankIdx === players.length - 1 && players.length >= 3) return roll < 40 ? "tired" : (roll < 70 ? "angry" : (roll < 85 ? "laugh" : "robot"));
+      if (players.length >= 2 && gap >= 15) return roll < 45 ? "tired" : (roll < 75 ? "angry" : "robot");
+      return roll < 35 ? "laugh" : (roll < 60 ? "tired" : (roll < 80 ? "smirk" : "robot"));
+    }
+    function scheduleBotReactions(players, seedKey, baseDelayMs) {
+      const key = `${seedKey}|${players.map(p => `${p.id}:${p.total}`).join(",")}`;
+      if (key === botReactionsScheduledSig) return;
+      clearBotReactionTimers();
+      botReactionsScheduledSig = key;
+      const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let botOrder = 0;
+      players.forEach((p, rankIdx) => {
+        if (!p || p.isHuman || !p.id) return;
+        const myOrder = botOrder++;
+        const delayMs = reduceMotion ? 0 : (baseDelayMs + myOrder * 420);
+        const t = setTimeout(() => {
+          if (State.screen !== "scoreboard" || State.config.mode !== "party" || liveRevealStage === "tally") return;
+          const rid = pickBotReaction(p, rankIdx, players, seedKey);
+          botReactionsMap.set(p.id, rid);
+          updatePodiumReactionsInPlace([{ id: p.id, reaction: rid }]);
+        }, delayMs);
+        botReactionTimers.push(t);
+      });
     }
     function spawnReactionFloat(anchorEl, emoji) {
       if (!anchorEl || !emoji) return;
@@ -162,11 +233,11 @@
       const bar = document.getElementById("liveReactionBar");
       const wrap = document.getElementById("liveReactionButtons");
       if (!bar || !wrap) return;
-      if (!showBar || typeof LiveRoomController === "undefined" || typeof LiveRoomController.getReactionList !== "function") {
+      if (!showBar) {
         bar.classList.add("hidden");
         return;
       }
-      const list = LiveRoomController.getReactionList();
+      const list = getReactionListSafe();
       if (!wrap.dataset.built) {
         wrap.innerHTML = list.map(r => `
           <button type="button" data-reaction-id="${escapeHtml(r.id)}" aria-label="React ${escapeHtml(r.label)}" aria-pressed="false" title="${escapeHtml(r.label)}" class="reaction-btn">
@@ -175,7 +246,9 @@
         `).join("");
         wrap.dataset.built = "1";
       }
-      const myReaction = LiveRoomController.getMyReaction(State.liveRoundNum);
+      const myReaction = (State.isLiveRound && typeof LiveRoomController !== "undefined" && typeof LiveRoomController.getMyReaction === "function")
+        ? LiveRoomController.getMyReaction(State.liveRoundNum)
+        : offlineMyReaction;
       wrap.querySelectorAll("[data-reaction-id]").forEach(btn => {
         const active = btn.dataset.reactionId === myReaction;
         btn.classList.toggle("active", active);
@@ -185,7 +258,6 @@
     }
     function updatePodiumReactionsInPlace(players) {
       if (!els.podiumGrid || !Array.isArray(players)) return;
-      const hasMeta = typeof LiveRoomController !== "undefined" && typeof LiveRoomController.getReactionMeta === "function";
       players.forEach(p => {
         if (!p || !p.id) return;
         const badge = Array.from(els.podiumGrid.querySelectorAll("[data-podium-reaction]"))
@@ -193,7 +265,7 @@
         if (!badge) return;
         const nextId = p.reaction || "";
         const prevId = lastRenderedReactions.has(p.id) ? lastRenderedReactions.get(p.id) : "";
-        const meta = nextId && hasMeta ? LiveRoomController.getReactionMeta(nextId) : null;
+        const meta = getReactionMetaSafe(nextId);
         if (meta) {
           badge.textContent = meta.emoji;
           badge.setAttribute("title", meta.label);
@@ -312,16 +384,29 @@
       if (reactionWrap) {
         reactionWrap.addEventListener("click", (e) => {
           const btn = e.target && e.target.closest ? e.target.closest("[data-reaction-id]") : null;
-          if (!btn || typeof LiveRoomController === "undefined") return;
+          if (!btn) return;
           const rid = btn.dataset.reactionId || "";
-          const nextId = LiveRoomController.sendReaction(rid);
-          if (nextId) {
-            const meta = LiveRoomController.getReactionMeta(nextId);
-            if (meta) spawnReactionFloat(btn, meta.emoji);
+          if (State.isLiveRound && typeof LiveRoomController !== "undefined") {
+            const nextId = LiveRoomController.sendReaction(rid);
+            if (nextId) {
+              const meta = getReactionMetaSafe(nextId);
+              if (meta) spawnReactionFloat(btn, meta.emoji);
+            }
+            renderLiveReactionBar(true);
+            if (typeof LiveRoomController.getScoreboardPlayers === "function") {
+              updatePodiumReactionsInPlace(LiveRoomController.getScoreboardPlayers());
+            }
+            return;
           }
-          renderLiveReactionBar(!!State.isLiveRound);
-          if (State.isLiveRound && typeof LiveRoomController.getScoreboardPlayers === "function") {
-            updatePodiumReactionsInPlace(LiveRoomController.getScoreboardPlayers());
+          if (State.config.mode === "party" && State.bots.length > 0) {
+            const metaClean = getReactionMetaSafe(rid);
+            const cleanId = metaClean ? metaClean.id : "";
+            offlineMyReaction = (cleanId && offlineMyReaction === cleanId) ? "" : cleanId;
+            if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(4);
+            if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
+            if (offlineMyReaction && metaClean) spawnReactionFloat(btn, metaClean.emoji);
+            renderLiveReactionBar(true);
+            updatePodiumReactionsInPlace([{ id: "you", reaction: offlineMyReaction }]);
           }
         });
       }
@@ -379,10 +464,13 @@
         cancelSecondaryScoreboardRender();
         cancelScoreReveal(false);
         clearLiveRevealTimers();
+        if (mpResultVoiceTimer) { clearTimeout(mpResultVoiceTimer); mpResultVoiceTimer = null; }
         liveRevealStage = "idle";
         liveRevealJustEnteredPodium = false;
         lastScoreboardStandingsSig = "";
         lastRenderedReactions.clear();
+        offlineMyReaction = "";
+        botReactionsMap.clear();
         renderLiveReactionBar(false);
       }
       if (name !== "game" && typeof WakeLockManager !== "undefined") WakeLockManager.release();
@@ -848,9 +936,19 @@
       cancelSecondaryScoreboardRender();
       cancelScoreReveal(false);
       clearLiveRevealTimers();
+      offlineMyReaction = "";
+      botReactionsMap.clear();
       liveRevealStage = "idle";
       liveRevealJustEnteredPodium = false;
       if (newHighTimer) { clearTimeout(newHighTimer); newHighTimer = null; }
+      if (mpResultVoiceTimer) { clearTimeout(mpResultVoiceTimer); mpResultVoiceTimer = null; }
+      mpLeadInitialized = false;
+      mpWasLeading = false;
+      mpLeadEverTrailing = false;
+      mpThirtySpoken = false;
+      lastPartyRosterCount = 0;
+      lastPartyTopPts = 0;
+      lastPartyTopGap = 999;
       if (boostTimer) { clearTimeout(boostTimer); boostTimer = null; }
       State.isPaused = false;
       State.inCountdown = false;
@@ -968,6 +1066,9 @@
       AudioEngine.unlock();
       VoiceoverEngine.unlock();
       VoiceoverEngine.resetRound();
+      if (VoiceoverEngine.isEnabled() && (isLive || (State.config.mode === "party" && State.bots.length > 0))) {
+        VoiceoverEngine.preloadPack("multiplayer");
+      }
 
       const advanceBotsToElapsed = () => {
         if (!State.bots.length) return;
@@ -1002,9 +1103,14 @@
           }
         }
         AudioEngine.boardShuffle();
+        const isLiveRematchNow = isLive && typeof LiveRoomController !== "undefined" && LiveRoomController.isCurrentRoundRematch();
+        const isOfflinePartyRematch = !isLive && reuseBoard && State.config.mode === "party" && State.bots.length > 0;
+        const startCueKey = (isLiveRematchNow || isOfflinePartyRematch)
+          ? "mp_rematch_start"
+          : (isLive ? "mp_round_start" : "round_start");
         const startAudioT = setTimeout(() => {
           AudioEngine.roundStart();
-          VoiceoverEngine.triggerCue("round_start");
+          VoiceoverEngine.triggerCue(startCueKey);
         }, 180);
         State.hintTimeouts.push(startAudioT);
         HapticsEngine.trigger("select");
@@ -1051,8 +1157,10 @@
 
           updateHUD();
 
-          if (State.timeLeft <= 30 && State.maxTime > 30) {
-            VoiceoverEngine.triggerCue("thirty_sec");
+          if (!mpThirtySpoken && State.timeLeft <= 30 && State.maxTime > 30) {
+            mpThirtySpoken = true;
+            const isCloseRace = State.config.mode === "party" && lastPartyRosterCount >= 2 && lastPartyTopPts > 0 && lastPartyTopGap <= 6;
+            VoiceoverEngine.triggerCue(isCloseRace ? "mp_thirty_close" : "thirty_sec");
           }
           if (State.timeLeft <= 10 && State.timeLeft > 0) {
             VoiceoverEngine.triggerCue("ten_sec");
@@ -1134,6 +1242,9 @@
     function endRound(skipRemoteFinish = false) {
       clearTimers();
       clearLiveRevealTimers();
+      if (mpResultVoiceTimer) { clearTimeout(mpResultVoiceTimer); mpResultVoiceTimer = null; }
+      offlineMyReaction = "";
+      botReactionsMap.clear();
       liveRoundEndedAt = Date.now();
       lastLiveRevealedTotal = 0;
       liveRevealJustEnteredPodium = false;
@@ -1919,6 +2030,9 @@
         ? LiveRoomController.getLiveRosterEntries()
         : [];
       if (State.config.mode !== "party" || (State.bots.length === 0 && liveHumanPlayers.length === 0)) {
+        lastPartyRosterCount = 0;
+        lastPartyTopPts = 0;
+        lastPartyTopGap = 999;
         els.partyFeedCard.classList.add("hidden");
         return;
       }
@@ -1936,6 +2050,34 @@
         : [{ id: "local_you", name: AvatarStore.getNickname(), avatar: "🎮", pts: youPts, isYou: true }, ...botEntries];
       entries.sort((a, b) => b.pts - a.pts || (b.isYou ? 1 : 0) - (a.isYou ? 1 : 0));
       const topPts = entries.length ? entries[0].pts : 0;
+      lastPartyRosterCount = entries.length;
+      lastPartyTopPts = topPts;
+      lastPartyTopGap = entries.length >= 2 ? (entries[0].pts - entries[1].pts) : 999;
+      if (State.screen === "game" && !State.inCountdown && !State.isPaused && entries.length >= 2 && State.elapsedSec >= 12 && State.timeLeft > 12 && lastPartyTopPts >= 6) {
+        let bestOtherPts = -1;
+        for (const p of entries) {
+          if (!p.isYou && p.pts > bestOtherPts) bestOtherPts = p.pts;
+        }
+        if (bestOtherPts >= 0) {
+          const isStrictlyLeading = youPts > bestOtherPts;
+          const isStrictlyTrailing = bestOtherPts > youPts;
+          if (!mpLeadInitialized) {
+            mpLeadInitialized = true;
+            mpWasLeading = isStrictlyLeading;
+            mpLeadEverTrailing = isStrictlyTrailing;
+          } else if (isStrictlyLeading && !mpWasLeading && mpLeadEverTrailing) {
+            mpWasLeading = true;
+            VoiceoverEngine.triggerCue("mp_take_lead");
+          } else if (isStrictlyTrailing && mpWasLeading) {
+            mpWasLeading = false;
+            mpLeadEverTrailing = true;
+            VoiceoverEngine.triggerCue("mp_lost_lead");
+          } else {
+            if (isStrictlyTrailing) mpLeadEverTrailing = true;
+            if (isStrictlyLeading) mpWasLeading = true;
+          }
+        }
+      }
       els.partyRoster.className = entries.length > 4
         ? "grid grid-cols-4 gap-1.5 w-full"
         : "grid grid-flow-col auto-cols-fr gap-1.5 w-full";
@@ -1962,6 +2104,29 @@
       }).join("");
     }
 
+    function pickMultiplayerResultCue(players, youObj, isLiveRound, liveWinStreak) {
+      if (!Array.isArray(players) || players.length < 2 || !youObj) return "";
+      const topTotal = Number(players[0].total) || 0;
+      if (topTotal <= 0) return "";
+      const yourTotal = Number(youObj.total) || 0;
+      const topTiedCount = players.filter(p => (Number(p.total) || 0) === topTotal).length;
+      if (yourTotal === topTotal && topTiedCount >= 2) return "mp_tie";
+      const yourRank = players.findIndex(p => p === youObj || p.isYou) + 1;
+      const sumBase = (p) => ((p && Array.isArray(p.scored)) ? p.scored.reduce((s, item) => s + (Number(item.base) || 0), 0) : 0);
+      if (yourRank === 1 && topTiedCount === 1) {
+        if (isLiveRound && liveWinStreak >= 2) return "mp_win_streak";
+        const winMargin = topTotal - (Number(players[1].total) || 0);
+        if (winMargin >= 1 && winMargin <= 3) return "mp_win_close";
+        if ((Number(youObj.uniqueCount) || 0) >= 1 && sumBase(youObj) <= sumBase(players[1])) return "mp_win_uniques";
+        return "mp_win";
+      }
+      if (yourRank === 2) {
+        const deficit = topTotal - yourTotal;
+        if (deficit >= 1 && deficit <= 3) return "mp_close_second";
+      }
+      return "";
+    }
+
     // DailyStore, HistoryStore, AchievementsStore, escapeHtml & formatTime extracted to storage.js
 
     // =========================================================================
@@ -1970,6 +2135,14 @@
     let celebrationRaf = null;
     let celebrationTimers = [];
     let newHighTimer = null;
+    let mpResultVoiceTimer = null;
+    let mpLeadInitialized = false;
+    let mpWasLeading = false;
+    let mpLeadEverTrailing = false;
+    let mpThirtySpoken = false;
+    let lastPartyRosterCount = 0;
+    let lastPartyTopPts = 0;
+    let lastPartyTopGap = 999;
     let boostTimer = null;
 
     function stopCelebration() {
@@ -2258,16 +2431,17 @@
       const fromTally = isPartyReveal && liveRevealJustEnteredPodium;
       if (fromTally) liveRevealJustEnteredPodium = false;
 
+      const isPartyReactions = isLiveRound || (State.config.mode === "party" && State.bots.length > 0);
       const liveHumanPlayers = isLiveRound ? LiveRoomController.getScoreboardPlayers() : [];
       const hasLiveSelf = liveHumanPlayers.some(p => p.isYou);
       const players = isLiveRound && hasLiveSelf
         ? [
             ...liveHumanPlayers,
-            ...State.bots.map(b => ({ id: b.id, name: b.name, avatar: b.avatar, isYou: false, isHuman: false, words: Array.from(b.words) }))
+            ...State.bots.map(b => ({ id: b.id, name: b.name, avatar: b.avatar, isYou: false, isHuman: false, reaction: botReactionsMap.get(b.id) || "", words: Array.from(b.words) }))
           ]
         : [
-            { id: "you", name: AvatarStore.getNickname(), avatar: AvatarStore.getInlineBadgeHtml("h-7 w-7"), isYou: true, isHuman: true, words: Array.from(State.foundSet) },
-            ...State.bots.map(b => ({ id: b.id, name: b.name, avatar: b.avatar, isYou: false, isHuman: false, words: Array.from(b.words) }))
+            { id: "you", name: AvatarStore.getNickname(), avatar: AvatarStore.getInlineBadgeHtml("h-7 w-7"), isYou: true, isHuman: true, reaction: offlineMyReaction, words: Array.from(State.foundSet) },
+            ...State.bots.map(b => ({ id: b.id, name: b.name, avatar: b.avatar, isYou: false, isHuman: false, reaction: botReactionsMap.get(b.id) || "", words: Array.from(b.words) }))
           ];
 
       const isMultiplayer = players.length > 1;
@@ -2296,10 +2470,15 @@
       });
 
       players.sort((a, b) => b.total - a.total || b.words.length - a.words.length);
+      const waiting = isLiveRound && LiveRoomController.isWaitingForSubmissions();
       const standingsSig = players.map(p => `${p.id}|${p.total}|${p.words.length}|${p.isPending ? 1 : 0}`).join(";");
       if (isLiveRefresh && !fromTally && standingsSig === lastScoreboardStandingsSig && els.podiumGrid && els.podiumGrid.querySelector("[data-podium-player-id]")) {
         updatePodiumReactionsInPlace(players);
-        renderLiveReactionBar(isLiveRound);
+        renderLiveReactionBar(isPartyReactions);
+        if (isPartyReactions && State.bots.length > 0 && !waiting) {
+          const seedKey = isLiveRound ? `${State.liveRoomCode}|${State.liveRoundNum}` : `offline|${State.board.join("")}|${players[0].total}`;
+          scheduleBotReactions(players, seedKey, 260);
+        }
         return;
       }
       const prevExpandedBtn = els.podiumGrid ? els.podiumGrid.querySelector('[data-podium-toggle][aria-expanded="true"]') : null;
@@ -2309,7 +2488,6 @@
 
       const top = players[0];
       const hasBots = State.bots.length > 0;
-      const waiting = isLiveRound && LiveRoomController.isWaitingForSubmissions();
       const dictReady = typeof Dictionary !== "undefined" && Dictionary.isReady();
       const shouldRecord = !State.roundRecorded && (!isLiveRound || (!waiting && dictReady));
       const beatHardBots = shouldRecord && hasBots && isMultiplayer && top.isYou && State.config.botSkill === "pro";
@@ -2402,8 +2580,6 @@
         const reverseIdx = (players.length - 1) - idx;
         return Math.min(reverseIdx, 6) * 130;
       };
-      const hasReactionMeta = isLiveRound && typeof LiveRoomController !== "undefined" && typeof LiveRoomController.getReactionMeta === "function";
-
       // Podium Cards: Highlight YOU distinctly + tap any card to expand/collapse that player's words!
       els.podiumGrid.innerHTML = players.map((p, idx) => {
         const cardStyle = p.isYou
@@ -2431,11 +2607,11 @@
         const slotCls = (fromTally || !isLiveRefresh) ? "podium-slot-in" : "";
         const slotStyle = (fromTally || !isLiveRefresh) ? `style="animation-delay:${cardDelayMs}ms"` : "";
         const displayScore = (p.isYou && fromTally) ? liveRevealBasePts : p.total;
-        const reactionId = (isLiveRound && p.reaction) ? p.reaction : "";
+        const reactionId = (isPartyReactions && p.reaction) ? p.reaction : "";
         const prevReactionId = lastRenderedReactions.has(p.id) ? lastRenderedReactions.get(p.id) : "";
-        const rMeta = (reactionId && hasReactionMeta) ? LiveRoomController.getReactionMeta(reactionId) : null;
+        const rMeta = reactionId ? getReactionMetaSafe(reactionId) : null;
         const rPopCls = (rMeta && reactionId !== prevReactionId) ? " reaction-pop" : "";
-        const reactionBadgeHtml = (isLiveRound && p.isHuman)
+        const reactionBadgeHtml = isPartyReactions
           ? `<span data-podium-reaction="${escapeHtml(p.id)}" class="reaction-card-badge${rMeta ? "" : " is-empty"}${rPopCls}"${rMeta ? ` title="${escapeHtml(rMeta.label)}" aria-label="${escapeHtml(rMeta.label)}"` : ""}>${rMeta ? rMeta.emoji : ""}</span>`
           : "";
         const isExpanded = !!(prevExpandedPlayerId && prevExpandedPlayerId === p.id);
@@ -2485,11 +2661,16 @@
       }).join("");
       lastScoreboardStandingsSig = standingsSig;
       lastRenderedReactions.clear();
-      players.forEach(p => { if (p && p.id) lastRenderedReactions.set(p.id, isLiveRound ? (p.reaction || "") : ""); });
+      players.forEach(p => { if (p && p.id) lastRenderedReactions.set(p.id, isPartyReactions ? (p.reaction || "") : ""); });
       if (prevPodiumScrollTop > 0 && els.podiumGrid) {
         els.podiumGrid.scrollTop = prevPodiumScrollTop;
       }
-      renderLiveReactionBar(isLiveRound);
+      renderLiveReactionBar(isPartyReactions);
+      if (isPartyReactions && State.bots.length > 0 && !waiting) {
+        const seedKey = isLiveRound ? `${State.liveRoomCode}|${State.liveRoundNum}` : `offline|${State.board.join("")}|${players[0].total}`;
+        const baseDelayMs = (fromTally || !isLiveRefresh) ? (Math.min(players.length - 1, 6) * 130 + 480) : 260;
+        scheduleBotReactions(players, seedKey, baseDelayMs);
+      }
 
       const youScoreEl = els.podiumGrid.querySelector('[data-podium-score="you"]');
       const youCardEl = els.podiumGrid.querySelector('[data-podium-card-you="1"]');
@@ -2572,7 +2753,21 @@
             if (prevPb > 0) isNewBest = true;
           }
         } catch (_) {}
-        if (isNewBest) {
+        const liveWinStreakVal = (isLiveRound && typeof LiveRoomController !== "undefined")
+          ? LiveRoomController.getMyWinStreak()
+          : 0;
+        const mpResultCue = (isMultiplayer && State.config.mode === "party")
+          ? pickMultiplayerResultCue(players, youObj, isLiveRound, liveWinStreakVal)
+          : "";
+        if (mpResultCue) {
+          if (mpResultVoiceTimer) { clearTimeout(mpResultVoiceTimer); mpResultVoiceTimer = null; }
+          if (newHighTimer) { clearTimeout(newHighTimer); newHighTimer = null; }
+          const cueDelayMs = reduceMotion ? 250 : (Math.min(players.length - 1, 6) * 130 + 380);
+          mpResultVoiceTimer = setTimeout(() => {
+            mpResultVoiceTimer = null;
+            if (State.screen === "scoreboard") VoiceoverEngine.triggerCue(mpResultCue);
+          }, cueDelayMs);
+        } else if (isNewBest) {
           if (newHighTimer) clearTimeout(newHighTimer);
           newHighTimer = setTimeout(() => { VoiceoverEngine.triggerCue("new_high"); newHighTimer = null; }, 1600);
         }
@@ -2873,6 +3068,10 @@
       if (typeof newHighTimer !== "undefined" && newHighTimer) {
         clearTimeout(newHighTimer);
         newHighTimer = null;
+      }
+      if (typeof mpResultVoiceTimer !== "undefined" && mpResultVoiceTimer) {
+        clearTimeout(mpResultVoiceTimer);
+        mpResultVoiceTimer = null;
       }
       if (typeof boostTimer !== "undefined" && boostTimer) {
         clearTimeout(boostTimer);
@@ -3197,7 +3396,7 @@
           status.textContent = msg;
           status.className = "text-[11px] text-cyan-300";
         });
-        status.textContent = "All 12 British woman clips generated & saved on your phone! Tap ▶ to preview or START ROUND.";
+        status.textContent = `All ${VoiceoverEngine.getCueKeys().length} British woman clips generated & saved on your phone! Tap ▶ to preview or START ROUND.`;
         status.className = "text-[11px] text-emerald-300 font-bold";
         VoiceoverEngine.triggerCue("round_start");
       } catch (err) {
@@ -3350,10 +3549,21 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v81";
+    const APP_VERSION = "v82";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v82",
+        date: "Dec 23, 2026",
+        title: "Bot Emoji Reactions & Multiplayer Voiceovers",
+        items: [
+          "Updated post-round emoji reactions to 😂 😡 😏 🫩",
+          "Bots now react on the Results podium in both Live Play and Party Mode—including an exclusive 🤖 reaction",
+          "Added 11 new British host voiceover callouts for multiplayer starts, rematches, mid-round lead changes, close finishes, ties, 2× Unique swings, and win streaks",
+          "Moved all 23 voice clips to lazy-loaded binary MP3 files cached separately across updates, cutting cold-load size by ~39%"
+        ]
+      },
       {
         version: "v81",
         date: "Dec 23, 2026",

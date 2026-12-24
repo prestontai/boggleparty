@@ -95,10 +95,15 @@ def run_static_checks(repo_root: Path) -> None:
     missing_from_mod = [ref for ref in referenced if ref not in mod_assets]
     assert not missing_from_mod, f"Local assets in index.html missing from app.js MODULAR_ASSETS: {missing_from_mod}"
     assert "SKIP_WAITING" in sw_text and "self.skipWaiting()" in sw_text, "sw.js must activate on SKIP_WAITING message"
+    assert "AUDIO_CACHE_NAME" in sw_text and "k !== AUDIO_CACHE_NAME" in sw_text, (
+        "sw.js must maintain and preserve persistent AUDIO_CACHE_NAME on activate"
+    )
+    audio_mp3s = list((repo_root / "audio").glob("*.mp3"))
+    assert len(audio_mp3s) == 23, f"Expected 23 binary MP3 files in audio/, found {len(audio_mp3s)}"
     assert (repo_root / "live-room.js").read_text(encoding="utf-8").find("QR Image") == -1, (
         "Stale 'QR Image' fallback text should be removed from live-room.js"
     )
-    print(f"PASS [Static 3/3]: sw.js CORE_ASSETS & app.js MODULAR_ASSETS cover all {len(referenced)} local index.html refs + API bypass guard present")
+    print(f"PASS [Static 3/3]: sw.js CORE_ASSETS & app.js MODULAR_ASSETS cover all {len(referenced)} local index.html refs + API bypass guard + 23 audio MP3s present")
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -281,7 +286,11 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#swUpdateBanner")
             assert_no_overflow(page, "lobby with update banner mobile")
             page.evaluate("() => document.getElementById('swUpdateBanner').classList.add('hidden')")
-            print(f"PASS [1/11]: Boot & Lobby (Dictionary: {dict_count:,} words, theme='{boot_theme['active']}', no overflow)")
+            cold_audio_reqs = page.evaluate(
+                "() => performance.getEntriesByType('resource').filter(r => r.name.includes('/audio/')).map(r => r.name)"
+            )
+            assert len(cold_audio_reqs) == 0, f"Expected 0 /audio/ fetches on cold boot, got: {cold_audio_reqs}"
+            print(f"PASS [1/11]: Boot & Lobby (Dictionary: {dict_count:,} words, theme='{boot_theme['active']}', 0 cold audio fetches, no overflow)")
 
             # 2. Lobby Mode Controls (Party / Survival / Daily)
             page.click('#modeGroup [data-mode="daily"]')
@@ -505,7 +514,45 @@ def run_e2e_checks(base_url: str) -> None:
                 f"Expected bottom-up stagger delays (260ms -> 0ms), got card0='{card0_style}', card2='{card2_style}'"
             )
             assert_visible(page, "#newAchBanner")
-            assert_hidden(page, "#liveReactionBar")
+            assert_visible(page, "#liveReactionBar")
+            assert_no_overflow(page, "party scoreboard with bot reactions mobile")
+            page.wait_for_function(
+                """() => {
+                  const allowed = ["😂", "😡", "😏", "🫩", "🤖"];
+                  const b1 = document.querySelector('[data-podium-reaction="bot1"]');
+                  const b2 = document.querySelector('[data-podium-reaction="bot2"]');
+                  return !!(b1 && b2
+                    && !b1.classList.contains("is-empty") && allowed.includes(b1.textContent.trim())
+                    && !b2.classList.contains("is-empty") && allowed.includes(b2.textContent.trim()));
+                }""",
+                timeout=5000,
+            )
+            page.click('#liveReactionButtons [data-reaction-id="smirk"]')
+            assert (page.locator('[data-podium-reaction="you"]').text_content() or "").strip() == "😏", (
+                "Expected offline player reaction badge to show 😏"
+            )
+            page.click('#liveReactionButtons [data-reaction-id="smirk"]')
+            assert "is-empty" in (page.locator('[data-podium-reaction="you"]').get_attribute("class") or ""), (
+                "Expected offline player reaction badge to clear on second tap"
+            )
+            bot_robot_ok = page.evaluate(
+                """() => {
+                  const btns = Array.from(document.querySelectorAll('#liveReactionButtons [data-reaction-id]'));
+                  const barOk = btns.length === 4 && !btns.some(b => b.dataset.reactionId === "robot");
+                  const metaOk = getReactionMetaSafe("robot")?.emoji === "🤖";
+                  const bot = { id: "bot1", total: 42 };
+                  const sample = [bot, { id: "you", total: 35 }];
+                  let sawRobot = false;
+                  for (let i = 0; i < 30; i++) {
+                    if (pickBotReaction(bot, 0, sample, "s" + i) === "robot") {
+                      sawRobot = true;
+                      break;
+                    }
+                  }
+                  return barOk && metaOk && sawRobot;
+                }"""
+            )
+            assert bot_robot_ok, "Expected human reaction bar to stay 4 emojis (no robot) and bots to be able to emit 🤖"
             page.click("#newAchBanner")
             assert_hidden(page, "#newAchBanner")
             assert "SmokeTest" in (page.locator("#podiumGrid").text_content() or ""), "Expected 'SmokeTest' in podium"
@@ -602,6 +649,7 @@ def run_e2e_checks(base_url: str) -> None:
 
             page.click("#btnEndNow")
             assert_visible(page, "#screenScoreboard")
+            assert_hidden(page, "#liveReactionBar")
             assert "Hard" in (page.locator("#winnerSubline").text_content() or ""), "Expected Hard difficulty in Survival scoreboard subline"
             page.click("#btnBackLobby")
             assert_visible(page, "#screenLobby")
@@ -946,26 +994,26 @@ def run_e2e_checks(base_url: str) -> None:
                     toggleBtn.click();
                     if (toggleBtn.getAttribute("aria-expanded") !== "true") return false;
 
-                    // Tap fire reaction
-                    const fireBtn = document.querySelector('#liveReactionButtons [data-reaction-id="fire"]');
-                    if (!fireBtn) return false;
-                    fireBtn.click();
-                    if (!fireBtn.classList.contains("active")) return false;
+                    // Tap smirk reaction
+                    const smirkBtn = document.querySelector('#liveReactionButtons [data-reaction-id="smirk"]');
+                    if (!smirkBtn) return false;
+                    smirkBtn.click();
+                    if (!smirkBtn.classList.contains("active")) return false;
                     const myBadge = document.querySelector('[data-podium-reaction="me_uid"]');
-                    if (!myBadge || myBadge.classList.contains("is-empty") || myBadge.textContent !== "🔥") return false;
+                    if (!myBadge || myBadge.classList.contains("is-empty") || myBadge.textContent !== "😏") return false;
 
                     // Simulate incoming peer reaction refresh (must NOT rebuild DOM or collapse Maya's card)
-                    peerReaction = "shock";
+                    peerReaction = "angry";
                     renderScoreboard(true);
                     const mayaCardAfter = document.querySelector('[data-podium-player-id="peer_uid"]');
                     const stillSameNode = mayaCardAfter === mayaCardBefore;
                     const stillExpanded = mayaCardAfter && mayaCardAfter.querySelector('[data-podium-toggle]')?.getAttribute("aria-expanded") === "true";
                     const peerBadge = document.querySelector('[data-podium-reaction="peer_uid"]');
-                    const peerOk = peerBadge && !peerBadge.classList.contains("is-empty") && peerBadge.textContent === "😱";
+                    const peerOk = peerBadge && !peerBadge.classList.contains("is-empty") && peerBadge.textContent === "😡";
 
                     // Toggle own reaction off
-                    fireBtn.click();
-                    const cleared = myBadge.classList.contains("is-empty") && !fireBtn.classList.contains("active");
+                    smirkBtn.click();
+                    const cleared = myBadge.classList.contains("is-empty") && !smirkBtn.classList.contains("active");
 
                     return stillSameNode && stillExpanded && peerOk && cleared;
                   } finally {
@@ -1203,6 +1251,39 @@ def run_e2e_checks(base_url: str) -> None:
             unexpected_live_ids = sorted(unlocked_live_ids - expected_live_ids)
             assert not missing_live_ids, f"Missing unlocked Live Play achievements: {missing_live_ids} (got {sorted(unlocked_live_ids)})"
             assert not unexpected_live_ids, f"Unexpected unlocked Live Play achievements: {unexpected_live_ids}"
+
+            voiceover_ok = page.evaluate(
+                """async () => {
+                  if (typeof UK_VOICE_CLIPS !== "undefined") return { ok: false, reason: "embedded_still_present" };
+                  const keys = VoiceoverEngine.getCueKeys();
+                  if (keys.length !== 23) return { ok: false, reason: "len", keys: keys.length };
+                  await VoiceoverEngine.preloadPack("all");
+                  const loaded = VoiceoverEngine.getLoadedCount();
+                  if (loaded !== 23) return { ok: false, reason: "decode", loaded };
+                  const mk = (id, isYou, total, base, uniqueCount = 0) => ({
+                    id, isYou, total, uniqueCount, scored: [{ word: "test", base, pts: total, unique: uniqueCount > 0 }]
+                  });
+                  const tieMe = mk("a", true, 30, 30);
+                  const streakMe = mk("a", true, 40, 40);
+                  const closeMe = mk("a", true, 32, 32);
+                  const uniqMe = mk("a", true, 40, 20, 2);
+                  const winMe = mk("a", true, 40, 35, 1);
+                  const secMe = mk("a", true, 30, 30);
+                  const thirdMe = mk("a", true, 15, 15);
+                  const checks = [
+                    pickMultiplayerResultCue([tieMe, mk("b", false, 30, 30)], tieMe, true, 1) === "mp_tie",
+                    pickMultiplayerResultCue([streakMe, mk("b", false, 30, 30)], streakMe, true, 2) === "mp_win_streak",
+                    pickMultiplayerResultCue([closeMe, mk("b", false, 30, 30)], closeMe, true, 1) === "mp_win_close",
+                    pickMultiplayerResultCue([uniqMe, mk("b", false, 30, 25)], uniqMe, true, 1) === "mp_win_uniques",
+                    pickMultiplayerResultCue([winMe, mk("b", false, 30, 25)], winMe, true, 1) === "mp_win",
+                    pickMultiplayerResultCue([mk("b", false, 33, 33), secMe], secMe, true, 0) === "mp_close_second",
+                    pickMultiplayerResultCue([mk("b", false, 50, 50), mk("c", false, 35, 35), thirdMe], thirdMe, true, 0) === ""
+                  ];
+                  if (checks.includes(false)) return { ok: false, reason: "cue_map", checks };
+                  return { ok: true, loaded };
+                }"""
+            )
+            assert voiceover_ok.get("ok"), f"23-clip voiceover or pickMultiplayerResultCue check failed: {voiceover_ok}"
 
             # Second independent browser context opening ?room=K7M4XP deep link (default nickname 'You')
             ctx_b = browser.new_context(viewport={"width": 390, "height": 844})

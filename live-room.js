@@ -6,10 +6,10 @@ const LiveRoomController = (() => {
   const VALID_ROOM_CODE_RX = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
   const VALID_WORD_RX = /^[a-z]{3,24}$/;
   const LIVE_REACTIONS = [
-    { id: "clap", emoji: "👏", label: "Nice!" },
-    { id: "fire", emoji: "🔥", label: "Fire!" },
-    { id: "shock", emoji: "😱", label: "Whoa!" },
-    { id: "laugh", emoji: "😂", label: "Haha!" }
+    { id: "laugh", emoji: "😂", label: "Haha!" },
+    { id: "angry", emoji: "😡", label: "Grr!" },
+    { id: "smirk", emoji: "😏", label: "Smug!" },
+    { id: "tired", emoji: "🫩", label: "Exhausted!" }
   ];
   const LIVE_REACTION_MAP = new Map(LIVE_REACTIONS.map(r => [r.id, r]));
 

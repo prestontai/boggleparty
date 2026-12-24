@@ -36,7 +36,7 @@ rules_version = '2';
 //   - liveScore: int (required, 0-99999, <= liveWordCount * 24)
 //   - liveWordCount: int (required, 0-400)
 //   - submittedRound: int (required, 0-999, write-once per boardNum, atomically coupled to submissions/{playerUid})
-//   - reaction: string (optional paired with reactionRound, enum: '' | 'clap' | 'fire' | 'shock' | 'laugh')
+//   - reaction: string (optional paired with reactionRound, enum: '' | 'laugh' | 'angry' | 'smirk' | 'tired')
 //   - reactionRound: int (optional paired with reaction, 0-999; 0 when reaction == '', matches boardNum on update)
 //   - updatedAt: timestamp (required, equals request.time on create/update)
 //
@@ -358,7 +358,7 @@ service cloud.firestore {
             ('reaction' in data)
             && ('reactionRound' in data)
             && data.reaction is string
-            && data.reaction in ['', 'clap', 'fire', 'shock', 'laugh']
+            && data.reaction in ['', 'laugh', 'angry', 'smirk', 'tired']
             && data.reactionRound is int
             && data.reactionRound >= 0 && data.reactionRound <= 999
             && ((data.reaction == '' && data.reactionRound == 0) || (data.reaction != '' && data.reactionRound >= 1))
