@@ -127,7 +127,12 @@ def run_static_checks(repo_root: Path) -> None:
     for meta_needle in (
         'name="description"',
         'property="og:title"',
+        'property="og:locale"',
         'property="og:image"',
+        'property="og:image:secure_url"',
+        'property="og:image:type"',
+        'property="og:image:width"',
+        'property="og:image:height"',
         'rel="apple-touch-icon"',
         'rel="icon"',
     ):
@@ -136,10 +141,12 @@ def run_static_checks(repo_root: Path) -> None:
     icon_refs.update(
         ic.get("src", "") for ic in icons if isinstance(ic, dict) and str(ic.get("src", "")).startswith("./icons/")
     )
-    icon_refs.add("./icons/og-card.png")
+    icon_refs.add("./icons/og-card-v2.jpg")
     for iref in sorted(icon_refs):
         rel = iref[2:]
         assert (repo_root / rel).is_file(), f"Icon/share asset '{iref}' missing on disk at {repo_root / rel}"
+    og_size = (repo_root / "icons/og-card-v2.jpg").stat().st_size
+    assert og_size < 300_000, f"icons/og-card-v2.jpg must be <300KB for Messenger/WhatsApp previews, got {og_size} bytes"
     rules_text = (repo_root / "firestore.rules").read_text(encoding="utf-8")
     assert "canJoinPlayingRoom" in rules_text, "firestore.rules must define canJoinPlayingRoom for mid-round joins"
     print(f"PASS [Static 3/3]: sw.js CORE_ASSETS & app.js MODULAR_ASSETS cover all {len(referenced)} local index.html refs + API bypass guard + 23 audio MP3s + {len(icon_refs)} icon/share assets present")

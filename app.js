@@ -2619,10 +2619,19 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v93";
+    const APP_VERSION = "v94";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v94",
+        date: "Dec 25, 2026",
+        title: "Cleaner Link Preview Card & Messenger Support",
+        items: [
+          "Redesigned the shared link preview card with a cleaner wordmark and a 4×4 POGGLE / PARTY / FAST board",
+          "Added full Open Graph metadata and a lightweight JPEG preview image for reliable Facebook Messenger, WhatsApp, and iMessage link previews"
+        ]
+      },
       {
         version: "v93",
         date: "Dec 25, 2026",
