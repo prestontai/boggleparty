@@ -73,31 +73,12 @@ def run_static_checks(repo_root: Path) -> None:
     for asset in core_assets:
         if asset == "./":
             continue
-        rel = asset[2:] if asset.startswith("./") else asset.lstrip("/")
+        asset_path = asset.split("?", 1)[0].split("#", 1)[0]
+        rel = asset_path[2:] if asset_path.startswith("./") else asset_path.lstrip("/")
         assert (repo_root / rel).is_file(), f"sw.js CORE_ASSETS entry '{asset}' missing on disk at {repo_root / rel}"
 
     index_html = (repo_root / "index.html").read_text(encoding="utf-8")
-    local_scripts = re.findall(r'<script[^>]+src=["\'](\./[^"\'?#]+)["\']', index_html)
-    local_styles = re.findall(r'<link[^>]+rel=["\']stylesheet["\'][^>]+href=["\'](\./[^"\'?#]+)["\']', index_html)
-    local_styles += re.findall(r'<link[^>]+href=["\'](\./[^"\'?#]+)["\'][^>]+rel=["\']stylesheet["\']', index_html)
-    local_manifests = re.findall(r'<link[^>]+rel=["\']manifest["\'][^>]+href=["\'](\./[^"\'?#]+)["\']', index_html)
-    referenced = sorted(set(local_scripts + local_styles + local_manifests))
-    missing_from_sw = [ref for ref in referenced if ref not in core_set]
-    assert not missing_from_sw, f"Local assets in index.html missing from sw.js CORE_ASSETS: {missing_from_sw}"
-    assert "isCacheableExternalRequest" in sw_text and "isSameOrigin" in sw_text, (
-        "sw.js must bypass non-allowlisted cross-origin APIs (Firestore / Firebase Auth)"
-    )
-
     app_js = (repo_root / "app.js").read_text(encoding="utf-8")
-    mod_match = re.search(r"const\s+MODULAR_ASSETS\s*=\s*\[(.*?)\];", app_js, re.DOTALL)
-    assert mod_match, "Could not parse MODULAR_ASSETS array in app.js"
-    mod_assets = set(re.findall(r'["\']([^"\']+)["\']', mod_match.group(1)))
-    missing_from_mod = [ref for ref in referenced if ref not in mod_assets]
-    assert not missing_from_mod, f"Local assets in index.html missing from app.js MODULAR_ASSETS: {missing_from_mod}"
-    assert "SKIP_WAITING" in sw_text and "self.skipWaiting()" in sw_text, "sw.js must activate on SKIP_WAITING message"
-    assert "AUDIO_CACHE_NAME" in sw_text and "k !== AUDIO_CACHE_NAME" in sw_text, (
-        "sw.js must maintain and preserve persistent AUDIO_CACHE_NAME on activate"
-    )
     sw_ver_match = re.search(r'const\s+CACHE_NAME\s*=\s*"poggle-party-pwa-(v\d+)"', sw_text)
     app_ver_match = re.search(r'const\s+APP_VERSION\s*=\s*"(v\d+)"', app_js)
     badge_ver_match = re.search(r'id="settingsVersionBadge"[^>]*>(v\d+)<', index_html)
@@ -106,6 +87,37 @@ def run_static_checks(repo_root: Path) -> None:
     )
     assert sw_ver_match.group(1) == app_ver_match.group(1) == badge_ver_match.group(1), (
         f"Version mismatch: sw.js={sw_ver_match.group(1)}, app.js={app_ver_match.group(1)}, badge={badge_ver_match.group(1)}"
+    )
+    cur_ver = app_ver_match.group(1)
+
+    local_scripts_full = re.findall(r'<script[^>]+src=["\'](\./[^"\'#]+)["\']', index_html)
+    local_styles_full = re.findall(r'<link[^>]+rel=["\']stylesheet["\'][^>]+href=["\'](\./[^"\'#]+)["\']', index_html)
+    local_styles_full += re.findall(r'<link[^>]+href=["\'](\./[^"\'#]+)["\'][^>]+rel=["\']stylesheet["\']', index_html)
+    local_manifests_full = re.findall(r'<link[^>]+rel=["\']manifest["\'][^>]+href=["\'](\./[^"\'#]+)["\']', index_html)
+    for ver_ref in sorted(set(local_scripts_full + local_styles_full)):
+        assert ver_ref.endswith(f"?v={cur_ver}"), (
+            f"Local CSS/JS asset in index.html must be version-stamped with '?v={cur_ver}', got '{ver_ref}'"
+        )
+
+    referenced_full = sorted(set(local_scripts_full + local_styles_full + local_manifests_full))
+    missing_from_sw = [ref for ref in referenced_full if ref not in core_set]
+    assert not missing_from_sw, f"Local assets in index.html missing exact URL in sw.js CORE_ASSETS: {missing_from_sw}"
+    assert "isCacheableExternalRequest" in sw_text and "isSameOrigin" in sw_text, (
+        "sw.js must bypass non-allowlisted cross-origin APIs (Firestore / Firebase Auth)"
+    )
+    assert 'url.searchParams.has("nocache")' in sw_text and 'url.searchParams.has("v")' not in sw_text, (
+        "sw.js must bypass 'nocache' (not 'v') so ?v=<version> assets cache offline"
+    )
+
+    referenced = sorted(set(ref.split("?", 1)[0] for ref in referenced_full))
+    mod_match = re.search(r"const\s+MODULAR_ASSETS\s*=\s*\[(.*?)\];", app_js, re.DOTALL)
+    assert mod_match, "Could not parse MODULAR_ASSETS array in app.js"
+    mod_assets = set(re.findall(r'["\']([^"\']+)["\']', mod_match.group(1)))
+    missing_from_mod = [ref for ref in referenced if ref not in mod_assets]
+    assert not missing_from_mod, f"Local assets in index.html missing from app.js MODULAR_ASSETS: {missing_from_mod}"
+    assert "SKIP_WAITING" in sw_text and "self.skipWaiting()" in sw_text, "sw.js must activate on SKIP_WAITING message"
+    assert "AUDIO_CACHE_NAME" in sw_text and "k !== AUDIO_CACHE_NAME" in sw_text, (
+        "sw.js must maintain and preserve persistent AUDIO_CACHE_NAME on activate"
     )
     audio_mp3s = list((repo_root / "audio").glob("*.mp3"))
     assert len(audio_mp3s) == 23, f"Expected 23 binary MP3 files in audio/, found {len(audio_mp3s)}"
@@ -1601,6 +1613,63 @@ def run_e2e_checks(base_url: str) -> None:
             assert "Hidden" in (page.locator("#roomVisibilityHint").text_content() or ""), "Expected Private hint text"
             page.click('#roomVisibilityGroup [data-room-vis="public"]')
             assert_no_overflow(page, "party room host tab mobile")
+
+            # Verify inline loading indicator while creating a hosted Live Play room
+            page.evaluate("""() => {
+              window.__origCreateRoom = window.LiveParty.createRoom;
+              window.__resolveCreateRoom = null;
+              window.LiveParty.createRoom = () => new Promise(resolve => { window.__resolveCreateRoom = resolve; });
+            }""")
+            try:
+                page.click("#btnCreateLiveRoom")
+                pending_state = page.evaluate("""() => {
+                  const btn = document.getElementById('btnCreateLiveRoom');
+                  const visDisabled = Array.from(document.querySelectorAll('#roomVisibilityGroup button')).every(b => b.disabled);
+                  return {
+                    disabled: btn.disabled,
+                    busy: btn.getAttribute('aria-busy'),
+                    hasSpinner: !!btn.querySelector('.btn-spinner'),
+                    text: (btn.textContent || '').trim(),
+                    visDisabled
+                  };
+                }""")
+                assert pending_state == {
+                    "disabled": True,
+                    "busy": "true",
+                    "hasSpinner": True,
+                    "text": "Creating room…",
+                    "visDisabled": True,
+                }, f"Unexpected #btnCreateLiveRoom pending state: {pending_state}"
+                page.evaluate("() => window.__resolveCreateRoom({ ok: false, message: 'Test' })")
+                page.wait_for_function("() => !document.getElementById('btnCreateLiveRoom').disabled", timeout=3000)
+                restored_state = page.evaluate("""() => {
+                  const btn = document.getElementById('btnCreateLiveRoom');
+                  const visEnabled = Array.from(document.querySelectorAll('#roomVisibilityGroup button')).every(b => !b.disabled);
+                  const authStatus = document.getElementById('partyAuthStatus');
+                  return {
+                    disabled: btn.disabled,
+                    busy: btn.getAttribute('aria-busy'),
+                    text: (btn.textContent || '').trim(),
+                    visEnabled,
+                    statusVisible: !!authStatus && !authStatus.classList.contains('hidden')
+                  };
+                }""")
+                assert restored_state == {
+                    "disabled": False,
+                    "busy": None,
+                    "text": "🎉 Create Live Play Room",
+                    "visEnabled": True,
+                    "statusVisible": True,
+                }, f"Unexpected #btnCreateLiveRoom restored state: {restored_state}"
+            finally:
+                page.evaluate("""() => {
+                  if (window.__origCreateRoom) window.LiveParty.createRoom = window.__origCreateRoom;
+                  delete window.__origCreateRoom;
+                  delete window.__resolveCreateRoom;
+                  const a = document.getElementById('partyAuthStatus');
+                  if (a) a.classList.add('hidden');
+                }""")
+
             page.click("#btnClosePartyRoom")
             assert_hidden(page, "#partyRoomModal")
 

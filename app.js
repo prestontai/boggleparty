@@ -2537,7 +2537,7 @@
         const ts = Date.now();
         let resp;
         try {
-          resp = await fetch(`./index.html?v=${ts}`, { cache: "no-store", signal: controller ? controller.signal : undefined });
+          resp = await fetch(`./index.html?nocache=${ts}`, { cache: "no-store", signal: controller ? controller.signal : undefined });
         } finally {
           if (timer) clearTimeout(timer);
         }
@@ -2551,11 +2551,20 @@
           throw new Error("captive_portal");
         }
 
+        // Parse exact versioned CSS/JS/manifest URLs from the fresh index.html and union with MODULAR_ASSETS
+        const assetsToFetch = new Set(MODULAR_ASSETS);
+        const htmlUrlRx = /(?:src|href)=["'](\.\/[^"'#]+\.(?:js|css)(?:\?[^"'#]*)?)["']/gi;
+        let urlMatch;
+        while ((urlMatch = htmlUrlRx.exec(htmlText)) !== null) {
+          assetsToFetch.add(urlMatch[1]);
+        }
+
         // Fetch fresh modular CSS/JS/manifest files before touching cache
         const fetchedAssets = [];
-        await Promise.all(MODULAR_ASSETS.map(async (assetPath) => {
+        await Promise.all(Array.from(assetsToFetch).map(async (assetPath) => {
           try {
-            const r = await fetch(`${assetPath}?v=${ts}`, { cache: "no-store" });
+            const sep = assetPath.includes("?") ? "&" : "?";
+            const r = await fetch(`${assetPath}${sep}nocache=${ts}`, { cache: "no-store" });
             const act = (r.headers.get("content-type") || "").toLowerCase();
             if (r && r.ok && !r.redirected && !act.includes("text/html")) {
               fetchedAssets.push([assetPath, r]);
@@ -2587,7 +2596,12 @@
         if ("serviceWorker" in navigator) {
           try {
             const reg = await navigator.serviceWorker.getRegistration("./");
-            if (reg) await reg.update();
+            if (reg) {
+              await reg.update();
+              if (reg.waiting && typeof reg.waiting.postMessage === "function") {
+                try { reg.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (_) {}
+              }
+            }
           } catch (_) {}
         }
 
@@ -2605,10 +2619,19 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v90";
+    const APP_VERSION = "v91";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v91",
+        date: "Dec 25, 2026",
+        title: "Live Room Loading Indicator & Seamless Refresh Updates",
+        items: [
+          "Added inline loading spinners when creating a Live Play room ('Creating room…') and starting a hosted round ('Starting…'), locking controls while requests finish",
+          "Added atomic version-stamped CSS/JS asset caching so refreshing after an update never mixes old and new app versions"
+        ]
+      },
       {
         version: "v90",
         date: "Dec 25, 2026",

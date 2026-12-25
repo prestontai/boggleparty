@@ -37,6 +37,21 @@ const LiveRoomController = (() => {
   };
   let activeTab = "join";
   let selectedRoomPublic = true;
+  let isCreatingRoom = false;
+  let isStartingRound = false;
+  const CREATE_ROOM_IDLE_LABEL = "🎉 Create Live Play Room";
+  function setButtonLoading(btn, loading, loadingText, idleText) {
+    if (!btn) return;
+    if (loading) {
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      btn.innerHTML = `<span class="inline-flex items-center justify-center gap-2"><span class="btn-spinner" aria-hidden="true"></span><span>${escapeHtml(loadingText)}</span></span>`;
+    } else {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      if (typeof idleText === "string") btn.textContent = idleText;
+    }
+  }
   let openRoomsFetchSeq = 0;
   let pendingRoomCode = "";
   let pendingJoinAttempted = false;
@@ -739,13 +754,18 @@ const LiveRoomController = (() => {
       if (startBtn) {
         const nextNum = (Number(room.boardNum) || 0) + 1;
         if (host) {
-          if (Number(room.boardNum) >= 999) {
+          if (isStartingRound) {
+            setButtonLoading(startBtn, true, "Starting…");
+          } else if (Number(room.boardNum) >= 999) {
+            startBtn.removeAttribute("aria-busy");
             startBtn.textContent = "Room Limit — New Room";
             startBtn.disabled = true;
           } else if (totalSlots < 2) {
+            startBtn.removeAttribute("aria-busy");
             startBtn.textContent = "Add a Bot or Invite a Friend";
             startBtn.disabled = true;
           } else {
+            startBtn.removeAttribute("aria-busy");
             startBtn.textContent = `START BOARD #${nextNum}`;
             startBtn.disabled = false;
           }
@@ -1118,12 +1138,24 @@ const LiveRoomController = (() => {
   }
 
   async function hostStartRound(isRematch) {
-    if (!window.LiveParty || !isHost()) return;
+    if (isStartingRound || !window.LiveParty || !isHost()) return;
     if (lpState.room && Number(lpState.room.boardNum) >= 999) {
       if (typeof showUpdateToast === "function") {
         showUpdateToast("Room round limit reached — create a new room.", true);
       }
       return;
+    }
+    const startBtn = document.getElementById("btnStartGame");
+    const playBtn = document.getElementById("btnPlayAgain");
+    const remBtn = document.getElementById("btnRematchSame");
+    isStartingRound = true;
+    if (State.screen === "scoreboard") {
+      const activeBtn = isRematch ? remBtn : playBtn;
+      const siblingBtn = isRematch ? playBtn : remBtn;
+      setButtonLoading(activeBtn, true, "Starting…");
+      if (siblingBtn) siblingBtn.disabled = true;
+    } else {
+      setButtonLoading(startBtn, true, "Starting…");
     }
     try {
       const ok = await window.LiveParty.startRound(isRematch);
@@ -1132,6 +1164,11 @@ const LiveRoomController = (() => {
       }
     } catch (_) {
       if (typeof showUpdateToast === "function") showUpdateToast("Could not start round — check connection.", true);
+    } finally {
+      isStartingRound = false;
+      [startBtn, playBtn, remBtn].forEach(b => { if (b) b.removeAttribute("aria-busy"); });
+      renderUI();
+      updateScoreboardButtons(State.isLiveRound);
     }
   }
 
@@ -1429,12 +1466,18 @@ const LiveRoomController = (() => {
     }
 
     const createLiveRoomNow = async () => {
+      if (isCreatingRoom) return;
       if (!window.LiveParty) {
         showStatus("partyAuthStatus", "Still connecting — please try again in a moment.", true);
         return;
       }
       const createBtn = document.getElementById("btnCreateLiveRoom");
-      if (createBtn) createBtn.disabled = true;
+      const visButtons = document.querySelectorAll("#roomVisibilityGroup button");
+      const aStatus = document.getElementById("partyAuthStatus");
+      if (aStatus) aStatus.classList.add("hidden");
+      isCreatingRoom = true;
+      setButtonLoading(createBtn, true, "Creating room…", CREATE_ROOM_IDLE_LABEL);
+      visButtons.forEach(b => { b.disabled = true; });
       warmLiveAudio();
       try {
         const profile = getCurrentProfile();
@@ -1451,14 +1494,15 @@ const LiveRoomController = (() => {
         if (!res.ok) {
           showStatus("partyAuthStatus", res.message || "Could not create room.", true);
         } else {
-          const aStatus = document.getElementById("partyAuthStatus");
           if (aStatus) aStatus.classList.add("hidden");
           showShareFeedback(`Room ${res.roomCode} ready! Show QR or share link.`);
         }
       } catch (_) {
         showStatus("partyAuthStatus", "Could not create room right now. Please retry.", true);
       } finally {
-        if (createBtn) createBtn.disabled = false;
+        isCreatingRoom = false;
+        setButtonLoading(createBtn, false, "", CREATE_ROOM_IDLE_LABEL);
+        visButtons.forEach(b => { b.disabled = false; });
       }
     };
 

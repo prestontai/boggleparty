@@ -1,24 +1,24 @@
 // Poggle Party Offline Service Worker (Modular PWA + GitHub Pages + Airplane/Captive-Portal Proof)
-const CACHE_NAME = "poggle-party-pwa-v90";
+const CACHE_NAME = "poggle-party-pwa-v91";
 const AUDIO_CACHE_NAME = "poggle-party-audio-v1";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./firebase-applet-config.json",
-  "./tailwind.css",
-  "./styles.css",
-  "./data.js",
-  "./audio.js",
-  "./avatars.js",
-  "./qr.js",
-  "./engine.js",
-  "./storage.js",
-  "./themes.js",
-  "./live-room.js",
-  "./app.js",
-  "./scoreboard.js",
-  "./multiplayer.js",
+  "./tailwind.css?v=v91",
+  "./styles.css?v=v91",
+  "./data.js?v=v91",
+  "./audio.js?v=v91",
+  "./avatars.js?v=v91",
+  "./qr.js?v=v91",
+  "./engine.js?v=v91",
+  "./storage.js?v=v91",
+  "./themes.js?v=v91",
+  "./live-room.js?v=v91",
+  "./app.js?v=v91",
+  "./scoreboard.js?v=v91",
+  "./multiplayer.js?v=v91",
   "./icons/favicon.svg",
   "./icons/icon-192.png",
   "./icons/apple-touch-icon.png"
@@ -100,8 +100,8 @@ self.addEventListener("fetch", (event) => {
   const isSameOrigin = url.origin === self.location.origin;
   if (!isSameOrigin && !isCacheableExternalRequest(url)) return;
 
-  // Always bypass cache for cache-busted asset checks (?v=...) and runtime Firebase config
-  if (isSameOrigin && (url.searchParams.has("v") || url.pathname.endsWith("/firebase-applet-config.json"))) {
+  // Always bypass cache for explicit cache-bust checks (?nocache=...) and runtime Firebase config
+  if (isSameOrigin && (url.searchParams.has("nocache") || url.pathname.endsWith("/firebase-applet-config.json"))) {
     return;
   }
 

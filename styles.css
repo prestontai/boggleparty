@@ -1475,5 +1475,28 @@
       opacity: 0.5;
     }
 
+    @keyframes btnSpin {
+      to { transform: rotate(360deg); }
+    }
+    .btn-spinner {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      border: 2.5px solid currentColor;
+      border-top-color: transparent;
+      animation: btnSpin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+    .bp-cta[aria-busy="true"] {
+      opacity: 0.85;
+      cursor: wait;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .btn-spinner {
+        animation-duration: 1.8s;
+      }
+    }
+
 
 
