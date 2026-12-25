@@ -1007,15 +1007,6 @@
       font-size: clamp(0.76rem, 3.3vw, 0.96rem);
       line-height: 1.15;
     }
-    .daily-streak-badge {
-      position: absolute;
-      top: -6px;
-      right: 4px;
-      line-height: 1.1;
-      border: 1.5px solid #1e0338;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-      pointer-events: none;
-    }
     .daily-notify-dot {
       position: absolute;
       top: 6px;
@@ -1028,10 +1019,6 @@
       box-shadow: 0 0 8px rgba(255, 230, 0, 0.85);
       pointer-events: none;
       animation: dailyDotPulse 2.2s ease-in-out infinite;
-    }
-    .daily-notify-dot:not(.hidden) ~ .daily-streak-badge {
-      right: auto;
-      left: 4px;
     }
     @media (prefers-reduced-motion: reduce) {
       .daily-notify-dot { animation: none; }

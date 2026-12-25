@@ -271,6 +271,10 @@ def run_e2e_checks(base_url: str) -> None:
                 re.compile(r"^https?://fonts\.(googleapis|gstatic)\.com/"),
                 lambda route: route.fulfill(status=200, content_type="text/css", body=""),
             )
+            context.route(
+                re.compile(r"^https?://(firestore|identitytoolkit|securetoken)\.googleapis\.com/"),
+                lambda route: route.abort(),
+            )
             page = context.new_page()
             page.set_default_timeout(10000)
 
@@ -355,8 +359,9 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#dailyUnplayedDot")
             assert_hidden(page, "#btnLobbyLivePlay")
             assert page.evaluate("() => !document.getElementById('lobbyMiddleSlot').classList.contains('mode-party')"), "Expected mode-party removed in Daily"
-            # Returning player with yesterday's streak & today unplayed: dot + streak badge must not overlap
-            overlap_check = page.evaluate(
+            # Returning player with yesterday's streak & today unplayed: streak badge removed, only unplayed dot shows
+            assert page.locator("#dailyStreakBadge").count() == 0, "Expected #dailyStreakBadge removed from Daily button"
+            unplayed_dot_check = page.evaluate(
                 """() => {
                     const yKey = DailyStore.getPast7DateKeys()[5];
                     localStorage.setItem('poggle_daily_meta_v1', JSON.stringify({
@@ -365,22 +370,13 @@ def run_e2e_checks(base_url: str) -> None:
                     }));
                     DailyStore.renderLobbyBadge();
                     const dot = document.getElementById('dailyUnplayedDot');
-                    const badge = document.getElementById('dailyStreakBadge');
-                    const res = {
-                        dotHidden: dot.classList.contains('hidden'),
-                        badgeHidden: badge.classList.contains('hidden'),
-                        dotRect: dot.getBoundingClientRect().toJSON(),
-                        badgeRect: badge.getBoundingClientRect().toJSON(),
-                    };
+                    const dotVisible = !!dot && !dot.classList.contains('hidden');
                     localStorage.removeItem('poggle_daily_meta_v1');
                     DailyStore.renderLobbyBadge();
-                    return res;
+                    return dotVisible;
                 }"""
             )
-            assert not overlap_check["dotHidden"] and not overlap_check["badgeHidden"], f"Expected both dot and streak badge visible: {overlap_check}"
-            assert overlap_check["badgeRect"]["right"] <= overlap_check["dotRect"]["left"], (
-                f"Expected #dailyStreakBadge left of #dailyUnplayedDot when unplayed with streak: {overlap_check}"
-            )
+            assert unplayed_dot_check, "Expected #dailyUnplayedDot visible when yesterday played and today unplayed"
             assert_visible(page, "#dailySummaryPanel")
             assert_visible(page, "#dailyUnplayedView")
             assert_hidden(page, "#dailyCompletedView")
@@ -1900,6 +1896,10 @@ def run_e2e_checks(base_url: str) -> None:
             ctx_b.route(
                 re.compile(r"^https?://fonts\.(googleapis|gstatic)\.com/"),
                 lambda route: route.fulfill(status=200, content_type="text/css", body=""),
+            )
+            ctx_b.route(
+                re.compile(r"^https?://(firestore|identitytoolkit|securetoken)\.googleapis\.com/"),
+                lambda route: route.abort(),
             )
             page_b = ctx_b.new_page()
             page_b.set_default_timeout(10000)

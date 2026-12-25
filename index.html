@@ -27,11 +27,14 @@
   <meta name="twitter:description" content="Fast word-hunting rounds with friends! Live Play QR rooms, Survival Mode, Daily Ranking, and 84K offline dictionary." />
   <meta name="twitter:image" content="https://prestontai.github.io/poggleparty/icons/og-card.png" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./tailwind.css?v=v91" />
+  <link rel="stylesheet" href="./tailwind.css?v=v92" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
+  <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800;900&family=Inter:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=v91" />
+  <link rel="stylesheet" href="./styles.css?v=v92" />
   <script>
     document.documentElement.classList.add("app-booting");
     setTimeout(function () { document.documentElement.classList.remove("app-booting"); }, 1200);
@@ -122,7 +125,6 @@
               <button data-mode="daily" class="seg-btn mode-tab-btn relative rounded-2xl px-1.5 py-3.5 text-center">
                 <span id="dailyUnplayedDot" aria-label="Today's Daily Puzzle available" class="hidden daily-notify-dot"></span>
                 <span class="mode-tab-lbl font-extrabold">📅 Daily</span>
-                <span id="dailyStreakBadge" class="hidden daily-streak-badge rounded bg-[#ffe600] px-1 py-0.5 text-[10px] font-black text-[#1e0338]">🔥0</span>
               </button>
             </div>
           </div>
@@ -804,7 +806,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v91</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v92</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>
@@ -974,16 +976,16 @@
       </div>
     </div>
 
-  <script src="./data.js?v=v91"></script>
-  <script src="./audio.js?v=v91"></script>
-  <script src="./avatars.js?v=v91"></script>
-  <script src="./qr.js?v=v91"></script>
-  <script src="./engine.js?v=v91"></script>
-  <script src="./storage.js?v=v91"></script>
-  <script src="./themes.js?v=v91"></script>
-  <script src="./live-room.js?v=v91"></script>
-  <script src="./scoreboard.js?v=v91"></script>
-  <script src="./app.js?v=v91"></script>
-  <script type="module" src="./multiplayer.js?v=v91"></script>
+  <script src="./data.js?v=v92"></script>
+  <script src="./audio.js?v=v92"></script>
+  <script src="./avatars.js?v=v92"></script>
+  <script src="./qr.js?v=v92"></script>
+  <script src="./engine.js?v=v92"></script>
+  <script src="./storage.js?v=v92"></script>
+  <script src="./themes.js?v=v92"></script>
+  <script src="./live-room.js?v=v92"></script>
+  <script src="./scoreboard.js?v=v92"></script>
+  <script src="./app.js?v=v92"></script>
+  <script type="module" src="./multiplayer.js?v=v92"></script>
 </body>
 </html>

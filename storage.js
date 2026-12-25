@@ -207,15 +207,6 @@ const DailyStore = (() => {
     }
     lastRenderedDateKey = today;
     const activeStreak = getDisplayStreak(data, today);
-    const badge = document.getElementById("dailyStreakBadge");
-    if (badge) {
-      if (activeStreak > 0) {
-        badge.textContent = `🔥${activeStreak}`;
-        badge.classList.remove("hidden");
-      } else {
-        badge.classList.add("hidden");
-      }
-    }
 
     const panelDate = document.getElementById("dailyPanelDate");
     const panelStreak = document.getElementById("dailyPanelStreak");

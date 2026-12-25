@@ -2619,10 +2619,19 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v91";
+    const APP_VERSION = "v92";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v92",
+        date: "Dec 25, 2026",
+        title: "Faster Live Play Connections & Cleaner Daily Tab",
+        items: [
+          "Faster Firestore room creation and joining via Firebase preconnect hints, inlined config, and fewer sequential round-trips",
+          "Removed the streak pill from the Daily mode tab button so only the unplayed notification dot appears there"
+        ]
+      },
       {
         version: "v91",
         date: "Dec 25, 2026",

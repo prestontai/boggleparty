@@ -649,50 +649,46 @@ async function createRoom(opts = {}) {
   const avatarId = sanitizeAvatarId(opts.avatarId);
 
   let code = "";
+  let roomRef = null;
+  let roomDoc = null;
   for (let attempt = 0; attempt < 5; attempt++) {
     const candidate = generateRoomCode(6);
     const ref = doc(db, "rooms", candidate);
+    const docData = {
+      roomCode: candidate,
+      hostUid: uid,
+      memberIds: [uid],
+      status: "lobby",
+      boardNum: 0,
+      roundSeed: "",
+      roundStartAt: Timestamp.fromMillis(0),
+      finishedAt: Timestamp.fromMillis(0),
+      gridSize,
+      minLen,
+      timerSec,
+      botCount,
+      botSkill,
+      isPublic,
+      tzOffsetMin,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
     try {
-      const existing = await getDoc(ref);
-      if (!existing.exists()) {
-        code = candidate;
-        break;
-      }
+      await setDoc(ref, docData);
+      code = candidate;
+      roomRef = ref;
+      roomDoc = docData;
+      break;
     } catch (err) {
-      if (err && err.code === "permission-denied") {
-        // Room already exists and is currently playing/finished (non-member get denied)
+      if (err && (err.code === "permission-denied" || err.code === "already-exists")) {
+        // Collision with an existing room (create rejected because rules forbid overwriting)
         continue;
       }
-      handleFirestoreError(err, OperationType.GET, `rooms/${candidate}`);
+      handleFirestoreError(err, OperationType.CREATE, `rooms/${candidate}`);
     }
   }
-  if (!code) return { ok: false, message: "Could not allocate a room code. Please retry." };
-
-  const roomRef = doc(db, "rooms", code);
-  const roomDoc = {
-    roomCode: code,
-    hostUid: uid,
-    memberIds: [uid],
-    status: "lobby",
-    boardNum: 0,
-    roundSeed: "",
-    roundStartAt: Timestamp.fromMillis(0),
-    finishedAt: Timestamp.fromMillis(0),
-    gridSize,
-    minLen,
-    timerSec,
-    botCount,
-    botSkill,
-    isPublic,
-    tzOffsetMin,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  };
-
-  try {
-    await setDoc(roomRef, roomDoc);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `rooms/${code}`);
+  if (!code || !roomRef || !roomDoc) {
+    return { ok: false, message: "Could not allocate a room code. Please retry." };
   }
 
   const playerRef = doc(db, "rooms", code, "players", uid);
@@ -814,26 +810,43 @@ async function joinRoom(rawCodeOrUrl, profile = {}, opts = {}) {
   };
   let seededPlayer = { ...playerDoc, updatedAt: null };
   try {
-    // Always inspect existing doc so a stale orphan doc (e.g. submittedRound == boardNum) never fails update rules
-    const existingPlayer = await getDoc(playerRef);
-    beginSelfClockSync();
-    if (existingPlayer.exists()) {
-      const prevData = existingPlayer.data() || {};
-      const patch = {
-        name: playerDoc.name,
-        avatarId: playerDoc.avatarId,
-        updatedAt: serverTimestamp()
-      };
-      if (isPlayingJoin && !joinOutcome.alreadyMember) {
-        patch.roundNum = joinBoardNum;
-        patch.liveScore = 0;
-        patch.liveWordCount = 0;
-        patch.submittedRound = 0;
+    const syncPlayerViaGetDoc = async () => {
+      const existingPlayer = await getDoc(playerRef);
+      beginSelfClockSync();
+      if (existingPlayer.exists()) {
+        const prevData = existingPlayer.data() || {};
+        const patch = {
+          name: playerDoc.name,
+          avatarId: playerDoc.avatarId,
+          updatedAt: serverTimestamp()
+        };
+        if (isPlayingJoin && !joinOutcome.alreadyMember) {
+          patch.roundNum = joinBoardNum;
+          patch.liveScore = 0;
+          patch.liveWordCount = 0;
+          patch.submittedRound = 0;
+        }
+        await updateDoc(playerRef, patch);
+        seededPlayer = { ...prevData, ...patch, uid, updatedAt: prevData.updatedAt || null };
+      } else {
+        await setDoc(playerRef, playerDoc);
       }
-      await updateDoc(playerRef, patch);
-      seededPlayer = { ...prevData, ...patch, uid, updatedAt: prevData.updatedAt || null };
+    };
+
+    if (!isPlayingJoin && !joinOutcome.alreadyMember) {
+      beginSelfClockSync();
+      try {
+        await setDoc(playerRef, playerDoc);
+      } catch (directErr) {
+        if (directErr && directErr.code === "permission-denied") {
+          // Stale orphan player doc exists from a prior session — read & update safely
+          await syncPlayerViaGetDoc();
+        } else {
+          throw directErr;
+        }
+      }
     } else {
-      await setDoc(playerRef, playerDoc);
+      await syncPlayerViaGetDoc();
     }
   } catch (err) {
     clockSyncReq = null;
@@ -1802,13 +1815,20 @@ window.LiveParty = {
 };
 try { window.dispatchEvent(new Event("poggle:liveparty-ready")); } catch (_) {}
 
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBISN4EFhiAv3P4W1aCpC1x4iAfCzd3bpU",
+  authDomain: "gen-lang-client-0166983286.firebaseapp.com",
+  projectId: "gen-lang-client-0166983286",
+  storageBucket: "gen-lang-client-0166983286.firebasestorage.app",
+  messagingSenderId: "434223566335",
+  appId: "1:434223566335:web:3558cbd64cc5aef72d6bca",
+  firestoreDatabaseId: "(default)"
+};
+
 async function init() {
   try {
-    const resp = await fetch("./firebase-applet-config.json", { cache: "no-cache" });
-    if (!resp.ok) throw new Error(`Config HTTP ${resp.status}`);
-    const cfg = await resp.json();
-    app = initializeApp(cfg);
-    db = getFirestore(app, cfg.firestoreDatabaseId || "(default)");
+    app = initializeApp(FIREBASE_CONFIG);
+    db = getFirestore(app, FIREBASE_CONFIG.firestoreDatabaseId || "(default)");
     auth = getAuth(app);
 
     onAuthStateChanged(auth, (user) => {
