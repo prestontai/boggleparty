@@ -1575,13 +1575,14 @@ def run_e2e_checks(base_url: str) -> None:
             )
             assert reaction_ui_ok, "Live Play reaction bar or in-place podium update check failed"
 
-            for removed_sel in ("#btnGoogleSignIn", "#partyAuthPanel", "#btnPartySignOut", "#inputQrImage"):
+            for removed_sel in ("#btnGoogleSignIn", "#partyAuthPanel", "#btnPartySignOut", "#inputQrImage", "#btnOpenPartyRoom", "#headerPartyLabel"):
                 assert page.locator(removed_sel).count() == 0, f"Expected removed element '{removed_sel}' to be absent"
             assert page.locator("#leaveRoomConfirmModal").count() == 1, "Expected #leaveRoomConfirmModal in DOM"
             assert_hidden(page, "#leaveRoomConfirmModal")
             assert page.evaluate("() => typeof LiveRoomController.requestLeaveRoom === 'function'"), "Expected LiveRoomController.requestLeaveRoom"
 
-            page.click("#btnOpenPartyRoom")
+            page.click('#modeGroup [data-mode="party"]')
+            page.click("#btnLobbyLivePlay")
             assert_visible(page, "#partyRoomModal")
             assert_visible(page, "#partySignedInPanel")
             assert_visible(page, "#partyTabJoin")
@@ -2106,7 +2107,7 @@ def run_e2e_checks(base_url: str) -> None:
                       setTimeout(() => cb({ ok: true, rooms: [room] }), 10);
                       return () => {};
                     };
-                    document.getElementById("btnOpenPartyRoom").click();
+                    document.getElementById("btnLobbyLivePlay").click();
                     const tabJoin = document.getElementById("partyTabJoin");
                     if (tabJoin) tabJoin.click();
                     const btnRef = document.getElementById("btnRefreshOpenRooms");

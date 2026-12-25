@@ -2619,10 +2619,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v92";
+    const APP_VERSION = "v93";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v93",
+        date: "Dec 25, 2026",
+        title: "Cleaner Top Header",
+        items: [
+          "Removed the duplicate Live Play button from the top header since Live Play now lives directly in the Lobby"
+        ]
+      },
       {
         version: "v92",
         date: "Dec 25, 2026",

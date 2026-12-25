@@ -606,14 +606,6 @@ const LiveRoomController = (() => {
     const botCount = inRoom ? clamp(Number(room.botCount) || 0, 0, MAX_BOTS) : 0;
     const totalSlots = humanCount + botCount;
 
-    const hdrBtn = document.getElementById("btnOpenPartyRoom");
-    const hdrLbl = document.getElementById("headerPartyLabel");
-    if (hdrBtn) hdrBtn.classList.toggle("party-active", inRoom);
-    if (hdrLbl) {
-      hdrLbl.textContent = inRoom ? `${lpState.roomCode} · ${humanCount}/${MAX_PLAYERS}` : "Live Play";
-      hdrLbl.classList.toggle("hidden", !inRoom);
-    }
-
     const modeWrap = document.getElementById("modeGroupWrap");
     if (modeWrap) modeWrap.classList.toggle("hidden", inRoom);
 
@@ -1436,7 +1428,6 @@ const LiveRoomController = (() => {
     if (wired) return;
     wired = true;
 
-    bindClick("btnOpenPartyRoom", () => openModal());
     bindClick("btnLobbyLivePlay", () => openModal());
     bindClick("btnPartyOpenQr", () => openModal("host"));
     bindClick("btnPartyGoLobby", closeModal);

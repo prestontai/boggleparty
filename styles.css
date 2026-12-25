@@ -808,11 +808,6 @@
     .qr-corner.tr { top: 18px; right: 18px; border-left: 0; border-bottom: 0; border-top-right-radius: 8px; }
     .qr-corner.bl { bottom: 18px; left: 18px; border-right: 0; border-top: 0; border-bottom-left-radius: 8px; }
     .qr-corner.br { bottom: 18px; right: 18px; border-left: 0; border-top: 0; border-bottom-right-radius: 8px; }
-    #btnOpenPartyRoom.party-active {
-      background: rgba(50, 245, 140, 0.22);
-      border-color: rgba(50, 245, 140, 0.85);
-      color: #32f58c;
-    }
     #btnStartGame:disabled,
     #btnPlayAgain:disabled,
     #btnRematchSame:disabled {
