@@ -244,6 +244,7 @@
         try { localStorage.setItem(NICKNAME_KEY, currentNickname); } catch (_) {}
         renderEverywhere();
         syncLiveProfile();
+        if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("profile");
         return currentNickname;
       }
 
@@ -348,6 +349,7 @@
           btn.addEventListener("click", () => {
             currentId = btn.dataset.avatarId;
             try { localStorage.setItem(STORAGE_KEY, currentId); } catch (_) {}
+            if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("profile");
             applyAvatarSelectionStyles(currentId);
             const input = document.getElementById("nicknameInput");
             if (pendingPrompt && pendingPrompt.requireCustomName) {

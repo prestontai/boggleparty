@@ -149,6 +149,9 @@ def run_static_checks(repo_root: Path) -> None:
     assert og_size < 300_000, f"icons/og-card-v2.jpg must be <300KB for Messenger/WhatsApp previews, got {og_size} bytes"
     rules_text = (repo_root / "firestore.rules").read_text(encoding="utf-8")
     assert "canJoinPlayingRoom" in rules_text, "firestore.rules must define canJoinPlayingRoom for mid-round joins"
+    assert "match /saves/{playerUid}" in rules_text and "isValidSave" in rules_text, (
+        "firestore.rules must protect /saves/{playerUid} with isValidSave"
+    )
     print(f"PASS [Static 3/3]: sw.js CORE_ASSETS & app.js MODULAR_ASSETS cover all {len(referenced)} local index.html refs + API bypass guard + 23 audio MP3s + {len(icon_refs)} icon/share assets present")
 
 
@@ -1397,9 +1400,115 @@ def run_e2e_checks(base_url: str) -> None:
                 }"""
             )
             assert lifetime_ok.get("highKept") and lifetime_ok.get("cappedHist") == 20, f"Lifetime high score retention check failed: {lifetime_ok}"
+
+            cloud_ok = page.evaluate(
+                """async () => {
+                  if (typeof CloudBackup === "undefined") return { ok: false, err: "missing CloudBackup" };
+
+                  // 1. Strictly save-only (no fetchCloudSave / read / load API)
+                  const saveOnlyApi = typeof window.LiveParty.fetchCloudSave === "undefined"
+                    && typeof window.LiveParty.saveCloudBackup === "function"
+                    && typeof CloudBackup.smartMergePayload === "undefined";
+
+                  // 2. Patch notes include v95 while active UI shows no backup toast/banner
+                  const notesEl = document.getElementById("patchNotesPanel");
+                  const hasV95PatchNote = !!(notesEl && /v95/i.test(notesEl.textContent || ""));
+
+                  const savedKeys = [
+                    "poggle_party_history_v1", "poggle_party_lifetime_v1", "poggle_daily_meta_v1",
+                    "poggle_party_achievements_v1", "poggle_avatar_id_v1", "poggle_nickname_v1",
+                    "poggle_cloud_dirty_v1", "poggle_cloud_hash_v1", "poggle_cloud_meta_v1",
+                    "poggle_pb_party_4"
+                  ];
+                  const backupLs = {};
+                  savedKeys.forEach(k => { backupLs[k] = localStorage.getItem(k); });
+                  const origSave = window.LiveParty.saveCloudBackup;
+                  const origScreen = State.screen;
+                  let saveCalls = 0;
+                  let lastSavedDoc = null;
+                  try {
+                    window.LiveParty.saveCloudBackup = async (doc) => {
+                      saveCalls++;
+                      lastSavedDoc = doc;
+                      return { ok: true, uid: "test-uid" };
+                    };
+
+                    // A) Active gameplay MUST defer with 0 writes & cancel pending timers
+                    State.screen = "game";
+                    CloudBackup.onScreenChange("game");
+                    const deferred = await CloudBackup.syncNow();
+                    const gameDeferred = deferred && deferred.skipped === true && saveCalls === 0;
+
+                    // B) Meaningful state while in stats -> 1 valid write, clears dirty flag, does not mutate localStorage
+                    State.screen = "stats";
+                    localStorage.removeItem("poggle_cloud_hash_v1");
+                    const beforeHist = localStorage.getItem("poggle_party_history_v1");
+                    HistoryStore.record({ ts: 5000, mode: "party", gridSize: 4, durationSec: 90, score: 77, wordCount: 20, uniqueCount: 2, longest: "save", rank: 1, playerCount: 2 });
+                    const afterRecordHist = localStorage.getItem("poggle_party_history_v1");
+                    const visibleBeforeSync = document.body ? document.body.innerText : "";
+                    const r1 = await CloudBackup.syncNow();
+                    const visibleAfterSync = document.body ? document.body.innerText : "";
+                    const noBackupToast = visibleAfterSync === visibleBeforeSync
+                      && !/backing\\s*up|cloud\\s*backup|cloud\\s*save|synced\\s*to\\s*cloud|saving\\s*to\\s*cloud/i.test(visibleAfterSync);
+                    const validDoc = !!lastSavedDoc
+                      && typeof lastSavedDoc.payloadJson === "string"
+                      && lastSavedDoc.payloadJson.length >= 2
+                      && lastSavedDoc.payloadJson.length <= 65536
+                      && lastSavedDoc.payloadJson[0] === "{"
+                      && lastSavedDoc.summary
+                      && typeof lastSavedDoc.summary.name === "string"
+                      && lastSavedDoc.summary.name.length >= 1
+                      && typeof lastSavedDoc.summary.highScore === "number";
+                    const savedOnce = r1 && r1.ok === true && r1.wrote === true && saveCalls === 1 && validDoc && !CloudBackup.isDirty() && localStorage.getItem("poggle_party_history_v1") === afterRecordHist;
+
+                    // C) Second sync with unchanged state skips write (0 extra writes)
+                    const r2 = await CloudBackup.syncNow();
+                    const skippedUnchanged = r2 && r2.ok === true && r2.wrote === false && saveCalls === 1;
+
+                    // D) Default empty state skips write (0 extra writes)
+                    localStorage.removeItem("poggle_cloud_hash_v1");
+                    localStorage.removeItem("poggle_party_history_v1");
+                    localStorage.removeItem("poggle_party_lifetime_v1");
+                    localStorage.removeItem("poggle_daily_meta_v1");
+                    localStorage.removeItem("poggle_party_achievements_v1");
+                    localStorage.removeItem("poggle_pb_party_4");
+                    localStorage.removeItem("poggle_nickname_v1");
+                    localStorage.removeItem("poggle_cloud_meta_v1");
+                    const emptyCheck = CloudBackup.hasMeaningfulData({
+                      profile: { name: "You", avatarId: "shiba_pup", updatedAt: 0 },
+                      prefs: { updatedAt: 0 },
+                      lifetime: { total: 0 },
+                      history: [],
+                      achievements: { unlocked: {}, progress: {} },
+                      dailyMeta: { days: {} },
+                      personalBests: {}
+                    }) === false;
+
+                    return {
+                      ok: saveOnlyApi && hasV95PatchNote && noBackupToast && gameDeferred && savedOnce && skippedUnchanged && emptyCheck && beforeHist !== afterRecordHist,
+                      saveOnlyApi,
+                      hasV95PatchNote,
+                      noBackupToast,
+                      gameDeferred,
+                      savedOnce,
+                      skippedUnchanged,
+                      emptyCheck
+                    };
+                  } finally {
+                    State.screen = origScreen;
+                    window.LiveParty.saveCloudBackup = origSave;
+                    savedKeys.forEach(k => {
+                      if (backupLs[k] !== null) localStorage.setItem(k, backupLs[k]);
+                      else localStorage.removeItem(k);
+                    });
+                    await HistoryStore.init();
+                  }
+                }"""
+            )
+            assert cloud_ok.get("ok"), f"CloudBackup save-only check failed: {cloud_ok}"
             page.click("#btnStatsBack")
             assert_visible(page, "#screenLobby")
-            print("PASS [9/11]: Stats, History, Reload Persistence & Mode Filters")
+            print("PASS [9/11]: Stats, History, Reload Persistence, Mode Filters & Save-Only CloudBackup")
 
             # 10. Desktop Viewport (1280x800) & 5x5 / 6x6 Boards
             page.set_viewport_size({"width": 1280, "height": 800})

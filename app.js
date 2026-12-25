@@ -178,6 +178,9 @@
       els.screenAchievements.classList.toggle("hidden", name !== "achievements");
       const appHdr = document.getElementById("appHeader");
       if (appHdr) appHdr.classList.toggle("hidden", name === "game");
+      if (typeof CloudBackup !== "undefined" && typeof CloudBackup.onScreenChange === "function") {
+        CloudBackup.onScreenChange(name);
+      }
       if (name === "lobby") {
         if (typeof HistoryStore !== "undefined") HistoryStore.renderLobbyStrip();
         if (typeof AchievementsStore !== "undefined") AchievementsStore.renderDockCount();
@@ -2619,10 +2622,19 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v94";
+    const APP_VERSION = "v95";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v95",
+        date: "Dec 25, 2026",
+        title: "Silent Cloud Backup & Mid-Round Join Fix",
+        items: [
+          "Added silent, offline-first backend backups for your stats, history, achievements, Daily progress, profile, and settings between games",
+          "Fixed a server rule that blocked first-time joiners from entering an in-progress Live Play room"
+        ]
+      },
       {
         version: "v94",
         date: "Dec 25, 2026",
@@ -2778,11 +2790,14 @@
       }
     ];
 
+    function getLatestPatchNoteVersion() {
+      return PATCH_NOTES.length ? PATCH_NOTES[0].version : APP_VERSION;
+    }
     function hasUnreadPatchNotes() {
-      try { return localStorage.getItem(PATCH_SEEN_KEY) !== APP_VERSION; } catch (_) { return false; }
+      try { return localStorage.getItem(PATCH_SEEN_KEY) !== getLatestPatchNoteVersion(); } catch (_) { return false; }
     }
     function markPatchNotesSeen() {
-      try { localStorage.setItem(PATCH_SEEN_KEY, APP_VERSION); } catch (_) {}
+      try { localStorage.setItem(PATCH_SEEN_KEY, getLatestPatchNoteVersion()); } catch (_) {}
       syncPatchNotesBadges();
     }
     function syncPatchNotesBadges() {
@@ -2966,7 +2981,11 @@
     // Boot Dictionary, Offline Storage, Audio & Service Worker immediately (do not block on window.load / external fonts)
     (function bootApp() {
       Dictionary.init();
-      HistoryStore.init();
+      HistoryStore.init().then(() => {
+        if (typeof CloudBackup !== "undefined" && typeof CloudBackup.onLocalStoresReady === "function") {
+          CloudBackup.onLocalStoresReady();
+        }
+      }).catch(() => {});
       DailyStore.renderLobbyBadge();
       AchievementsStore.renderDockCount();
       AvatarStore.renderEverywhere();

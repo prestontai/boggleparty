@@ -28,6 +28,7 @@ const ThemeEngine = (() => {
     themeMode = mode === "classic" ? "classic" : "auto";
     try { localStorage.setItem(THEME_MODE_KEY, themeMode); } catch (_) {}
     applySeasonalTheme(true);
+    if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("prefs");
   }
 
   function getSeasonalThemeForToday() {

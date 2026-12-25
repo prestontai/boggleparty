@@ -68,6 +68,16 @@ rules_version = '2';
 //   - longest: string (required, immutable, ^[a-z]{0,24}$; '' when wordCount == 0, >= 3 chars when > 0)
 //   - createdAt: timestamp (required, immutable, equals request.time on create)
 //
+// Collection: saves
+// Document ID: {playerUid} — authenticated player's private cloud save backup (owner-only)
+// Fields (6 total, PII-free):
+//   - uid: string (required, immutable, matches document ID, 1-128 chars)
+//   - schemaVersion: int (required, must equal 1)
+//   - clientUpdatedAtMs: int (required, 0..4102444800000)
+//   - payloadJson: string (required, 2..65536 chars, starts with '{')
+//   - summary: map (required, 6 fields: name, avatarId, roundsPlayed, achievementsUnlocked, dailyDays, highScore)
+//   - updatedAt: timestamp (required, equals request.time on create/update)
+//
 // Security note (Live Play & Daily Top 100 — client-direct Firestore, no server-side adjudication):
 //   Because Live Play and Daily Rankings use client-direct Firestore with no
 //   Cloud Functions / Admin SDK, board-path legality, dictionary membership, and
@@ -138,6 +148,13 @@ rules_version = '2';
 //   - list:   Authenticated user for a valid calendar dateKey with request.query.limit between 1 and 100
 //   - create: Owner only, dateKey within -48h/+24h of request.time, valid 6-field schema, createdAt == request.time
 //   - update: Denied (false — fully write-once immutable)
+//   - delete: Denied (false)
+//
+// /saves/{playerUid}
+//   - get:    Owner only (isOwner(playerUid))
+//   - list:   Denied (false)
+//   - create: Owner only, valid 6-field schema (payloadJson <= 65536 chars, summary validated), updatedAt == request.time
+//   - update: Owner only, valid 6-field schema, uid immutable, updatedAt == request.time
 //   - delete: Denied (false)
 //
 // Default: Deny all other paths.
@@ -236,6 +253,48 @@ service cloud.firestore {
           )
         )
         && data.createdAt is timestamp;
+    }
+
+    function isValidSaveSummary(s) {
+      return s is map
+        && s.keys().hasAll([
+          'name', 'avatarId', 'roundsPlayed', 'achievementsUnlocked', 'dailyDays', 'highScore'
+        ])
+        && s.keys().hasOnly([
+          'name', 'avatarId', 'roundsPlayed', 'achievementsUnlocked', 'dailyDays', 'highScore'
+        ])
+        && s.name is string
+        && s.name.matches('^[ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]{1,10}$')
+        && s.name.trim().size() >= 1
+        && s.avatarId is string
+        && s.avatarId.matches('^[a-zA-Z0-9_-]{1,32}$')
+        && s.roundsPlayed is int && s.roundsPlayed >= 0 && s.roundsPlayed <= 1000000
+        && s.achievementsUnlocked is int && s.achievementsUnlocked >= 0 && s.achievementsUnlocked <= 500
+        && s.dailyDays is int && s.dailyDays >= 0 && s.dailyDays <= 10000
+        && s.highScore is int && s.highScore >= 0 && s.highScore <= 99999;
+    }
+
+    function isValidSave(data, playerUid) {
+      return data.keys().hasAll([
+          'uid', 'schemaVersion', 'clientUpdatedAtMs', 'payloadJson', 'summary', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'schemaVersion', 'clientUpdatedAtMs', 'payloadJson', 'summary', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == playerUid
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.schemaVersion is int
+        && data.schemaVersion == 1
+        && data.clientUpdatedAtMs is int
+        && data.clientUpdatedAtMs >= 0
+        && data.clientUpdatedAtMs <= 4102444800000
+        && data.payloadJson is string
+        && data.payloadJson.size() >= 2
+        && data.payloadJson.size() <= 65536
+        && data.payloadJson[0:1] == '{'
+        && isValidSaveSummary(data.summary)
+        && data.updatedAt is timestamp;
     }
 
     function isSubmitWindowOpen(room) {
@@ -653,7 +712,10 @@ service cloud.firestore {
           && isRoomMember(roomCode)
           && isValidPlayer(request.resource.data)
           && request.resource.data.uid == playerUid
-          && request.resource.data.roundNum == 0
+          && (
+            request.resource.data.roundNum == 0
+            || (roomData(roomCode).status == 'playing' && request.resource.data.roundNum == roomData(roomCode).boardNum)
+          )
           && request.resource.data.liveScore == 0
           && request.resource.data.liveWordCount == 0
           && request.resource.data.submittedRound == 0
@@ -751,6 +813,22 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
 
       allow update: if false;
+      allow delete: if false;
+    }
+
+    match /saves/{playerUid} {
+      allow get: if isOwner(playerUid);
+      allow list: if false;
+
+      allow create: if isOwner(playerUid)
+        && isValidSave(request.resource.data, playerUid)
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isOwner(playerUid)
+        && isValidSave(request.resource.data, playerUid)
+        && areImmutableFieldsUnchanged(['uid'])
+        && request.resource.data.updatedAt == request.time;
+
       allow delete: if false;
     }
 

@@ -1038,6 +1038,7 @@ function recordCompletedRound(players, youObj, opts) {
     if (youObj.total > 0 && youObj.total > prevPb) {
       localStorage.setItem(pbKey, String(youObj.total));
       if (prevPb > 0) isNewBest = true;
+      if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("pb");
     }
   } catch (_) {}
   const liveWinStreakVal = (isLiveRound && typeof LiveRoomController !== "undefined")

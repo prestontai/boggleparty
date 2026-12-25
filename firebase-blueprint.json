@@ -329,12 +329,85 @@
         "longest",
         "createdAt"
       ]
+    },
+    "PlayerSave": {
+      "title": "Private Player Cloud Save Backup",
+      "description": "Owner-only offline-first JSON backup of accumulated local game data (profile, prefs, lifetime stats, history, achievements, daily metadata, personal bests). Contains no PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated player UID matching document ID (immutable)",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Save payload schema version (must equal 1)",
+          "enum": [1]
+        },
+        "clientUpdatedAtMs": {
+          "type": "integer",
+          "description": "Client millisecond timestamp when the save snapshot was produced (0..4102444800000)",
+          "minimum": 0,
+          "maximum": 4102444800000
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "Canonical JSON object string containing merged local state (2..65536 characters, begins with '{')",
+          "minLength": 2,
+          "maxLength": 65536
+        },
+        "summary": {
+          "type": "object",
+          "description": "Validated lightweight summary metrics for auditing/inspection (6 required fields)",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 10,
+              "pattern": "^[ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]{1,10}$"
+            },
+            "avatarId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "pattern": "^[a-zA-Z0-9_-]{1,32}$"
+            },
+            "roundsPlayed": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+            "achievementsUnlocked": { "type": "integer", "minimum": 0, "maximum": 500 },
+            "dailyDays": { "type": "integer", "minimum": 0, "maximum": 10000 },
+            "highScore": { "type": "integer", "minimum": 0, "maximum": 99999 }
+          },
+          "required": [
+            "name",
+            "avatarId",
+            "roundsPlayed",
+            "achievementsUnlocked",
+            "dailyDays",
+            "highScore"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Firestore server timestamp of last cloud backup write (equals request.time; stored natively as Timestamp)"
+        }
+      },
+      "required": [
+        "uid",
+        "schemaVersion",
+        "clientUpdatedAtMs",
+        "payloadJson",
+        "summary",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/rooms/{roomCode}": {
       "schema": "Room",
-      "description": "Live Party Rooms accessible by 6-character room code when non-existent, in lobby, or caller is in memberIds; list allowed for memberIds OR public lobby rooms (status == 'lobby' && isPublic == true, limit 1-30)"
+      "description": "Live Party Rooms accessible by 6-character room code when non-existent, in lobby, playing with >=30s left, or caller is in memberIds; list allowed for memberIds OR public rooms (status in ['lobby', 'playing'] && isPublic == true, limit 1-30)"
     },
     "/rooms/{roomCode}/players/{playerUid}": {
       "schema": "RoomPlayer",
@@ -351,6 +424,10 @@
     "/dailyScores/{dateKey}/entries/{playerUid}": {
       "schema": "DailyScoreEntry",
       "description": "Fully write-once immutable Daily Puzzle official first-attempt scores keyed by UID for Top 100 leaderboard (authenticated get/list with limit 1-100, owner-only create, no update/delete)"
+    },
+    "/saves/{playerUid}": {
+      "schema": "PlayerSave",
+      "description": "Private owner-only cloud save backup document (owner get, no list, owner create/update with strict 65536-character cap and immutable uid, no delete)"
     }
   }
 }

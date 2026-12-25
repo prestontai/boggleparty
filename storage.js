@@ -126,6 +126,7 @@ const DailyStore = (() => {
     data.syncedDates = data.syncedDates && typeof data.syncedDates === "object" ? data.syncedDates : {};
     data.syncedDates[dateKey] = Date.now();
     save(data);
+    if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("daily");
   }
 
   function getDisplayStreak(data, todayKey) {
@@ -153,6 +154,7 @@ const DailyStore = (() => {
     }
     save(data);
     renderLobbyBadge();
+    if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("daily");
     const dayRec = data.days[dateKey];
     return {
       isFirstToday,
@@ -175,6 +177,7 @@ const DailyStore = (() => {
       data.days[dateKey].rank = cleanRank;
       save(data);
       renderLobbyBadge();
+      if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("daily");
     }
   }
 
@@ -278,6 +281,10 @@ const DailyStore = (() => {
     }
   }
 
+  function exportData() {
+    return load();
+  }
+
   return {
     recordCompletion,
     setDayRank,
@@ -287,7 +294,8 @@ const DailyStore = (() => {
     getTotalDaysCompleted,
     isDateSynced,
     markDateSynced,
-    getYesterdayDateKey
+    getYesterdayDateKey,
+    exportData
   };
 })();
 
@@ -551,6 +559,7 @@ const HistoryStore = (() => {
     writeLocalLifetime(lt);
     idbSet(LIFETIME_KEY, lt);
     renderLobbyStrip();
+    if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("history");
   }
 
   function computeSummary(list) {
@@ -691,7 +700,15 @@ const HistoryStore = (() => {
     renderStatsScreen();
   }
 
-  return { init, record, capEntriesPerMode, renderLobbyStrip, renderStatsScreen, setFilter };
+  function exportEntries() {
+    return load().slice();
+  }
+
+  function getLifetimeSnapshot() {
+    return Object.assign(emptyLifetime(), getLifetime());
+  }
+
+  return { init, record, capEntriesPerMode, renderLobbyStrip, renderStatsScreen, setFilter, exportEntries, getLifetimeSnapshot };
 })();
 
 // =========================================================================
@@ -957,6 +974,7 @@ const AchievementsStore = (() => {
     });
     save(data);
     renderDockCount();
+    if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("achievements");
     return newlyUnlocked;
   }
 
@@ -1699,3 +1717,331 @@ const DailyLeaderboardUI = (() => {
   };
 })();
 window.DailyLeaderboardUI = DailyLeaderboardUI;
+
+// =========================================================================
+// OFFLINE-FIRST FIRESTORE BACKUP (SAVE-ONLY, ASYNC, BEST-EFFORT)
+// =========================================================================
+const CloudBackup = (() => {
+  const DIRTY_KEY = "poggle_cloud_dirty_v1";
+  const HASH_KEY = "poggle_cloud_hash_v1";
+  const META_KEY = "poggle_cloud_meta_v1";
+  const MAX_PAYLOAD_CHARS = 60000;
+
+  let syncInFlight = null;
+  let debounceTimer = null;
+  let localStoresReady = false;
+  let wiredLifecycle = false;
+
+  function readMeta() {
+    try {
+      const raw = localStorage.getItem(META_KEY);
+      const obj = raw ? JSON.parse(raw) : null;
+      return {
+        profileUpdatedAt: obj ? (Number(obj.profileUpdatedAt) || 0) : 0,
+        prefsUpdatedAt: obj ? (Number(obj.prefsUpdatedAt) || 0) : 0,
+        lastSyncAt: obj ? (Number(obj.lastSyncAt) || 0) : 0
+      };
+    } catch (_) {
+      return { profileUpdatedAt: 0, prefsUpdatedAt: 0, lastSyncAt: 0 };
+    }
+  }
+
+  function writeMeta(meta) {
+    try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (_) {}
+  }
+
+  function isDirty() {
+    try { return localStorage.getItem(DIRTY_KEY) === "1"; } catch (_) { return false; }
+  }
+
+  function setDirtyFlag(val) {
+    try {
+      if (val) localStorage.setItem(DIRTY_KEY, "1");
+      else localStorage.removeItem(DIRTY_KEY);
+    } catch (_) {}
+  }
+
+  function readLastHash() {
+    try { return localStorage.getItem(HASH_KEY) || ""; } catch (_) { return ""; }
+  }
+
+  function writeLastHash(hash) {
+    try {
+      if (hash) localStorage.setItem(HASH_KEY, hash);
+      else localStorage.removeItem(HASH_KEY);
+    } catch (_) {}
+  }
+
+  function isGameplayActive() {
+    return typeof State !== "undefined" && (State.screen === "game" || !!State.inCountdown);
+  }
+
+  function isOnline() {
+    return typeof navigator === "undefined" || navigator.onLine !== false;
+  }
+
+  function cancelScheduledSync() {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+  }
+
+  function sortDeep(val) {
+    if (Array.isArray(val)) return val.map(sortDeep);
+    if (val && typeof val === "object") {
+      const out = {};
+      Object.keys(val).sort().forEach(k => {
+        if (val[k] !== undefined) out[k] = sortDeep(val[k]);
+      });
+      return out;
+    }
+    return val;
+  }
+
+  function canonicalJson(val) {
+    try {
+      return JSON.stringify(sortDeep(val));
+    } catch (_) {
+      return "{}";
+    }
+  }
+
+  function readPersonalBests() {
+    const out = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("poggle_pb_")) {
+          const n = Math.max(0, Math.floor(Number(localStorage.getItem(k)) || 0));
+          if (n > 0) out[k] = n;
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function collectLocalPayload() {
+    const meta = readMeta();
+    const av = typeof AvatarStore !== "undefined" && typeof AvatarStore.getCurrent === "function"
+      ? AvatarStore.getCurrent()
+      : null;
+    const nick = typeof AvatarStore !== "undefined" && typeof AvatarStore.getNickname === "function"
+      ? AvatarStore.getNickname()
+      : "You";
+    const profile = {
+      name: String(nick || "You"),
+      avatarId: av && av.id ? String(av.id) : "shiba_pup",
+      updatedAt: meta.profileUpdatedAt || 0
+    };
+    const prefs = {
+      soundEnabled: typeof AudioEngine !== "undefined" && typeof AudioEngine.isEnabled === "function" ? !!AudioEngine.isEnabled() : true,
+      sfxStyle: typeof AudioEngine !== "undefined" && typeof AudioEngine.getSfxStyle === "function" ? String(AudioEngine.getSfxStyle()) : "creamy",
+      chimeMode: typeof AudioEngine !== "undefined" && typeof AudioEngine.getChimeMode === "function" ? String(AudioEngine.getChimeMode()) : "chord",
+      hapticsEnabled: typeof HapticsEngine !== "undefined" && typeof HapticsEngine.isEnabled === "function" ? !!HapticsEngine.isEnabled() : true,
+      voiceEnabled: typeof VoiceoverEngine !== "undefined" && typeof VoiceoverEngine.isEnabled === "function" ? !!VoiceoverEngine.isEnabled() : true,
+      themeMode: typeof ThemeEngine !== "undefined" && typeof ThemeEngine.getThemeMode === "function" ? String(ThemeEngine.getThemeMode()) : "auto",
+      updatedAt: meta.prefsUpdatedAt || 0
+    };
+    const lifetime = typeof HistoryStore !== "undefined" && typeof HistoryStore.getLifetimeSnapshot === "function"
+      ? HistoryStore.getLifetimeSnapshot()
+      : { highScore: null, longestWord: "", longestMeta: "", mostWords: 0, mostWordsMeta: "", mpGames: 0, mpWins: 0, bestSurvivalSec: 0, total: 0 };
+    const history = typeof HistoryStore !== "undefined" && typeof HistoryStore.exportEntries === "function"
+      ? HistoryStore.exportEntries()
+      : [];
+    const ach = typeof AchievementsStore !== "undefined" && typeof AchievementsStore.load === "function"
+      ? AchievementsStore.load()
+      : { unlocked: {}, progress: {} };
+    const dailyMeta = typeof DailyStore !== "undefined" && typeof DailyStore.exportData === "function"
+      ? DailyStore.exportData()
+      : { streak: 0, bestStreak: 0, lastDate: "", days: {}, syncedDates: {} };
+    return {
+      profile,
+      prefs,
+      lifetime,
+      history,
+      achievements: {
+        unlocked: ach.unlocked && typeof ach.unlocked === "object" ? { ...ach.unlocked } : {},
+        progress: ach.progress && typeof ach.progress === "object" ? { ...ach.progress } : {}
+      },
+      dailyMeta,
+      personalBests: readPersonalBests()
+    };
+  }
+
+  function hasMeaningfulData(payload) {
+    if (!payload || typeof payload !== "object") return false;
+    const lt = payload.lifetime || {};
+    const hist = Array.isArray(payload.history) ? payload.history : [];
+    const ach = (payload.achievements && payload.achievements.unlocked) || {};
+    const days = (payload.dailyMeta && payload.dailyMeta.days) || {};
+    const pbs = payload.personalBests || {};
+    const prof = payload.profile || {};
+    const prefs = payload.prefs || {};
+    return (
+      (Number(lt.total) || 0) > 0 ||
+      hist.length > 0 ||
+      Object.keys(ach).length > 0 ||
+      Object.keys(days).length > 0 ||
+      Object.keys(pbs).length > 0 ||
+      (typeof prof.name === "string" && prof.name.trim() !== "" && prof.name.trim().toLowerCase() !== "you") ||
+      (Number(prof.updatedAt) || 0) > 0 ||
+      (Number(prefs.updatedAt) || 0) > 0
+    );
+  }
+
+  function serializePayloadBounded(payload) {
+    let working = payload;
+    let json = canonicalJson(working);
+    if (json.length <= MAX_PAYLOAD_CHARS) return json;
+    const hist = Array.isArray(payload.history) ? payload.history.slice() : [];
+    while (hist.length > 0 && json.length > MAX_PAYLOAD_CHARS) {
+      hist.pop();
+      working = { ...payload, history: hist };
+      json = canonicalJson(working);
+    }
+    return json;
+  }
+
+  function buildSummary(payload) {
+    const prof = payload.profile || {};
+    const lt = payload.lifetime || {};
+    const unl = (payload.achievements && payload.achievements.unlocked) || {};
+    const days = (payload.dailyMeta && payload.dailyMeta.days) || {};
+    const hs = lt.highScore && typeof lt.highScore === "object" ? Number(lt.highScore.score) || 0 : 0;
+    return {
+      name: String(prof.name || "You"),
+      avatarId: String(prof.avatarId || "shiba_pup"),
+      roundsPlayed: Math.max(0, Math.floor(Number(lt.total) || 0)),
+      achievementsUnlocked: Object.keys(unl).length,
+      dailyDays: Object.keys(days).length,
+      highScore: Math.max(0, Math.min(99999, Math.floor(hs)))
+    };
+  }
+
+  function scheduleSync(delayMs = 2500) {
+    cancelScheduledSync();
+    if (isGameplayActive() || !isOnline()) return;
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      if (isGameplayActive() || !isOnline()) return;
+      syncNow().catch(() => {});
+    }, Math.max(0, Number(delayMs) || 0));
+  }
+
+  function markDirty(kind = "") {
+    if (kind === "profile" || kind === "prefs") {
+      const meta = readMeta();
+      const now = Date.now();
+      if (kind === "profile") meta.profileUpdatedAt = now;
+      if (kind === "prefs") meta.prefsUpdatedAt = now;
+      writeMeta(meta);
+    }
+    setDirtyFlag(true);
+    if (isGameplayActive()) return;
+    scheduleSync(3000);
+  }
+
+  async function runSync() {
+    if (isGameplayActive() || !isOnline()) return { ok: false, skipped: true };
+    if (!window.LiveParty || typeof window.LiveParty.saveCloudBackup !== "function") {
+      return { ok: false, skipped: true };
+    }
+
+    const local = collectLocalPayload();
+    if (!hasMeaningfulData(local)) {
+      setDirtyFlag(false);
+      return { ok: true, skipped: true, wrote: false };
+    }
+
+    const payloadJson = serializePayloadBounded(local);
+    if (readLastHash() === payloadJson) {
+      setDirtyFlag(false);
+      return { ok: true, wrote: false };
+    }
+
+    if (isGameplayActive()) return { ok: false, skipped: true };
+
+    const writeRes = await window.LiveParty.saveCloudBackup({
+      clientUpdatedAtMs: Date.now(),
+      payloadJson,
+      summary: buildSummary(local)
+    });
+
+    if (writeRes && writeRes.ok) {
+      writeLastHash(payloadJson);
+      setDirtyFlag(false);
+      const meta = readMeta();
+      meta.lastSyncAt = Date.now();
+      writeMeta(meta);
+      return { ok: true, wrote: true };
+    }
+    return { ok: false };
+  }
+
+  function syncNow() {
+    if (syncInFlight) return syncInFlight;
+    syncInFlight = runSync()
+      .catch(() => ({ ok: false }))
+      .finally(() => { syncInFlight = null; });
+    return syncInFlight;
+  }
+
+  function needsBackupCheck() {
+    return isDirty() || !readLastHash();
+  }
+
+  function wireLifecycle() {
+    if (wiredLifecycle) return;
+    wiredLifecycle = true;
+    window.addEventListener("online", () => {
+      if (!isGameplayActive() && needsBackupCheck()) scheduleSync(1200);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !isGameplayActive() && needsBackupCheck()) {
+        scheduleSync(1500);
+      }
+    });
+    window.addEventListener("poggle:liveparty-ready", () => {
+      if (localStoresReady && !isGameplayActive() && needsBackupCheck()) {
+        scheduleSync(1500);
+      }
+    });
+  }
+
+  function onLocalStoresReady() {
+    localStoresReady = true;
+    wireLifecycle();
+    if (!isGameplayActive()) scheduleSync(2500);
+  }
+
+  function onAuthReady() {
+    if (localStoresReady && !isGameplayActive() && needsBackupCheck()) {
+      scheduleSync(800);
+    }
+  }
+
+  function onScreenChange(screenName) {
+    if (screenName === "game") {
+      cancelScheduledSync();
+      return;
+    }
+    if (localStoresReady && needsBackupCheck()) {
+      scheduleSync(2500);
+    }
+  }
+
+  return {
+    markDirty,
+    isDirty,
+    scheduleSync,
+    syncNow,
+    onLocalStoresReady,
+    onAuthReady,
+    onScreenChange,
+    collectLocalPayload,
+    canonicalJson,
+    hasMeaningfulData
+  };
+})();
+window.CloudBackup = CloudBackup;

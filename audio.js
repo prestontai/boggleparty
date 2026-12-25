@@ -261,6 +261,7 @@
         if (style !== "creamy" && style !== "classic") return;
         sfxStyle = style;
         try { localStorage.setItem(SFX_STYLE_KEY, style); } catch (_) {}
+        if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("prefs");
       }
 
       function getSfxStyle() {
@@ -279,6 +280,7 @@
         const normalized = mode === "minimal" ? "minimal" : "chord";
         chimeMode = normalized;
         try { localStorage.setItem(CHIME_MODE_KEY, normalized); } catch (_) {}
+        if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("prefs");
       }
 
       function getChimeMode() {
@@ -492,6 +494,7 @@
       function setEnabled(val) {
         enabled = !!val;
         try { localStorage.setItem(SOUND_ENABLED_KEY, enabled ? "1" : "0"); } catch (_) {}
+        if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("prefs");
       }
 
       function isEnabled() {
@@ -588,6 +591,7 @@
       function setEnabled(val) {
         enabled = !!val;
         try { localStorage.setItem(HAPTICS_ENABLED_KEY, enabled ? "1" : "0"); } catch (_) {}
+        if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("prefs");
       }
 
       function isEnabled() {
@@ -840,6 +844,7 @@
           enabled = !!v;
           try { localStorage.setItem(VOICE_ENABLED_KEY, enabled ? "1" : "0"); } catch (_) {}
           if (!enabled) stopActive(); else unlock();
+          if (typeof CloudBackup !== "undefined" && typeof CloudBackup.markDirty === "function") CloudBackup.markDirty("prefs");
         },
         isEnabled: () => enabled
       };

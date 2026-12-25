@@ -580,47 +580,60 @@ function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
   );
 }
 
-async function ensureAnonymousSession() {
+function hasSignedInUser() {
+  return !!(auth && auth.currentUser);
+}
+
+async function ensureAnonymousSession(opts = {}) {
+  const silent = !!(opts && opts.silent);
+  if (silent && typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { ok: false, offline: true };
+  }
   if (!auth && initPromise) {
     try { await initPromise; } catch (_) {}
   }
   if (!auth) {
-    return { ok: false, message: "Live Play is still loading. Please try again." };
+    return silent
+      ? { ok: false, silent: true }
+      : { ok: false, message: "Live Play is still loading. Please try again." };
   }
   if (auth.currentUser) {
-    if (state.authError) {
+    if (!silent && state.authError) {
       state.authError = "";
       emit();
     }
     return { ok: true, uid: auth.currentUser.uid };
   }
-  if (authPromise) return authPromise;
-
-  authPromise = (async () => {
-    try {
-      const cred = await signInAnonymously(auth);
-      state.user = { uid: cred.user.uid };
-      state.authError = "";
-      state.lastError = "";
-      emit();
-      return { ok: true, uid: cred.user.uid };
-    } catch (err) {
-      const code = err && err.code ? err.code : "";
-      let message = "Could not connect to Live Play right now.";
-      if (code === "auth/operation-not-allowed" || code === "auth/admin-restricted-operation") {
-        message = "Anonymous guest access is not enabled yet — enable Anonymous Sign-In in project Authentication settings.";
-      } else if (code === "auth/network-request-failed") {
-        message = "Could not reach Live Play servers — check your internet connection.";
+  if (!authPromise) {
+    authPromise = (async () => {
+      try {
+        const cred = await signInAnonymously(auth);
+        state.user = { uid: cred.user.uid };
+        state.authError = "";
+        state.lastError = "";
+        emit();
+        return { ok: true, uid: cred.user.uid };
+      } catch (err) {
+        const code = err && err.code ? err.code : "";
+        let message = "Could not connect to Live Play right now.";
+        if (code === "auth/operation-not-allowed" || code === "auth/admin-restricted-operation") {
+          message = "Anonymous guest access is not enabled yet — enable Anonymous Sign-In in project Authentication settings.";
+        } else if (code === "auth/network-request-failed") {
+          message = "Could not reach Live Play servers — check your internet connection.";
+        }
+        return { ok: false, message };
+      } finally {
+        authPromise = null;
       }
-      state.authError = message;
-      emit();
-      return { ok: false, message };
-    } finally {
-      authPromise = null;
-    }
-  })();
+    })();
+  }
 
-  return authPromise;
+  const res = await authPromise;
+  if (!res.ok && !silent) {
+    state.authError = res.message;
+    emit();
+  }
+  return silent && !res.ok ? { ok: false, silent: true } : res;
 }
 
 async function createRoom(opts = {}) {
@@ -1781,6 +1794,38 @@ function subscribeOpenRooms(onUpdate, maxRooms = 30) {
   };
 }
 
+async function saveCloudBackup({ clientUpdatedAtMs, payloadJson, summary } = {}) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { ok: false, offline: true };
+  }
+  if (typeof payloadJson !== "string" || payloadJson.length < 2 || payloadJson.length > 65536 || payloadJson[0] !== "{") {
+    return { ok: false };
+  }
+  const session = await ensureAnonymousSession({ silent: true });
+  if (!session || !session.ok || !db) return { ok: false, offline: true };
+  const s = summary && typeof summary === "object" ? summary : {};
+  try {
+    await setDoc(doc(db, "saves", session.uid), {
+      uid: session.uid,
+      schemaVersion: 1,
+      clientUpdatedAtMs: clampInt(clientUpdatedAtMs, 0, 4102444800000, Date.now()),
+      payloadJson,
+      summary: {
+        name: sanitizeName(s.name),
+        avatarId: sanitizeAvatarId(s.avatarId),
+        roundsPlayed: clampInt(s.roundsPlayed, 0, 1000000, 0),
+        achievementsUnlocked: clampInt(s.achievementsUnlocked, 0, 500, 0),
+        dailyDays: clampInt(s.dailyDays, 0, 10000, 0),
+        highScore: clampInt(s.highScore, 0, 99999, 0)
+      },
+      updatedAt: serverTimestamp()
+    });
+    return { ok: true, uid: session.uid };
+  } catch (_) {
+    return { ok: false };
+  }
+}
+
 window.LiveParty = {
   subscribe,
   getState,
@@ -1789,6 +1834,7 @@ window.LiveParty = {
   getShareUrl,
   getServerNowMs,
   getPlayingRoomRemainingMs,
+  hasSignedInUser,
   ensureSession: ensureAnonymousSession,
   createRoom,
   joinRoom,
@@ -1811,7 +1857,8 @@ window.LiveParty = {
   rankDailyEntries,
   resolveDailyEntriesWithProfiles,
   submitDailyScore,
-  fetchDailyLeaderboard
+  fetchDailyLeaderboard,
+  saveCloudBackup
 };
 try { window.dispatchEvent(new Event("poggle:liveparty-ready")); } catch (_) {}
 
@@ -1835,6 +1882,9 @@ async function init() {
       if (user) {
         state.user = { uid: user.uid };
         upsertMyProfile(getLocalAvatarProfile()).catch(() => {});
+        if (window.CloudBackup && typeof window.CloudBackup.onAuthReady === "function") {
+          window.CloudBackup.onAuthReady();
+        }
       } else {
         detachRoomListeners();
         state.user = null;
