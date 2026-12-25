@@ -267,8 +267,8 @@
           input.value = "";
           input.placeholder = "Enter your name…";
         } else {
-          input.value = currentNickname;
-          input.placeholder = "You";
+          input.value = currentNickname === "You" ? "" : currentNickname;
+          input.placeholder = "Your name";
         }
         if (countEl) countEl.textContent = `${input.value.length}/10`;
         if (!nickWired) {
@@ -276,18 +276,27 @@
           input.addEventListener("input", () => {
             if (input.value.length > 10) input.value = input.value.slice(0, 10);
             if (countEl) countEl.textContent = `${input.value.length}/10`;
+            const raw = input.value;
+            if (raw && cleanRawNickname(raw) !== raw.trim().replace(/\s+/g, " ")) {
+              showPromptHint("Letters, numbers & basic symbols only (1–10 chars).");
+            } else {
+              showPromptHint("");
+            }
           });
           const commitNick = () => {
+            const raw = input.value;
+            const cleaned = cleanRawNickname(raw);
             if (pendingPrompt && pendingPrompt.requireCustomName) {
-              const cleaned = cleanRawNickname(input.value);
               if (!cleaned || cleaned.toLowerCase() === "you") {
-                showPromptHint("Enter a custom name (not 'You') to continue.");
+                showPromptHint(raw.trim() && !cleaned
+                  ? "Letters, numbers & basic symbols only (1–10 chars)."
+                  : "Enter a custom name (not 'You') to continue.");
                 try { input.focus(); } catch (_) {}
                 return;
               }
             }
-            setNickname(input.value);
-            input.value = currentNickname;
+            setNickname(raw.trim() ? raw : "You");
+            input.value = currentNickname === "You" ? "" : currentNickname;
             if (countEl) countEl.textContent = `${input.value.length}/10`;
             if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(4);
             if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
@@ -312,11 +321,11 @@
           return `
             <button data-avatar-id="${a.id}" class="flex flex-col items-center gap-1 rounded-2xl border-2 p-1.5 transition active:scale-95 ${
               active
-                ? "border-[#32f58c] bg-[#32f58c]/20 ring-2 ring-[#32f58c]/60"
+                ? "avatar-opt-active"
                 : "border-white/15 bg-white/5 hover:bg-white/10"
             }">
               <span class="block h-12 w-12 overflow-hidden rounded-full border-2 border-[#1e0338] shadow">${a.svg}</span>
-              <span class="text-[10px] font-extrabold leading-tight truncate max-w-full ${active ? "text-[#32f58c]" : "text-white"}">${a.name}</span>
+              <span class="text-[10px] font-extrabold leading-tight truncate max-w-full ${active ? "avatar-opt-active-lbl" : "text-white"}">${a.name}</span>
             </button>
           `;
         }).join("");
@@ -324,15 +333,12 @@
         const applyAvatarSelectionStyles = (selectedId) => {
           grid.querySelectorAll("[data-avatar-id]").forEach(b => {
             const isSel = b.dataset.avatarId === selectedId;
-            b.classList.toggle("border-[#32f58c]", isSel);
-            b.classList.toggle("bg-[#32f58c]/20", isSel);
-            b.classList.toggle("ring-2", isSel);
-            b.classList.toggle("ring-[#32f58c]/60", isSel);
+            b.classList.toggle("avatar-opt-active", isSel);
             b.classList.toggle("border-white/15", !isSel);
             b.classList.toggle("bg-white/5", !isSel);
             const lbl = b.querySelector("span:last-child");
             if (lbl) {
-              lbl.classList.toggle("text-[#32f58c]", isSel);
+              lbl.classList.toggle("avatar-opt-active-lbl", isSel);
               lbl.classList.toggle("text-white", !isSel);
             }
           });
@@ -342,25 +348,22 @@
           btn.addEventListener("click", () => {
             currentId = btn.dataset.avatarId;
             try { localStorage.setItem(STORAGE_KEY, currentId); } catch (_) {}
+            applyAvatarSelectionStyles(currentId);
             const input = document.getElementById("nicknameInput");
             if (pendingPrompt && pendingPrompt.requireCustomName) {
               const cleaned = input ? cleanRawNickname(input.value) : "";
-              if (!cleaned || cleaned.toLowerCase() === "you") {
-                renderEverywhere();
-                applyAvatarSelectionStyles(currentId);
-                if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
-                if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
-                showPromptHint("Avatar picked! Now enter your name above and tap Save.");
-                if (input) try { input.focus(); } catch (_) {}
-                return;
-              }
-              setNickname(input.value);
+              renderEverywhere();
               if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
               if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
-              closeModal(true);
+              if (!cleaned || cleaned.toLowerCase() === "you") {
+                showPromptHint("Avatar picked! Now enter your name above and tap Done.");
+                if (input) try { input.focus(); } catch (_) {}
+              } else {
+                showPromptHint("Tap Done when ready!");
+              }
               return;
             }
-            if (input) {
+            if (input && input.value.trim()) {
               setNickname(input.value);
             } else {
               syncLiveProfile();
@@ -368,7 +371,6 @@
             }
             if (typeof AudioEngine !== "undefined") AudioEngine.tileSelect(3);
             if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
-            closeModal(false);
           });
         });
       }
@@ -448,10 +450,10 @@
           tagline: "Staring silently at your problems since 2024. Licensed in naps, slow blinks & unsolicited judgment.",
           cta: "Book a Nap Session",
           toast: "Bloopers knocked your appointment off the table.",
-          gradient: "from-[#1e1b2e] via-[#2b1f42] to-[#171226]",
-          accent: "text-[#fde047]",
-          btnBg: "bg-[#fde047] text-[#1e0338]",
-          svg: `<svg viewBox="0 0 72 72" class="h-16 w-16 shrink-0 rounded-2xl border-2 border-[#fde047]/60 shadow" fill="none">
+          gradient: "promo-card-cat",
+          accent: "promo-accent-cat",
+          btnBg: "promo-btn-cat",
+          svg: `<svg viewBox="0 0 72 72" class="h-12 w-12 shrink-0 rounded-2xl border-2 border-[#fde047]/60 shadow" fill="none">
             <rect width="72" height="72" fill="#312e81"/>
             <path d="M16 32 L18 12 L33 23 Z" fill="#18181b" stroke="#09090b" stroke-width="2.2" stroke-linejoin="round"/>
             <path d="M56 32 L54 12 L39 23 Z" fill="#18181b" stroke="#09090b" stroke-width="2.2" stroke-linejoin="round"/>
@@ -479,10 +481,10 @@
           tagline: "Don't know what tile to drop? Ask Jon. Hong Kong mahjong tutoring for sharper discards & winning hands.",
           cta: "Claim Free Tile Lesson",
           toast: "Jon says: 'Just draw the winning tile.'",
-          gradient: "from-[#064e3b] via-[#065f46] to-[#022c22]",
-          accent: "text-[#6ee7b7]",
-          btnBg: "bg-[#34d399] text-[#052e16]",
-          svg: `<svg viewBox="0 0 72 72" class="h-16 w-16 shrink-0 rounded-2xl border-2 border-[#6ee7b7]/60 shadow" fill="none">
+          gradient: "promo-card-mahjong",
+          accent: "promo-accent-mahjong",
+          btnBg: "promo-btn-mahjong",
+          svg: `<svg viewBox="0 0 72 72" class="h-12 w-12 shrink-0 rounded-2xl border-2 border-[#6ee7b7]/60 shadow" fill="none">
             <rect width="72" height="72" fill="#065f46"/>
             <rect x="10" y="15" width="24" height="36" rx="5" fill="#fefce8" stroke="#14532d" stroke-width="2.2"/>
             <rect x="10" y="47" width="24" height="5" rx="2" fill="#10b981"/>
@@ -506,20 +508,27 @@
         const ad = ADS[Math.random() < 0.5 ? 0 : 1];
         slot.classList.remove("hidden");
         slot.innerHTML = `
-          <div class="bp-card rounded-2xl bg-gradient-to-r ${ad.gradient} p-2.5 sm:p-3">
-            <div class="flex items-center gap-2.5 sm:gap-3">
-              <div class="shrink-0 [&>svg]:h-12 [&>svg]:w-12 sm:[&>svg]:h-14 sm:[&>svg]:w-14">${ad.svg}</div>
+          <div class="bp-card relative rounded-2xl ${ad.gradient} p-2.5 pr-8">
+            <button type="button" data-promo-dismiss aria-label="Dismiss" class="absolute top-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-xs font-extrabold text-white/80 hover:bg-white/20">✕</button>
+            <div class="flex items-center gap-2.5">
+              <div class="shrink-0">${ad.svg}</div>
               <div class="min-w-0 flex-1">
                 <div class="text-[9px] font-black uppercase tracking-widest opacity-70 text-white">${ad.badge}</div>
-                <div class="font-display text-sm sm:text-base font-black ${ad.accent} leading-tight truncate">${ad.title}</div>
+                <div class="font-display text-sm font-black ${ad.accent} leading-tight truncate">${ad.title}</div>
                 <p class="mt-0.5 text-[11px] text-white/85 leading-snug line-clamp-2">${ad.tagline}</p>
-                <button type="button" data-promo-cta class="mt-1.5 inline-flex items-center rounded-xl ${ad.btnBg} px-2.5 py-1 text-[10px] sm:text-[11px] font-black shadow active:scale-95 transition">
+                <button type="button" data-promo-cta class="mt-1.5 inline-flex items-center rounded-xl ${ad.btnBg} px-2.5 py-1 text-[10px] font-black shadow active:scale-95 transition">
                   ${ad.cta}
                 </button>
               </div>
             </div>
           </div>
         `;
+        const dismiss = () => {
+          slot.classList.add("hidden");
+          slot.innerHTML = "";
+        };
+        const dismissBtn = slot.querySelector("[data-promo-dismiss]");
+        if (dismissBtn) dismissBtn.addEventListener("click", dismiss);
         const ctaBtn = slot.querySelector("[data-promo-cta]");
         if (ctaBtn) {
           ctaBtn.addEventListener("click", () => {
@@ -527,8 +536,7 @@
               showUpdateToast(ad.toast, false);
             }
             if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
-            slot.classList.add("hidden");
-            slot.innerHTML = "";
+            dismiss();
           });
         }
       }

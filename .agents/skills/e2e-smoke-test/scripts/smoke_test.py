@@ -294,19 +294,32 @@ def run_e2e_checks(base_url: str) -> None:
             for hidden_scr in ("#screenGame", "#screenScoreboard", "#screenStats", "#screenAchievements"):
                 assert_hidden(page, hidden_scr)
             assert_visible(page, "#appHeader")
-            assert_hidden(page, "#btnHeaderLobby")
+            assert page.locator("#btnHeaderLobby").count() == 0, "Expected #btnHeaderLobby removed"
             assert_visible(page, "#btnStartGame")
             assert_in_viewport(page, "#btnStartGame", "lobby mobile")
             assert_no_overflow(page, "lobby mobile")
+            modal_parents_ok = page.evaluate(
+                """() => {
+                  const ids = ["helpModal", "settingsModal", "avatarPickerModal", "gameMenuModal",
+                    "partyRoomModal", "leaveRoomConfirmModal", "dailyEndConfirmModal", "dailyLeaderboardModal"];
+                  return ids.every(id => {
+                    const el = document.getElementById(id);
+                    return !!el && el.parentElement === document.body;
+                  });
+                }"""
+            )
+            assert modal_parents_ok, "Expected all 8 modals to be direct children of document.body (outside <main>)"
             boot_theme = page.evaluate(
                 """() => {
                   const booting = document.documentElement.classList.contains("app-booting");
                   const active = getSeasonalThemeForToday();
+                  const engineActive = ThemeEngine.getActiveThemeId();
                   const hasTheme = active === "classic" || document.body.classList.contains("theme-" + active);
-                  return { booting, active, hasTheme };
+                  return { booting, active, engineActive, hasTheme };
                 }"""
             )
             assert not boot_theme["booting"], "Expected app-booting class cleared after boot"
+            assert boot_theme["engineActive"] == boot_theme["active"], f"ThemeEngine mismatch: {boot_theme}"
             assert boot_theme["hasTheme"], f"Expected seasonal theme class applied: {boot_theme}"
             assert_hidden(page, "#swUpdateBanner")
             page.evaluate("() => SwUpdater.showBanner()")
@@ -321,11 +334,15 @@ def run_e2e_checks(base_url: str) -> None:
 
             # 2. Lobby Mode Controls (Party / Survival / Daily)
             assert_visible(page, "#dailyUnplayedDot")
+            assert_visible(page, "#btnLobbyLivePlay")
+            assert page.evaluate("() => document.getElementById('lobbyMiddleSlot').classList.contains('mode-party')"), "Expected mode-party on #lobbyMiddleSlot in solo Party"
             mode_y_party = page.locator("#modeGroup").bounding_box()["y"]
             page.click('#modeGroup [data-mode="daily"]')
             mode_y_daily = page.locator("#modeGroup").bounding_box()["y"]
             assert abs(mode_y_daily - mode_y_party) <= 2, f"Expected #modeGroup anchored in Daily (party={mode_y_party}, daily={mode_y_daily})"
             assert_visible(page, "#dailyUnplayedDot")
+            assert_hidden(page, "#btnLobbyLivePlay")
+            assert page.evaluate("() => !document.getElementById('lobbyMiddleSlot').classList.contains('mode-party')"), "Expected mode-party removed in Daily"
             # Returning player with yesterday's streak & today unplayed: dot + streak badge must not overlap
             overlap_check = page.evaluate(
                 """() => {
@@ -371,6 +388,8 @@ def run_e2e_checks(base_url: str) -> None:
             mode_y_surv = page.locator("#modeGroup").bounding_box()["y"]
             assert abs(mode_y_surv - mode_y_party) <= 2, f"Expected #modeGroup anchored in Survival (party={mode_y_party}, surv={mode_y_surv})"
             assert_hidden(page, "#dailySummaryPanel")
+            assert_hidden(page, "#btnLobbyLivePlay")
+            assert page.evaluate("() => !document.getElementById('lobbyMiddleSlot').classList.contains('mode-party')"), "Expected mode-party removed in Survival"
             assert_visible(page, "#survivalSummaryPanel")
             assert_visible(page, "#gridMinLenSection")
             assert_hidden(page, "#gridPickerCol")
@@ -405,8 +424,19 @@ def run_e2e_checks(base_url: str) -> None:
             assert page.evaluate("() => !document.getElementById('minLenPickerCol').classList.contains('col-span-2')"), "Expected col-span-2 removed in Party"
             assert_visible(page, "#timerSection")
             assert_visible(page, "#partyPlayersSection")
+            assert_visible(page, "#btnLobbyLivePlay")
+            assert page.evaluate("() => document.getElementById('lobbyMiddleSlot').classList.contains('mode-party')"), "Expected mode-party restored in Party"
             assert_hidden(page, "#survivalDiffSection")
             assert (page.locator("#btnStartGame").text_content() or "").strip() == "START ROUND", "Expected START ROUND CTA in Party"
+            for vw, vh in ((375, 667), (430, 932), (390, 844)):
+                page.set_viewport_size({"width": vw, "height": vh})
+                page.wait_for_timeout(100)
+                assert_in_viewport(page, "#btnStartGame", f"party lobby {vw}x{vh}")
+                assert_no_overflow(page, f"party lobby {vw}x{vh}")
+            page.click("#btnLobbyLivePlay")
+            assert_visible(page, "#partyRoomModal")
+            page.click("#btnClosePartyRoom")
+            assert_hidden(page, "#partyRoomModal")
             print("PASS [2/11]: Lobby Mode Controls (Party / Survival / Daily)")
 
             # 3. Lobby Modals (Help, Profile/Avatar, Settings)
@@ -463,9 +493,13 @@ def run_e2e_checks(base_url: str) -> None:
                 "Expected retired mochi_cat ID to fall back to default shiba_pup SVG"
             )
             assert_no_overflow(page, "avatar picker modal mobile")
-            other_avatar = page.locator("#avatarPickerGrid [data-avatar-id]:not(.border-\\[\\#32f58c\\])").first
+            other_avatar = page.locator("#avatarPickerGrid [data-avatar-id]:not(.avatar-opt-active)").first
             assert other_avatar.count() == 1, "Expected at least one non-active avatar option"
+            other_id = other_avatar.get_attribute("data-avatar-id")
             other_avatar.click()
+            assert_visible(page, "#avatarPickerModal")
+            assert "avatar-opt-active" in (page.locator(f'#avatarPickerGrid [data-avatar-id="{other_id}"]').get_attribute("class") or ""), "Expected clicked avatar to gain .avatar-opt-active"
+            page.click("#btnSaveNickname")
             assert_hidden(page, "#avatarPickerModal")
             assert page.locator("#lobbyAvatarLabel").inner_text().strip() == "SmokeTest", (
                 f"Expected lobby nickname 'SmokeTest' preserved, got '{page.locator('#lobbyAvatarLabel').inner_text()}'"
@@ -478,9 +512,15 @@ def run_e2e_checks(base_url: str) -> None:
             page.click('#settingsChimeModeGroup [data-chime-mode="minimal"]')
             page.click('#settingsChimeModeGroup [data-chime-mode="chord"]')
             page.click("#settingsBtnSound")
+            assert "opacity-50-compat" in (page.locator("#settingsSfxStyleGroup").get_attribute("class") or ""), "Expected SFX group dimmed when Sound is off"
             page.click("#settingsBtnSound")
+            assert "opacity-50-compat" not in (page.locator("#settingsSfxStyleGroup").get_attribute("class") or ""), "Expected SFX group undimmed when Sound is on"
             page.click("#settingsBtnVoice")
             page.click("#settingsBtnVoice")
+            page.click("#settingsBtnHaptics")
+            assert "Off" in (page.locator("#settingsBtnHaptics").text_content() or ""), "Expected Haptics: Off"
+            page.click("#settingsBtnTheme")
+            assert "Classic" in (page.locator("#settingsBtnTheme").text_content() or ""), "Expected Theme: Classic"
             page.click("#btnTogglePatchNotes")
             assert_visible(page, "#patchNotesPanel")
             assert page.locator("#patchNotesPanel").inner_text().strip() != "", "Patch notes panel is empty"
@@ -491,14 +531,18 @@ def run_e2e_checks(base_url: str) -> None:
             # 4. Achievements Screen
             page.click("#btnLobbyOpenAch")
             assert_visible(page, "#screenAchievements")
-            assert_visible(page, "#btnHeaderLobby")
+            assert_visible(page, "#btnAchBack")
             assert page.locator("#achievementsGrid > *").count() == 120, "Expected 120 achievements in 'all' view"
             assert_no_overflow(page, "achievements screen mobile")
             for cat in ("easy", "difficult", "grindy", "silly", "live", "daily"):
-                page.click(f'#achFilterGroup [data-afilter="{cat}"]')
+                btn = page.locator(f'#achFilterGroup [data-afilter="{cat}"]')
+                btn.evaluate("el => el.scrollIntoView({ inline: 'center', block: 'nearest' })")
+                btn.click()
                 cnt = page.locator("#achievementsGrid > *").count()
                 assert cnt == 20, f"Expected 20 achievements in '{cat}' filter, got {cnt}"
-            page.click('#achFilterGroup [data-afilter="all"]')
+            all_btn = page.locator('#achFilterGroup [data-afilter="all"]')
+            all_btn.evaluate("el => el.scrollIntoView({ inline: 'center', block: 'nearest' })")
+            all_btn.click()
             assert page.locator("#achievementsGrid > *").count() == 120, "Expected 120 achievements after reset to 'all'"
             page.click("#btnAchBack")
             assert_visible(page, "#screenLobby")
@@ -516,6 +560,8 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#screenGame")
             assert_hidden(page, "#appHeader")
             assert_visible(page, "#partyFeedCard")
+            assert_hidden(page, "#soloHudScore")
+            assert_hidden(page, "#soloHudWords")
             assert page.locator("#partyRoster > *").count() == 3, "Expected 3 players in #partyRoster"
             assert_hidden(page, "#survivalStrip")
             assert page.locator(".poggle-tile").count() == 16, "Expected 16 tiles on 4x4 Party board"
@@ -558,8 +604,10 @@ def run_e2e_checks(base_url: str) -> None:
             page.keyboard.press("Escape")
             assert page.evaluate("() => State.selectedPath.length === 0"), "Escape did not clear selectedPath"
 
-            # Typing inside mid-game modal input must not hijack board selection
+            # #gameAvatarBadge is non-interactive mid-game; typing inside modal input must not hijack board selection
             page.click("#gameAvatarBadge")
+            assert_hidden(page, "#avatarPickerModal")
+            page.evaluate("() => AvatarStore.openModal()")
             assert_visible(page, "#avatarPickerModal")
             page.locator("#nicknameInput").click()
             page.keyboard.type("ab")
@@ -588,11 +636,13 @@ def run_e2e_checks(base_url: str) -> None:
             assert_hidden(page, "#pauseOverlay")
             assert page.evaluate("() => State.isPaused === false"), "Expected State.isPaused === false"
 
-            # In-game quick menu
+            # In-game quick menu (auto-pauses offline round on open, resumes on close)
             page.click("#btnGameMenu")
             assert_visible(page, "#gameMenuModal")
+            assert page.evaluate("() => State.isPaused === true"), "Expected Game Menu to auto-pause offline round"
             page.click("#btnCloseGameMenu")
             assert_hidden(page, "#gameMenuModal")
+            assert page.evaluate("() => State.isPaused === false"), "Expected closing Game Menu to resume offline round"
 
             board_snapshot = page.evaluate("() => State.board.slice()")
             page.evaluate("() => { State.timeLeft = 0; endRound(); }")
@@ -743,6 +793,8 @@ def run_e2e_checks(base_url: str) -> None:
             stage = (page.locator("#survivalStageText").text_content() or "").strip()
             assert "Stage 1" in stage and "Hard" in stage, f"Unexpected #survivalStageText: '{stage}'"
             assert_hidden(page, "#partyFeedCard")
+            assert_visible(page, "#soloHudScore")
+            assert_visible(page, "#soloHudWords")
             assert page.evaluate("() => State.config.survivalSkill === 'pro'"), "Expected survivalSkill='pro'"
             assert page.evaluate("() => State.activeGridSize === 6"), "Expected State.activeGridSize === 6 in Survival mode"
             assert page.evaluate("() => State.timeLeft === 45 && State.maxTime === 45"), "Expected 45s starting bank in Survival mode"
@@ -827,6 +879,8 @@ def run_e2e_checks(base_url: str) -> None:
             page.click("#btnEndNow")
             assert_visible(page, "#screenScoreboard")
             assert_hidden(page, "#liveReactionBar")
+            assert_hidden(page, "#btnRematchSame")
+            assert "grid-cols-2" in (page.locator("#scoreboardActionBar").get_attribute("class") or ""), "Expected grid-cols-2 on Survival #scoreboardActionBar"
             subline = page.locator("#winnerSubline").text_content() or ""
             assert "Hard" in subline and "6×6" in subline, f"Expected Hard & 6×6 in Survival scoreboard subline, got '{subline}'"
             page.click("#btnBackLobby")
@@ -857,13 +911,20 @@ def run_e2e_checks(base_url: str) -> None:
             swipe_path(page, daily_path)
             assert page.evaluate("() => State.foundWords.length === 1"), f"Daily swipe failed for '{daily_word}'"
 
-            # Official 1st-try Daily end confirmation guard
+            # Official 1st-try Daily end confirmation guard (both #btnGameExit and #btnEndNow pause clock while open)
+            page.click("#btnGameExit")
+            assert_visible(page, "#dailyEndConfirmModal")
+            assert page.evaluate("() => State.screen === 'game' && State.isPaused === true"), "Expected Daily exit confirm to pause clock"
+            page.click("#btnCancelDailyEnd")
+            assert_hidden(page, "#dailyEndConfirmModal")
+            assert page.evaluate("() => State.isPaused === false"), "Expected cancelling Daily exit confirm to resume clock"
             page.click("#btnEndNow")
             assert_visible(page, "#dailyEndConfirmModal")
-            assert page.evaluate("() => State.screen === 'game'"), "Expected to stay in game when Daily confirm opens"
+            assert page.evaluate("() => State.screen === 'game' && State.isPaused === true"), "Expected to stay paused in game when Daily confirm opens"
             page.click("#btnCancelDailyEnd")
             assert_hidden(page, "#dailyEndConfirmModal")
             assert_visible(page, "#screenGame")
+            assert page.evaluate("() => State.isPaused === false"), "Expected cancelling Daily end confirm to resume clock"
             page.click("#btnEndNow")
             assert_visible(page, "#dailyEndConfirmModal")
             page.click("#btnConfirmDailyEnd")
@@ -1227,6 +1288,28 @@ def run_e2e_checks(base_url: str) -> None:
             assert page.locator("#lobbyAvatarLabel").inner_text().strip() == "SmokeTest", (
                 "Nickname 'SmokeTest' did not persist across reload"
             )
+            prefs_ok = page.evaluate(
+                """() => {
+                  return {
+                    haptics: HapticsEngine.isEnabled(),
+                    themeMode: ThemeEngine.getThemeMode(),
+                    soundKey: localStorage.getItem("poggle_sound_enabled_v1"),
+                    voiceKey: localStorage.getItem("poggle_voice_enabled_v1"),
+                    hapticsKey: localStorage.getItem("poggle_haptics_enabled_v1"),
+                    themeKey: localStorage.getItem("poggle_theme_mode_v1"),
+                  };
+                }"""
+            )
+            assert prefs_ok == {
+                "haptics": False,
+                "themeMode": "classic",
+                "soundKey": "1",
+                "voiceKey": "1",
+                "hapticsKey": "0",
+                "themeKey": "classic",
+            }, f"Settings persistence mismatch after reload: {prefs_ok}"
+            # Restore defaults so later tests run on seasonal auto theme
+            page.evaluate("() => { HapticsEngine.setEnabled(true); ThemeEngine.setThemeMode('auto'); }")
             page.click("#btnLobbyOpenStats")
             assert_visible(page, "#screenStats")
             assert page.locator("#btnExportBackup").count() == 0, "Expected #btnExportBackup removed"
@@ -1273,6 +1356,32 @@ def run_e2e_checks(base_url: str) -> None:
                 if mode == "party":
                     hist_text = page.locator("#historyListContainer").text_content() or ""
                     assert "Forfeit" in hist_text, f"Expected 'Forfeit' badge in party history, got '{hist_text[:200]}'"
+            # Verify lifetime high score survives past 20 capped rounds per mode
+            lifetime_ok = page.evaluate(
+                """() => {
+                  const orig = localStorage.getItem("poggle_party_history_v1");
+                  const origLife = localStorage.getItem("poggle_party_lifetime_v1");
+                  try {
+                    const savedLife = origLife ? JSON.parse(origLife) : {};
+                    const prevScore = savedLife.highScore ? Number(savedLife.highScore.score || 0) : 0;
+                    const high = Math.max(999, prevScore);
+                    HistoryStore.record({ ts: Date.now(), mode: "party", gridSize: 4, durationSec: 90, score: high, wordCount: 50, uniqueCount: 5, longest: "poggle", rank: 1, playerCount: 2 });
+                    for (let i = 0; i < 22; i++) {
+                      HistoryStore.record({ ts: Date.now() + i + 1, mode: "party", gridSize: 4, durationSec: 90, score: 1, wordCount: 1, uniqueCount: 0, longest: "cat", rank: 2, playerCount: 2 });
+                    }
+                    const life = JSON.parse(localStorage.getItem("poggle_party_lifetime_v1") || "{}");
+                    const histArr = JSON.parse(localStorage.getItem("poggle_party_history_v1") || "[]");
+                    const cappedHist = histArr.filter(e => e.mode === "party").length;
+                    return { highKept: !!(life.highScore && Number(life.highScore.score) >= high), cappedHist };
+                  } finally {
+                    if (orig !== null) localStorage.setItem("poggle_party_history_v1", orig);
+                    else localStorage.removeItem("poggle_party_history_v1");
+                    if (origLife !== null) localStorage.setItem("poggle_party_lifetime_v1", origLife);
+                    else localStorage.removeItem("poggle_party_lifetime_v1");
+                  }
+                }"""
+            )
+            assert lifetime_ok.get("highKept") and lifetime_ok.get("cappedHist") == 20, f"Lifetime high score retention check failed: {lifetime_ok}"
             page.click("#btnStatsBack")
             assert_visible(page, "#screenLobby")
             print("PASS [9/11]: Stats, History, Reload Persistence & Mode Filters")
@@ -1965,6 +2074,27 @@ def run_e2e_checks(base_url: str) -> None:
                 })"""
             )
             assert open_rooms_live_ok.get("ok"), f"Open Rooms LIVE in-place tick / host-width check failed: {open_rooms_live_ok}"
+            live_mode_ok = page.evaluate(
+                """() => {
+                  const origInRoom = LiveRoomController.isInRoom;
+                  const origRender = LiveRoomController.renderUI;
+                  try {
+                    LiveRoomController.isInRoom = () => true;
+                    LiveRoomController.renderUI = () => {};
+                    applyLobbyConfig({ mode: "party" });
+                    const slot = document.getElementById("lobbyMiddleSlot");
+                    const liveBtn = document.getElementById("btnLobbyLivePlay");
+                    return slot.classList.contains("mode-live-room")
+                      && !slot.classList.contains("mode-party")
+                      && liveBtn.classList.contains("hidden");
+                  } finally {
+                    LiveRoomController.isInRoom = origInRoom;
+                    LiveRoomController.renderUI = origRender;
+                    applyLobbyConfig({ mode: "party" });
+                  }
+                }"""
+            )
+            assert live_mode_ok, "Expected mode-live-room active, mode-party removed, and #btnLobbyLivePlay hidden inside Live Play room"
             print("PASS [11/11]: Live Play Multiplayer (no sign-in UI, name prompt gate, win stars, QR 0°/90° decode, 0–3 bots, ?room= deep link, mid-round join & LIVE tick)")
         finally:
             browser.close()

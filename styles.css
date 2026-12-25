@@ -1051,6 +1051,83 @@
       justify-content: space-evenly;
       gap: clamp(8px, 1.4dvh, 14px);
     }
+    #lobbyMiddleSlot.mode-party {
+      justify-content: space-evenly;
+      gap: clamp(8px, 1.35dvh, 13px);
+    }
+    #lobbyMiddleSlot.mode-party > #gridMinLenSection:not(.hidden),
+    #lobbyMiddleSlot.mode-party > #timerSection:not(.hidden),
+    #lobbyMiddleSlot.mode-party > #partyPlayersSection:not(.hidden) {
+      flex: 1 1 0%;
+      min-height: 0;
+      max-height: 118px;
+      border-radius: 1rem;
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      background: rgba(0, 0, 0, 0.2);
+      padding: clamp(8px, 1.5dvh, 14px) 12px;
+    }
+    #lobbyMiddleSlot.mode-party > #gridMinLenSection:not(.hidden),
+    #lobbyMiddleSlot.mode-party > #partyPlayersSection:not(.hidden) {
+      align-content: center;
+    }
+    #lobbyMiddleSlot.mode-party > #timerSection:not(.hidden) {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    #lobbyMiddleSlot.mode-party label {
+      margin-bottom: clamp(4px, 0.75dvh, 8px);
+      font-size: clamp(0.66rem, 1.25dvh, 0.75rem);
+    }
+    #lobbyMiddleSlot.mode-party .seg-btn {
+      padding-top: clamp(10px, 1.6dvh, 15px);
+      padding-bottom: clamp(10px, 1.6dvh, 15px);
+      font-size: clamp(0.8rem, 1.65dvh, 0.94rem);
+    }
+    .party-live-btn:not(.hidden) {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      flex: 0.78 1 0%;
+      min-height: 0;
+      max-height: 88px;
+      border: 2px solid rgba(50, 245, 140, 0.45);
+      background: rgba(0, 0, 0, 0.26);
+      padding: clamp(9px, 1.5dvh, 14px) 14px;
+    }
+    .party-live-title {
+      font-size: clamp(0.88rem, 1.9dvh, 1.05rem);
+      line-height: 1.2;
+    }
+    .party-live-sub {
+      font-size: clamp(0.68rem, 1.35dvh, 0.78rem);
+      line-height: 1.25;
+    }
+    .party-live-pill {
+      background: rgba(50, 245, 140, 0.18);
+      border: 1px solid rgba(50, 245, 140, 0.5);
+      color: #32f58c;
+    }
+    #lobbyMiddleSlot.mode-live-room > #gridMinLenSection:not(.hidden),
+    #lobbyMiddleSlot.mode-live-room > #timerSection:not(.hidden) {
+      border-radius: 1rem;
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      background: rgba(0, 0, 0, 0.2);
+      padding: 8px 10px;
+    }
+    #lobbyMiddleSlot.mode-live-room > #liveRoomPanel:not(.hidden) {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 0%;
+      min-height: 0;
+      max-height: 230px;
+    }
+    #lobbyMiddleSlot.mode-live-room #liveRoomRoster {
+      flex: 1 1 0%;
+      min-height: 0;
+      overflow-y: auto;
+      align-content: flex-start;
+    }
     #dailySummaryPanel:not(.hidden) {
       display: flex;
       flex: 1 1 0%;
@@ -1143,8 +1220,8 @@
       gap: clamp(4px, 0.65dvh, 6px);
     }
     .daily-week-day {
-      font-size: clamp(0.49rem, 1.05dvh, 0.6rem);
-      letter-spacing: -0.02em;
+      font-size: clamp(0.625rem, 1.25dvh, 0.72rem);
+      letter-spacing: 0;
       white-space: nowrap;
     }
     .daily-week-pts {
@@ -1246,9 +1323,157 @@
         min-height: 50px;
         padding: 6px 4px;
       }
+      .survival-tier-desc {
+        display: block !important;
+        padding: 4px 8px;
+        font-size: 10px;
+        line-height: 1.25;
+      }
+      #lobbyMiddleSlot.mode-party > #gridMinLenSection:not(.hidden),
+      #lobbyMiddleSlot.mode-party > #timerSection:not(.hidden),
+      #lobbyMiddleSlot.mode-party > #partyPlayersSection:not(.hidden) {
+        padding: 6px 10px;
+        max-height: 74px;
+      }
+      .party-live-btn:not(.hidden) {
+        flex: 0 0 auto;
+        padding: 8px 12px;
+      }
+      .party-live-sub {
+        display: none;
+      }
+      #lobbyMiddleSlot.mode-live-room > #gridMinLenSection:not(.hidden),
+      #lobbyMiddleSlot.mode-live-room > #timerSection:not(.hidden) {
+        padding: 6px 8px;
+      }
+      #resultsPromoCard {
+        margin-top: 6px;
+      }
     }
     .daily-my-words-drawer {
       max-height: 112px;
     }
+
+    /* Semantic UI Helpers (covers compiled-Tailwind gaps & ensures high contrast on all seasonal themes) */
+    .overflow-x-auto {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .no-scrollbar {
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    #playerCountGroup {
+      grid-template-columns: 1.38fr 1fr 1fr 1fr;
+    }
+    #lobbyMiddleSlot.mode-party #playerCountGroup .seg-btn {
+      font-size: clamp(0.68rem, 1.4dvh, 0.8rem);
+      padding-left: 2px;
+      padding-right: 2px;
+    }
+    .hud-roster-pill {
+      background: rgba(24, 9, 46, 0.84);
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      color: #f8fafc;
+    }
+    .hud-roster-pill.is-you {
+      background: rgba(24, 9, 46, 0.94);
+      border-color: rgba(50, 245, 140, 0.82);
+      color: #ffffff;
+    }
+    .hud-solo-stat {
+      background: rgba(24, 9, 46, 0.84);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+    }
+    #soloHudScore {
+      color: #ffe600;
+    }
+    #soloHudWords {
+      color: #32f58c;
+    }
+    .mini-tile-idle {
+      background: #3b147d;
+      color: #ffffff;
+      border: 2px solid #170838;
+    }
+    .mini-tile-active {
+      background: #32f58c;
+      color: #170838;
+      border: 2px solid #170838;
+      box-shadow: 0 3px 0 #0c7e40;
+    }
+    .word-chip-missed {
+      background: #1e2436;
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+    .word-chip-near {
+      background: #261b42;
+      border-color: rgba(252, 211, 77, 0.45);
+    }
+    .word-chip-selected {
+      border-color: #32f58c !important;
+      box-shadow: 0 0 0 2px rgba(50, 245, 140, 0.55);
+    }
+    .podium-card-you-2nd {
+      background: linear-gradient(180deg, #1f4d7a 0%, #1a2b6b 100%);
+    }
+    .promo-card-cat {
+      background: linear-gradient(90deg, #1e1b2e 0%, #2b1f42 50%, #171226 100%);
+    }
+    .promo-card-mahjong {
+      background: linear-gradient(90deg, #064e3b 0%, #065f46 50%, #022c22 100%);
+    }
+    .promo-accent-cat { color: #fde047; }
+    .promo-accent-mahjong { color: #6ee7b7; }
+    .promo-btn-cat { background: #fde047; color: #170838; }
+    .promo-btn-mahjong { background: #34d399; color: #052e16; }
+    .avatar-opt-active {
+      border-color: #ffe600;
+      background: rgba(24, 9, 46, 0.72);
+      box-shadow: 0 0 0 2px rgba(255, 230, 0, 0.55);
+    }
+    .avatar-opt-active-lbl {
+      color: #ffe600;
+    }
+    .party-roster-scroll {
+      display: flex;
+      gap: 0.375rem;
+      overflow-x: auto;
+      width: 100%;
+    }
+    .party-roster-scroll > .hud-roster-pill {
+      flex: 0 0 auto;
+      max-width: 132px;
+    }
+    body.theme-christmas #dockAchCount,
+    body.theme-christmas .party-live-pill {
+      background: rgba(10, 42, 24, 0.78);
+      border-radius: 0.5rem;
+      padding: 1px 6px;
+    }
+    body.theme-christmas #dockAchCount {
+      display: inline-block;
+      margin-top: 2px;
+    }
+    body.theme-christmas .daily-week-cell {
+      background: rgba(8, 36, 20, 0.45);
+    }
+    body.theme-christmas #dailySummaryPanel,
+    body.theme-christmas #survivalSummaryPanel {
+      background: rgba(8, 36, 20, 0.45);
+    }
+    body.theme-christmas #dailyPanelDate,
+    body.theme-christmas .daily-rule-val {
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    .opacity-50-compat {
+      opacity: 0.5;
+    }
+
 
 

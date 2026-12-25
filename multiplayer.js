@@ -1692,7 +1692,12 @@ function subscribeOpenRooms(onUpdate, maxRooms = 30) {
     }
   };
 
+  let fallbackTimer = null;
   (async () => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      safeNotify({ ok: false, rooms: [], message: "You appear offline — reconnect to see open rooms." });
+      return;
+    }
     const session = await ensureAnonymousSession();
     if (cancelled) return;
     if (!session.ok || !auth || !auth.currentUser || !db) {
@@ -1703,6 +1708,14 @@ function subscribeOpenRooms(onUpdate, maxRooms = 30) {
       });
       return;
     }
+    fallbackTimer = setTimeout(() => {
+      fallbackTimer = null;
+      if (!cancelled && (!lobbyReady || !playingReady)) {
+        lobbyReady = true;
+        playingReady = true;
+        pushMerged();
+      }
+    }, 5000);
     unsubLobby = onSnapshot(
       buildOpenRoomsQuery("lobby", cap),
       (snap) => {
@@ -1740,6 +1753,10 @@ function subscribeOpenRooms(onUpdate, maxRooms = 30) {
 
   return () => {
     cancelled = true;
+    if (fallbackTimer) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
     if (unsubLobby) {
       try { unsubLobby(); } catch (_) {}
       unsubLobby = null;

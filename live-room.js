@@ -217,14 +217,15 @@ const LiveRoomController = (() => {
     return true;
   }
 
-  function renderBotStarPillsHtml(botCount) {
+  function renderBotStarPillsHtml(botCount, botSkill = "", includeUnstarred = false) {
     if (botCount <= 0 || typeof BOT_PROFILES === "undefined") return "";
+    const skillTag = botSkill ? ` <span class="opacity-75 text-[10px]">(${escapeHtml(formatBotSkillLabel(botSkill))})</span>` : "";
     return BOT_PROFILES.slice(0, botCount)
-      .filter(b => getStars(b.id) > 0)
+      .filter(b => includeUnstarred || getStars(b.id) > 0)
       .map(b => `
         <span class="inline-flex items-center gap-1 rounded-full border border-purple-300/30 bg-purple-900/50 px-2 py-0.5 text-[11px] font-bold text-purple-100">
           <span>${b.avatar}</span>
-          <span>${escapeHtml(b.name)}</span>
+          <span>${escapeHtml(b.name)}${skillTag}</span>
           ${renderStarBadgeHtml(getStars(b.id))}
         </span>
       `).join("");
@@ -258,7 +259,7 @@ const LiveRoomController = (() => {
   function renderRosterPillsHtml(players, room, highlightUid = "") {
     return players.map(p => `
       <span class="inline-flex items-center gap-1 rounded-full border ${
-        highlightUid && p.uid === highlightUid ? "border-[#32f58c]/70 bg-[#2d0854]" : "border-white/15 bg-black/30"
+        highlightUid && p.uid === highlightUid ? "hud-roster-pill is-you" : "border-white/15 bg-black/30"
       } px-2 py-0.5 text-[11px] font-bold text-white">
         <span class="inline-flex h-4 w-4 items-center justify-center overflow-hidden rounded-full">${getAvatarSvg(p.avatarId)}</span>
         <span>${escapeHtml(p.name || "Player")}</span>
@@ -292,7 +293,9 @@ const LiveRoomController = (() => {
     const countEl = document.getElementById("openRoomsCount");
     if (!listEl) return;
     if (countEl) {
-      countEl.textContent = Array.isArray(rooms) && rooms.length > 0 ? String(rooms.length) : "";
+      const hasRooms = Array.isArray(rooms) && rooms.length > 0;
+      countEl.textContent = hasRooms ? String(rooms.length) : "";
+      countEl.classList.toggle("hidden", !hasRooms);
     }
     if (message) {
       listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">${escapeHtml(message)}</div>`;
@@ -304,7 +307,8 @@ const LiveRoomController = (() => {
     }
     listEl.innerHTML = rooms.map(r => {
       const ruleText = `${Number(r.gridSize) || 4}×${Number(r.gridSize) || 4} · ${Number(r.timerSec) || 90}s · ${Number(r.minLen) || 3}+`;
-      const livePill = r.status === "playing" && Number(r.roundLeftSec) > 0
+      const isLive = r.status === "playing" && Number(r.roundLeftSec) > 0;
+      const livePill = isLive
         ? `<span data-live-left="${escapeHtml(r.roomCode)}" class="shrink-0 rounded bg-[#32f58c]/20 px-1.5 py-0.5 text-[9px] font-black text-[#32f58c] tabular-nums">LIVE · ${formatTime(Number(r.roundLeftSec))}</span>`
         : "";
       return `
@@ -322,7 +326,7 @@ const LiveRoomController = (() => {
               </div>
             </div>
           </div>
-          <button type="button" data-join-room-code="${escapeHtml(r.roomCode)}" class="bp-cta font-display shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold">Join</button>
+          <button type="button" data-join-room-code="${escapeHtml(r.roomCode)}" class="bp-cta font-display min-h-[34px] shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold">${isLive ? "Join Live" : "Join"}</button>
         </div>
       `;
     }).join("");
@@ -486,7 +490,7 @@ const LiveRoomController = (() => {
     if (activeTab === "host") {
       detachOpenRoomsListener();
       renderUI();
-    } else {
+    } else if (!pendingRoomCode) {
       loadOpenRooms(false);
     }
   }
@@ -527,8 +531,9 @@ const LiveRoomController = (() => {
     const remBtn = document.getElementById("btnRematchSame");
     const backBtn = document.getElementById("btnBackLobby");
     const isDaily = !isLiveRound && typeof State !== "undefined" && State.config && State.config.mode === "daily";
-    if (isDaily) {
-      if (playBtn) { playBtn.textContent = "Replay Daily"; playBtn.disabled = false; }
+    const isSurvival = !isLiveRound && typeof State !== "undefined" && State.config && State.config.mode === "survival";
+    if (isDaily || isSurvival) {
+      if (playBtn) { playBtn.textContent = isDaily ? "Replay Daily" : "Play Again"; playBtn.disabled = false; }
       if (remBtn) remBtn.classList.add("hidden");
       if (actionBar) {
         actionBar.classList.remove("grid-cols-3");
@@ -543,8 +548,9 @@ const LiveRoomController = (() => {
       actionBar.classList.add("grid-cols-3");
     }
     if (!isLiveRound || !isInRoom()) {
+      const isSolo = typeof State !== "undefined" && State.config && State.config.playerCount === 1;
       if (playBtn) { playBtn.textContent = "New Board"; playBtn.disabled = false; }
-      if (remBtn) { remBtn.textContent = "Rematch"; remBtn.disabled = false; }
+      if (remBtn) { remBtn.textContent = isSolo ? "Same Board" : "Rematch"; remBtn.disabled = false; }
       if (backBtn) { backBtn.textContent = "Lobby"; }
       return;
     }
@@ -588,7 +594,13 @@ const LiveRoomController = (() => {
     const hdrBtn = document.getElementById("btnOpenPartyRoom");
     const hdrLbl = document.getElementById("headerPartyLabel");
     if (hdrBtn) hdrBtn.classList.toggle("party-active", inRoom);
-    if (hdrLbl) hdrLbl.textContent = inRoom ? `${lpState.roomCode} · ${humanCount}/${MAX_PLAYERS}` : "Live Play";
+    if (hdrLbl) {
+      hdrLbl.textContent = inRoom ? `${lpState.roomCode} · ${humanCount}/${MAX_PLAYERS}` : "Live Play";
+      hdrLbl.classList.toggle("hidden", !inRoom);
+    }
+
+    const modeWrap = document.getElementById("modeGroupWrap");
+    if (modeWrap) modeWrap.classList.toggle("hidden", inRoom);
 
     const statusErr = lpState.initError
       ? `Multiplayer unavailable: ${lpState.initError}`
@@ -604,15 +616,10 @@ const LiveRoomController = (() => {
 
     const tabBar = document.getElementById("partyTabBar");
     if (tabBar) tabBar.classList.toggle("hidden", inRoom);
-    const closeBtn = document.getElementById("btnClosePartyRoom");
-    if (closeBtn) {
-      if (inRoom) {
-        closeBtn.textContent = "To Lobby";
-        closeBtn.className = "rounded-lg border border-[#32f58c]/55 bg-[#32f58c]/20 px-2.5 py-1 text-xs font-extrabold text-[#32f58c] hover:bg-[#32f58c]/30";
-      } else {
-        closeBtn.textContent = "✕";
-        closeBtn.className = "rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-extrabold text-white hover:bg-white/20";
-      }
+    const goLobbyBtn = document.getElementById("btnPartyGoLobby");
+    if (goLobbyBtn) {
+      const onResults = typeof State !== "undefined" && State.screen === "scoreboard";
+      goLobbyBtn.textContent = onResults ? "Back to Results →" : "Continue to Room Lobby →";
     }
     const pHost = document.getElementById("partyPanelHost");
     const pJoin = document.getElementById("partyPanelJoin");
@@ -635,9 +642,8 @@ const LiveRoomController = (() => {
       if (codeEl) codeEl.textContent = lpState.roomCode;
       const modalRoster = document.getElementById("roomModalRoster");
       if (modalRoster) {
-        const botStarPills = renderBotStarPillsHtml(botCount);
         modalRoster.innerHTML = renderRosterPillsHtml(players, room)
-          + (botStarPills || (botCount > 0 ? `<span class="inline-flex items-center rounded-full border border-purple-300/30 bg-purple-900/50 px-2 py-0.5 text-[11px] font-bold text-purple-200">+${botCount} Bot${botCount > 1 ? "s" : ""}</span>` : ""));
+          + renderBotStarPillsHtml(botCount, room.botSkill, true);
       }
       const rulesEl = document.getElementById("roomRulesSummary");
       if (rulesEl) {
@@ -646,7 +652,10 @@ const LiveRoomController = (() => {
         rulesEl.textContent = `${visLabel} · ${room.gridSize}×${room.gridSize} · ${room.timerSec}s · ${room.minLen}+ · ${humanCount}P${botCount ? ` + ${botCount} ${sk} Bot${botCount > 1 ? "s" : ""}` : ""}`;
       }
       const shareBtn = document.getElementById("btnNativeShareRoom");
-      if (shareBtn) shareBtn.classList.toggle("hidden", typeof navigator.share !== "function");
+      const copyBtn = document.getElementById("btnCopyRoomLink");
+      const canShare = typeof navigator.share === "function";
+      if (shareBtn) shareBtn.classList.toggle("hidden", !canShare);
+      if (copyBtn) copyBtn.classList.toggle("col-span-2", !canShare);
 
       const url = window.LiveParty ? window.LiveParty.getShareUrl() : "";
       const qrBox = document.getElementById("roomQrContainer");
@@ -669,20 +678,32 @@ const LiveRoomController = (() => {
     const bCount = document.getElementById("partyBannerCount");
     if (bCount) bCount.textContent = `${humanCount}/${MAX_PLAYERS}`;
 
+    const isSoloParty = State.config.mode === "party" && !inRoom;
+    const middleSlot = document.getElementById("lobbyMiddleSlot");
+    if (middleSlot) {
+      middleSlot.classList.toggle("mode-party", isSoloParty);
+      middleSlot.classList.toggle("mode-live-room", inRoom);
+    }
+    const lobbyLiveBtn = document.getElementById("btnLobbyLivePlay");
+    if (lobbyLiveBtn) lobbyLiveBtn.classList.toggle("hidden", !isSoloParty);
     const livePanel = document.getElementById("liveRoomPanel");
     if (livePanel) livePanel.classList.toggle("hidden", !inRoom);
     if (els.partyPlayersSection) {
-      els.partyPlayersSection.classList.toggle("hidden", State.config.mode !== "party" || inRoom);
+      els.partyPlayersSection.classList.toggle("hidden", !isSoloParty);
     }
 
     if (inRoom) {
       const noteEl = document.getElementById("liveRoomStatusNote");
-      if (noteEl) noteEl.textContent = `${humanCount}/${MAX_PLAYERS} players`;
+      if (noteEl) {
+        noteEl.textContent = host
+          ? `${humanCount}/${MAX_PLAYERS} players`
+          : `Host sets rules · ${humanCount}/${MAX_PLAYERS}`;
+      }
 
       const rosterEl = document.getElementById("liveRoomRoster");
       if (rosterEl) {
         rosterEl.innerHTML = renderRosterPillsHtml(players, room, lpState.user ? lpState.user.uid : "")
-          + renderBotStarPillsHtml(botCount);
+          + renderBotStarPillsHtml(botCount, room.botSkill, true);
       }
 
       const botControls = document.getElementById("liveRoomBotControls");
@@ -783,21 +804,7 @@ const LiveRoomController = (() => {
       setSegmentActive("gridGroup", "grid", r.gridSize);
       setSegmentActive("minLenGroup", "minlen", r.minLen);
       setSegmentActive("timerGroup", "time", r.timerSec);
-      if (els.timerSection) els.timerSection.classList.remove("hidden");
-      const gridMinEl = document.getElementById("gridMinLenSection");
-      if (gridMinEl) gridMinEl.classList.remove("hidden");
-      const gridColEl = document.getElementById("gridPickerCol");
-      if (gridColEl) gridColEl.classList.remove("hidden");
-      const minLenColEl = document.getElementById("minLenPickerCol");
-      if (minLenColEl) minLenColEl.classList.remove("col-span-2");
-      const dailyPanel = document.getElementById("dailySummaryPanel");
-      if (dailyPanel) dailyPanel.classList.add("hidden");
-      const survPanel = document.getElementById("survivalSummaryPanel");
-      if (survPanel) survPanel.classList.add("hidden");
-      const survDiffEl = document.getElementById("survivalDiffSection");
-      if (survDiffEl) survDiffEl.classList.add("hidden");
-      const dailyDot = document.getElementById("dailyUnplayedDot");
-      if (dailyDot) dailyDot.classList.add("hidden");
+      if (typeof syncLobbyModeVisibility === "function") syncLobbyModeVisibility();
 
       if (r.status === "playing" && r.roundSeed) {
         // Wait until Firestore commits the server roundStartAt Timestamp (avoids double-starting on host)
@@ -1393,7 +1400,9 @@ const LiveRoomController = (() => {
     wired = true;
 
     bindClick("btnOpenPartyRoom", () => openModal());
+    bindClick("btnLobbyLivePlay", () => openModal());
     bindClick("btnPartyOpenQr", () => openModal("host"));
+    bindClick("btnPartyGoLobby", closeModal);
     bindClick("btnClosePartyRoom", closeModal);
     const modal = document.getElementById("partyRoomModal");
     if (modal) modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });

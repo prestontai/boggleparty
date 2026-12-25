@@ -268,7 +268,7 @@ const DailyStore = (() => {
                 ? "border-[#32f58c]/50 bg-[#32f58c]/15"
                 : "border-white/10 bg-white/5 opacity-65"
           }">
-            <span class="daily-week-day font-extrabold uppercase ${isToday ? "text-[#ffe600]" : "text-white/75"}">${isToday ? "Today" : wd}</span>
+            <span class="daily-week-day font-extrabold uppercase ${isToday ? "text-[#ffe600]" : "text-white/75"}">${wd.slice(0, 2)}</span>
             <span class="daily-week-pts font-black tabular-nums ${rec ? "text-[#32f58c]" : "text-slate-400"}">${rec ? recScore : "—"}</span>
             <span class="daily-week-rank font-extrabold tabular-nums ${
               rec
@@ -305,12 +305,110 @@ const DailyStore = (() => {
 // =========================================================================
 const HistoryStore = (() => {
   const STORAGE_KEY = "poggle_party_history_v1";
+  const LIFETIME_KEY = "poggle_party_lifetime_v1";
   const IDB_NAME = "poggle_party_offline_stats_db";
   const IDB_STORE = "kv";
   const MAX_PER_MODE = 20;
   let cache = [];
+  let lifetimeCache = null;
   let filterMode = "all";
   let dbPromise = null;
+
+  function emptyLifetime() {
+    return {
+      highScore: null,
+      longestWord: "",
+      longestMeta: "",
+      mostWords: 0,
+      mostWordsMeta: "",
+      mpGames: 0,
+      mpWins: 0,
+      bestSurvivalSec: 0,
+      total: 0
+    };
+  }
+
+  function applyEntryToLifetime(lt, item) {
+    if (!item || typeof item !== "object") return lt;
+    const score = Number(item.score) || 0;
+    const wordCount = Number(item.wordCount) || 0;
+    const durationSec = Number(item.durationSec) || 0;
+    const gridSize = Number(item.gridSize) || 4;
+    const playerCount = Number(item.playerCount) || 1;
+    const rank = Number(item.rank) || 1;
+    const longest = String(item.longest || "");
+    const isForfeit = item.outcome === "forfeit";
+
+    lt.total = (Number(lt.total) || 0) + 1;
+    if (!isForfeit) {
+      if (!lt.highScore || score > (Number(lt.highScore.score) || 0)) {
+        lt.highScore = { score, gridSize, mode: item.mode || "party", durationSec };
+      }
+      if (longest.length > (lt.longestWord || "").length) {
+        lt.longestWord = longest;
+        lt.longestMeta = `${longest.length} letters · ${gridSize}×${gridSize}`;
+      }
+      if (wordCount > (Number(lt.mostWords) || 0)) {
+        lt.mostWords = wordCount;
+        lt.mostWordsMeta = `${gridSize}×${gridSize} ${item.mode === "survival" ? "Survival" : durationSec + "s"}`;
+      }
+    }
+    if (item.mode === "party" && playerCount > 1) {
+      lt.mpGames = (Number(lt.mpGames) || 0) + 1;
+      if (rank === 1 && !isForfeit) lt.mpWins = (Number(lt.mpWins) || 0) + 1;
+    }
+    if (item.mode === "survival" && durationSec > (Number(lt.bestSurvivalSec) || 0)) {
+      lt.bestSurvivalSec = durationSec;
+    }
+    return lt;
+  }
+
+  function readLocalLifetime() {
+    try {
+      const raw = localStorage.getItem(LIFETIME_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return obj && typeof obj === "object" ? Object.assign(emptyLifetime(), obj) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeLocalLifetime(lt) {
+    try {
+      localStorage.setItem(LIFETIME_KEY, JSON.stringify(lt));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function seedLifetimeFromSources(entries) {
+    const lt = emptyLifetime();
+    const arr = Array.isArray(entries) ? entries.slice().reverse() : [];
+    arr.forEach(item => applyEntryToLifetime(lt, item));
+    if (typeof AchievementsStore !== "undefined" && typeof AchievementsStore.load === "function") {
+      try {
+        const p = AchievementsStore.load().progress || {};
+        if ((Number(p.roundsPlayed) || 0) > lt.total) lt.total = Number(p.roundsPlayed) || 0;
+        if ((Number(p.bestSurvivalSec) || 0) > lt.bestSurvivalSec) lt.bestSurvivalSec = Number(p.bestSurvivalSec) || 0;
+        if ((Number(p.partyWins) || 0) > lt.mpWins) lt.mpWins = Number(p.partyWins) || 0;
+        if (lt.mpWins > lt.mpGames) lt.mpGames = lt.mpWins;
+        if ((Number(p.bestScore) || 0) > (lt.highScore ? Number(lt.highScore.score) || 0 : 0)) {
+          lt.highScore = { score: Number(p.bestScore) || 0, gridSize: 4, mode: "party", durationSec: 90 };
+        }
+      } catch (_) {}
+    }
+    return lt;
+  }
+
+  function getLifetime(entries = null) {
+    if (!lifetimeCache) {
+      const localLt = readLocalLifetime();
+      lifetimeCache = localLt || seedLifetimeFromSources(entries !== null ? entries : cache);
+    }
+    return lifetimeCache;
+  }
 
   function capEntriesPerMode(entries) {
     if (!Array.isArray(entries)) return [];
@@ -420,8 +518,20 @@ const HistoryStore = (() => {
     const merged = Array.isArray(idbArr) && idbArr.length >= localArr.length ? idbArr : localArr;
     cache = capEntriesPerMode(merged);
 
+    const localLt = readLocalLifetime();
+    const idbLt = await idbGet(LIFETIME_KEY);
+    if (idbLt && typeof idbLt === "object" && (!localLt || (Number(idbLt.total) || 0) >= (Number(localLt.total) || 0))) {
+      lifetimeCache = Object.assign(emptyLifetime(), idbLt);
+    } else if (localLt) {
+      lifetimeCache = localLt;
+    } else {
+      lifetimeCache = seedLifetimeFromSources(cache);
+    }
+
     writeLocal(cache);
+    writeLocalLifetime(lifetimeCache);
     await idbSet(STORAGE_KEY, cache);
+    await idbSet(LIFETIME_KEY, lifetimeCache);
 
     renderLobbyStrip();
   }
@@ -444,50 +554,48 @@ const HistoryStore = (() => {
     const list = load().slice();
     list.unshift(entry);
     save(list);
+    const lt = getLifetime(list);
+    applyEntryToLifetime(lt, entry);
+    lifetimeCache = lt;
+    writeLocalLifetime(lt);
+    idbSet(LIFETIME_KEY, lt);
     renderLobbyStrip();
   }
 
   function computeSummary(list) {
-    let highScore = null;
-    let longestWord = "";
-    let longestMeta = "";
-    let mostWords = 0;
-    let mostWordsMeta = "";
-    let mpGames = 0;
-    let mpWins = 0;
-    let bestSurvivalSec = 0;
-
+    const lt = getLifetime(list);
+    if (!list.length && !(Number(lt.total) > 0)) {
+      return emptyLifetime();
+    }
+    // Always merge current visible list peaks in case a test wrote directly to localStorage
+    const merged = Object.assign(emptyLifetime(), lt);
     list.forEach(item => {
       if (!item || typeof item !== "object") return;
       const score = Number(item.score) || 0;
       const wordCount = Number(item.wordCount) || 0;
       const durationSec = Number(item.durationSec) || 0;
       const gridSize = Number(item.gridSize) || 4;
-      const playerCount = Number(item.playerCount) || 1;
-      const rank = Number(item.rank) || 1;
       const longest = String(item.longest || "");
       const isForfeit = item.outcome === "forfeit";
-
       if (!isForfeit) {
-        if (!highScore || score > (Number(highScore.score) || 0)) highScore = item;
-        if (longest.length > longestWord.length) {
-          longestWord = longest;
-          longestMeta = `${longest.length} letters · ${gridSize}×${gridSize}`;
+        if (!merged.highScore || score > (Number(merged.highScore.score) || 0)) {
+          merged.highScore = { score, gridSize, mode: item.mode || "party", durationSec };
         }
-        if (wordCount > mostWords) {
-          mostWords = wordCount;
-          mostWordsMeta = `${gridSize}×${gridSize} ${item.mode === "survival" ? "Survival" : durationSec + "s"}`;
+        if (longest.length > (merged.longestWord || "").length) {
+          merged.longestWord = longest;
+          merged.longestMeta = `${longest.length} letters · ${gridSize}×${gridSize}`;
+        }
+        if (wordCount > (Number(merged.mostWords) || 0)) {
+          merged.mostWords = wordCount;
+          merged.mostWordsMeta = `${gridSize}×${gridSize} ${item.mode === "survival" ? "Survival" : durationSec + "s"}`;
         }
       }
-      if (item.mode === "party" && playerCount > 1) {
-        mpGames++;
-        if (rank === 1 && !isForfeit) mpWins++;
-      }
-      if (item.mode === "survival" && durationSec > bestSurvivalSec) {
-        bestSurvivalSec = durationSec;
+      if (item.mode === "survival" && durationSec > (Number(merged.bestSurvivalSec) || 0)) {
+        merged.bestSurvivalSec = durationSec;
       }
     });
-    return { highScore, longestWord, longestMeta, mostWords, mostWordsMeta, mpGames, mpWins, bestSurvivalSec, total: list.length };
+    if (list.length > (Number(merged.total) || 0)) merged.total = list.length;
+    return merged;
   }
 
   function renderLobbyStrip() {
@@ -986,8 +1094,35 @@ const AchievementsStore = (() => {
     const grid = document.getElementById("achievementsGrid");
     if (!grid) return;
 
+    const filterGroup = document.getElementById("achFilterGroup");
+    if (filterGroup) {
+      const catLabels = {
+        all: "All",
+        easy: "🟢 Easy",
+        difficult: "🔥 Difficult",
+        grindy: "⛏️ Grindy",
+        silly: "🤪 Silly",
+        live: "👥 Live Play",
+        daily: "📅 Daily"
+      };
+      filterGroup.querySelectorAll("[data-afilter]").forEach(btn => {
+        const key = btn.dataset.afilter || "all";
+        const pool = key === "all" ? DEFS : DEFS.filter(d => d.cat === key);
+        const done = pool.reduce((acc, d) => acc + (data.unlocked[d.id] ? 1 : 0), 0);
+        btn.textContent = `${catLabels[key] || key} (${done}/${pool.length})`;
+      });
+    }
+
     const list = activeFilter === "all" ? DEFS : DEFS.filter(d => d.cat === activeFilter);
-    const sorted = list.slice().sort((a, b) => (data.unlocked[b.id] ? 1 : 0) - (data.unlocked[a.id] ? 1 : 0));
+    const sorted = list.slice().sort((a, b) => {
+      const au = data.unlocked[a.id] ? 1 : 0;
+      const bu = data.unlocked[b.id] ? 1 : 0;
+      if (bu !== au) return bu - au;
+      if (au) return 0;
+      const ap = Math.min(1, defRatio(a, p));
+      const bp = Math.min(1, defRatio(b, p));
+      return bp - ap;
+    });
 
     grid.innerHTML = sorted.map(def => {
       const isUnlocked = !!data.unlocked[def.id];
@@ -1002,7 +1137,7 @@ const AchievementsStore = (() => {
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-xs sm:text-sm font-black ${isUnlocked ? "text-white" : "text-slate-300"}">${def.title}</span>
-                  <span class="rounded border px-1.5 py-0.2 text-[9px] font-bold uppercase ${cm.cls}">${cm.label}</span>
+                  <span class="rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${cm.cls}">${cm.label}</span>
                 </div>
                 <div class="text-[11px] text-slate-300 leading-snug mt-0.5">${def.desc}</div>
               </div>
@@ -1018,6 +1153,11 @@ const AchievementsStore = (() => {
         </div>
       `;
     }).join("");
+  }
+
+  function defRatio(def, p) {
+    const t = Number(def.target) || 1;
+    return Math.max(0, Number(def.metric(p)) || 0) / t;
   }
 
   function evaluateDailyRank({ rank } = {}) {
@@ -1351,7 +1491,8 @@ const DailyLeaderboardUI = (() => {
     const totalCount = (res && Number(res.total)) || view.total;
 
     if (titleEl) {
-      titleEl.textContent = "🏆 Top 10";
+      const isReplay = typeof State !== "undefined" && State.config && State.config.mode === "daily" && typeof DailyStore !== "undefined" && !!DailyStore.getDayRecord(State.dailyDateKey) && res && Number(res.myRank) > 0 && Number((DailyStore.getDayRecord(State.dailyDateKey) || {}).firstScore || 0) !== (typeof State.foundWords !== "undefined" ? State.foundWords.reduce((s, w) => s + (w.pts || 0), 0) : 0);
+      titleEl.textContent = isReplay ? "🏆 Top 10 (Official 1st Try)" : "🏆 Top 10";
     }
     if (pillEl) {
       pillEl.textContent = totalCount === 0

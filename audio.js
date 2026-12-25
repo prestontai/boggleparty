@@ -2,8 +2,12 @@
     // 2. PROCEDURAL WEB AUDIO ENGINE (POGGLE PARTY SFX)
     // =========================================================================
     const AudioEngine = (() => {
+      const SOUND_ENABLED_KEY = "poggle_sound_enabled_v1";
       let ctx = null;
       let enabled = true;
+      try {
+        if (localStorage.getItem(SOUND_ENABLED_KEY) === "0") enabled = false;
+      } catch (_) {}
       let masterGain = null;
       const BASE_GAIN = 0.62;
       const DUCKED_GAIN = 0.34; // ~ -5 dB gentle ducking while voiceover plays
@@ -36,7 +40,9 @@
       }
 
       function unlock() {
-        // iOS 17+ Safari: allow Web Audio even when hardware Silent switch is toggled
+        const voiceOn = typeof VoiceoverEngine !== "undefined" && typeof VoiceoverEngine.isEnabled === "function" && VoiceoverEngine.isEnabled();
+        if (!enabled && !voiceOn) return;
+        // iOS 17+ Safari: allow Web Audio even when hardware Silent switch is toggled (only when unmuted)
         try {
           if (navigator.audioSession && navigator.audioSession.type !== "playback") {
             navigator.audioSession.type = "playback";
@@ -485,6 +491,7 @@
 
       function setEnabled(val) {
         enabled = !!val;
+        try { localStorage.setItem(SOUND_ENABLED_KEY, enabled ? "1" : "0"); } catch (_) {}
       }
 
       function isEnabled() {
@@ -502,6 +509,12 @@
     // 3. HAPTICS ENGINE (WEB VIBRATION API + VISUAL PULSE FALLBACK)
     // =========================================================================
     const HapticsEngine = (() => {
+      const HAPTICS_ENABLED_KEY = "poggle_haptics_enabled_v1";
+      let enabled = true;
+      try {
+        if (localStorage.getItem(HAPTICS_ENABLED_KEY) === "0") enabled = false;
+      } catch (_) {}
+
       const PATTERNS = {
         select: 8,
         backtrack: 6,
@@ -559,6 +572,7 @@
       }
 
       function trigger(kind) {
+        if (!enabled) return;
         if (hasVibrate) {
           const pattern = PATTERNS[kind] || 12;
           try {
@@ -571,8 +585,19 @@
         }
       }
 
+      function setEnabled(val) {
+        enabled = !!val;
+        try { localStorage.setItem(HAPTICS_ENABLED_KEY, enabled ? "1" : "0"); } catch (_) {}
+      }
+
+      function isEnabled() {
+        return enabled;
+      }
+
       return {
-        trigger
+        trigger,
+        setEnabled,
+        isEnabled
       };
     })();
 
@@ -580,7 +605,11 @@
     // 3B. 23-CLIP BRITISH VOICEOVER ENGINE (LAZY MP3 + SINGLE-CHANNEL QUEUE + DUCKING)
     // =========================================================================
     const VoiceoverEngine = (() => {
+      const VOICE_ENABLED_KEY = "poggle_voice_enabled_v1";
       let enabled = true;
+      try {
+        if (localStorage.getItem(VOICE_ENABLED_KEY) === "0") enabled = false;
+      } catch (_) {}
       let clipAudioCtx = null;
       const clipBuffers = new Map();
       const clipFetchPromises = new Map();
@@ -807,7 +836,11 @@
         preloadPack,
         getCueKeys: () => Object.keys(CUE_SHEET),
         getLoadedCount: () => clipBuffers.size,
-        setEnabled: (v) => { enabled = !!v; if (!enabled) stopActive(); else unlock(); },
+        setEnabled: (v) => {
+          enabled = !!v;
+          try { localStorage.setItem(VOICE_ENABLED_KEY, enabled ? "1" : "0"); } catch (_) {}
+          if (!enabled) stopActive(); else unlock();
+        },
         isEnabled: () => enabled
       };
     })();
