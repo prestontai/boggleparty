@@ -1111,8 +1111,20 @@ def run_e2e_checks(base_url: str) -> None:
             assert_visible(page, "#btnOpenDailyLeaderboard")
             page.click("#btnOpenDailyLeaderboard")
             assert_visible(page, "#dailyLeaderboardModal")
-            assert_visible(page, "#dailyLbTabToday")
-            assert_visible(page, "#dailyLbTabYesterday")
+            assert_visible(page, "#btnDailyLbPrev")
+            assert_visible(page, "#btnDailyLbNext")
+            assert_visible(page, "#dailyLbDateLabel")
+            assert_visible(page, "#dailyLbWeekDots")
+            assert page.locator("#dailyLbWeekDots > *").count() == 7, "Expected 7 week dots in #dailyLbWeekDots"
+            assert "Today" in (page.locator("#dailyLbDateLabel").text_content() or ""), "Expected Today in #dailyLbDateLabel"
+            assert page.locator("#btnDailyLbNext").is_disabled(), "Expected Next button disabled on Today"
+            assert not page.locator("#btnDailyLbPrev").is_disabled(), "Expected Prev button enabled on Today"
+            page.click("#btnDailyLbPrev")
+            assert "Yesterday" in (page.locator("#dailyLbDateLabel").text_content() or ""), "Expected Yesterday after stepping left"
+            assert not page.locator("#btnDailyLbNext").is_disabled(), "Expected Next button enabled on Yesterday"
+            page.click("#btnDailyLbNext")
+            assert "Today" in (page.locator("#dailyLbDateLabel").text_content() or ""), "Expected Today after stepping right"
+            assert page.locator("#btnDailyLbNext").is_disabled(), "Expected Next button disabled back on Today"
             modal_empty_ok = page.evaluate(
                 """() => {
                   const s = document.getElementById("dailyLbSummary");
@@ -1127,13 +1139,29 @@ def run_e2e_checks(base_url: str) -> None:
                   p.classList.remove("hidden");
                   const pinHas15 = (p.textContent || "").includes("#15");
                   p.classList.add("hidden");
-                  s.textContent = "2026-12-24 · No official scores yet";
+                  s.textContent = "No official scores recorded";
                   return pinHas15 && !s.textContent.includes("Top 0") && !l.textContent.includes("Top 100");
                 }"""
             )
             assert modal_empty_ok, "Daily modal pinned self or empty-state check failed"
             assert "Top 100" not in (page.locator("#dailyLeaderboardModal").text_content() or ""), "Did not expect Top 100 in modal"
             assert_no_overflow(page, "daily leaderboard modal mobile")
+            page.click("#btnCloseDailyLb")
+            assert_hidden(page, "#dailyLeaderboardModal")
+
+            # Direct tap on a Past 7 Days tile opens modal on that exact date and steps to oldest boundary
+            mid_tile = page.locator("#dailyWeekHistory button[data-daily-date]").nth(4)
+            expected_mid_date = mid_tile.get_attribute("data-daily-date")
+            assert expected_mid_date, "Expected data-daily-date attribute on week tile"
+            mid_tile.click()
+            assert_visible(page, "#dailyLeaderboardModal")
+            assert page.evaluate("() => DailyLeaderboardUI.getActiveDateKey()") == expected_mid_date, "Expected modal active date to match tapped week tile"
+            assert not page.locator("#btnDailyLbPrev").is_disabled(), "Expected Prev enabled on middle day"
+            assert not page.locator("#btnDailyLbNext").is_disabled(), "Expected Next enabled on middle day"
+            for _ in range(4):
+                page.click("#btnDailyLbPrev")
+            assert page.locator("#btnDailyLbPrev").is_disabled(), "Expected Prev disabled on oldest day in Past 7 Days"
+            assert not page.locator("#btnDailyLbNext").is_disabled(), "Expected Next enabled on oldest day"
             page.click("#btnCloseDailyLb")
             assert_hidden(page, "#dailyLeaderboardModal")
 
@@ -1410,9 +1438,10 @@ def run_e2e_checks(base_url: str) -> None:
                     && typeof window.LiveParty.saveCloudBackup === "function"
                     && typeof CloudBackup.smartMergePayload === "undefined";
 
-                  // 2. Patch notes include v95 while active UI shows no backup toast/banner
+                  // 2. Patch notes include the latest version while active UI shows no backup toast/banner
                   const notesEl = document.getElementById("patchNotesPanel");
-                  const hasV95PatchNote = !!(notesEl && /v95/i.test(notesEl.textContent || ""));
+                  const latestVer = ((document.getElementById("settingsVersionBadge") || {}).textContent || "").trim();
+                  const hasLatestPatchNote = !!(notesEl && latestVer && (notesEl.textContent || "").includes(latestVer));
 
                   const savedKeys = [
                     "poggle_party_history_v1", "poggle_party_lifetime_v1", "poggle_daily_meta_v1",
@@ -1485,9 +1514,9 @@ def run_e2e_checks(base_url: str) -> None:
                     }) === false;
 
                     return {
-                      ok: saveOnlyApi && hasV95PatchNote && noBackupToast && gameDeferred && savedOnce && skippedUnchanged && emptyCheck && beforeHist !== afterRecordHist,
+                      ok: saveOnlyApi && hasLatestPatchNote && noBackupToast && gameDeferred && savedOnce && skippedUnchanged && emptyCheck && beforeHist !== afterRecordHist,
                       saveOnlyApi,
-                      hasV95PatchNote,
+                      hasLatestPatchNote,
                       noBackupToast,
                       gameDeferred,
                       savedOnce,

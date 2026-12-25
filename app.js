@@ -2622,10 +2622,19 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v95";
+    const APP_VERSION = "v96";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v96",
+        date: "Dec 25, 2026",
+        title: "Interactive Past 7 Days Daily Rankings",
+        items: [
+          "Tap any day in the Past 7 Days strip on the Daily tab to jump straight to that day's Top 10 ranking (including days you didn't play)",
+          "Replaced the Today/Yesterday toggle in Daily Ranking with left/right day arrows and a 7-day dot indicator to browse the past week"
+        ]
+      },
       {
         version: "v95",
         date: "Dec 25, 2026",

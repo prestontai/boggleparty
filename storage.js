@@ -188,6 +188,15 @@ const DailyStore = (() => {
     return { wd, md: `${m}/${d}` };
   }
 
+  function formatDayLong(dateKey) {
+    const [y, m, d] = String(dateKey || "").split("-").map(Number);
+    if (!y || !m || !d) return { wd: "", month: "", day: 0, md: "", shortLabel: String(dateKey || "") };
+    const dt = new Date(y, m - 1, d);
+    const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dt.getDay()];
+    const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][dt.getMonth()];
+    return { wd, month, day: d, md: `${m}/${d}`, shortLabel: `${wd}, ${month} ${d}` };
+  }
+
   function getPast7DateKeys() {
     const keys = [];
     const now = new Date();
@@ -255,12 +264,12 @@ const DailyStore = (() => {
           scoreSum += recScore;
         }
         return `
-          <div class="daily-week-cell flex flex-col items-center justify-center rounded-xl border text-center ${
+          <button type="button" data-daily-date="${k}" aria-label="View Daily Ranking for ${wd} ${md}" class="daily-week-cell flex flex-col items-center justify-center rounded-xl border text-center ${
             isToday
               ? "border-[#ffe600]/80 bg-[#ffe600]/15"
               : rec
                 ? "border-[#32f58c]/50 bg-[#32f58c]/15"
-                : "border-white/10 bg-white/5 opacity-65"
+                : "border-white/10 bg-white/5 opacity-80"
           }">
             <span class="daily-week-day font-extrabold uppercase ${isToday ? "text-[#ffe600]" : "text-white/75"}">${wd.slice(0, 2)}</span>
             <span class="daily-week-pts font-black tabular-nums ${rec ? "text-[#32f58c]" : "text-slate-400"}">${rec ? recScore : "—"}</span>
@@ -269,7 +278,7 @@ const DailyStore = (() => {
                 ? (recRank > 0 ? "text-[#ffe600]" : "text-white/60")
                 : "font-semibold text-white/60"
             }">${rec ? (recRank > 0 ? `#${recRank}` : "—") : md}</span>
-          </div>
+          </button>
         `;
       }).join("");
 
@@ -288,6 +297,8 @@ const DailyStore = (() => {
   return {
     recordCompletion,
     setDayRank,
+    formatDayShort,
+    formatDayLong,
     getPast7DateKeys,
     renderLobbyBadge,
     getDayRecord,
@@ -1188,7 +1199,7 @@ const AchievementsStore = (() => {
 // DAILY RANKING (TOP 10) UI CONTROLLER
 // =========================================================================
 const DailyLeaderboardUI = (() => {
-  let activeTab = "today";
+  let activeDateKey = "";
   let modalWired = false;
   let lastFetchKey = "";
   let scoreboardFetchSeq = 0;
@@ -1283,10 +1294,59 @@ const DailyLeaderboardUI = (() => {
   }
 
   function getDateKeyForTab(tab) {
+    if (typeof tab === "string" && /^\d{4}-\d{2}-\d{2}$/.test(tab)) {
+      return tab;
+    }
     if (tab === "yesterday") {
       return DailyStore.getYesterdayDateKey();
     }
     return typeof getTodayDateKey === "function" ? getTodayDateKey() : formatDateKey(new Date());
+  }
+
+  function getBrowsableDateKeys() {
+    if (typeof DailyStore !== "undefined" && typeof DailyStore.getPast7DateKeys === "function") {
+      return DailyStore.getPast7DateKeys();
+    }
+    return [getDateKeyForTab("today")];
+  }
+
+  function getCacheTtlMs(dateKey) {
+    const today = getDateKeyForTab("today");
+    if (dateKey === today) return 30000;
+    if (dateKey === DailyStore.getYesterdayDateKey()) return 60000;
+    return 300000;
+  }
+
+  function formatModalDateHeading(dateKey) {
+    const today = getDateKeyForTab("today");
+    const yesterday = DailyStore.getYesterdayDateKey();
+    const info = DailyStore.formatDayLong(dateKey);
+    if (dateKey === today) return `Today · ${info.shortLabel}`;
+    if (dateKey === yesterday) return `Yesterday · ${info.shortLabel}`;
+    return info.shortLabel;
+  }
+
+  function renderNavBar(dateKey) {
+    const keys = getBrowsableDateKeys();
+    const idx = keys.indexOf(dateKey);
+    const today = getDateKeyForTab("today");
+    const labelEl = document.getElementById("dailyLbDateLabel");
+    const prevBtn = document.getElementById("btnDailyLbPrev");
+    const nextBtn = document.getElementById("btnDailyLbNext");
+    const dotsEl = document.getElementById("dailyLbWeekDots");
+    if (labelEl) {
+      labelEl.textContent = formatModalDateHeading(dateKey);
+      labelEl.classList.toggle("is-today", dateKey === today);
+    }
+    if (prevBtn) prevBtn.disabled = idx <= 0;
+    if (nextBtn) nextBtn.disabled = idx < 0 || idx >= keys.length - 1;
+    if (dotsEl) {
+      dotsEl.innerHTML = keys.map((k) => {
+        const isActive = k === dateKey;
+        const isPlayed = !!DailyStore.getDayRecord(k);
+        return `<span class="daily-lb-dot${isPlayed ? " is-played" : ""}${isActive ? " is-active" : ""}"></span>`;
+      }).join("");
+    }
   }
 
   function renderRowsHtml(entries, myUid = "") {
@@ -1426,9 +1486,10 @@ const DailyLeaderboardUI = (() => {
 
   function fetchAndCache(dateKey, { submitFirst = false, forceRefresh = false } = {}) {
     const dk = dateKey || getDateKeyForTab("today");
+    const ttlMs = getCacheTtlMs(dk);
     if (!forceRefresh) {
       const cached = cache.get(dk);
-      if (cached && (Date.now() - cached.ts) < 30000 && cached.res && cached.res.ok) {
+      if (cached && (Date.now() - cached.ts) < ttlMs && cached.res && cached.res.ok) {
         return Promise.resolve(cached.res);
       }
       if (inFlightByDate.has(dk)) {
@@ -1437,7 +1498,7 @@ const DailyLeaderboardUI = (() => {
     }
     const promise = (async () => {
       try {
-        if (submitFirst) {
+        if (submitFirst && dk === getDateKeyForTab("today")) {
           await ensureTodaySubmitted(dk);
         }
         const res = await window.LiveParty.fetchDailyLeaderboard(dk, 100);
@@ -1583,10 +1644,14 @@ const DailyLeaderboardUI = (() => {
     const totalCount = (res && Number(res.total)) || view.total;
     if (summaryEl) {
       summaryEl.textContent = totalCount === 0
-        ? `${dk} · No official scores yet`
-        : view.myRank > 0
-          ? `${dk} · You ranked #${view.myRank} of ${totalCount}`
-          : `${dk} · Top ${Math.min(10, totalCount)} official 1st-try scores`;
+        ? "No official scores recorded"
+        : view.myRank === 1
+          ? `👑 You ranked #1 of ${totalCount}!`
+          : view.myRank > 0
+            ? `You ranked #${view.myRank} of ${totalCount}`
+            : totalCount <= 10
+              ? `${totalCount} player${totalCount === 1 ? "" : "s"} · Official 1st try`
+              : `Top 10 of ${totalCount} players · Official 1st try`;
     }
     if (listEl) {
       listEl.innerHTML = view.topEntries.length
@@ -1600,50 +1665,51 @@ const DailyLeaderboardUI = (() => {
     }
   }
 
-  async function loadModalTab(tab, forceRefresh = false) {
-    activeTab = tab === "yesterday" ? "yesterday" : "today";
-    const tToday = document.getElementById("dailyLbTabToday");
-    const tYest = document.getElementById("dailyLbTabYesterday");
-    if (tToday) tToday.classList.toggle("active", activeTab === "today");
-    if (tYest) tYest.classList.toggle("active", activeTab === "yesterday");
-
-    const dk = getDateKeyForTab(activeTab);
+  async function loadModalDate(dateOrTab = "today", forceRefresh = false) {
+    const keys = getBrowsableDateKeys();
+    const today = getDateKeyForTab("today");
+    const candidate = getDateKeyForTab(dateOrTab);
+    const dk = keys.includes(candidate) ? candidate : today;
+    activeDateKey = dk;
     lastFetchKey = dk;
+    renderNavBar(dk);
+
     const summaryEl = document.getElementById("dailyLbSummary");
     const listEl = document.getElementById("dailyLbList");
     const pinnedEl = document.getElementById("dailyLbPinnedSelf");
-    toggleSetNameBtn("btnDailyLbSetName", activeTab === "today" && !hasCustomName());
+    toggleSetNameBtn("btnDailyLbSetName", !hasCustomName());
 
+    const ttlMs = getCacheTtlMs(dk);
     const cached = cache.get(dk);
-    if (!forceRefresh && cached && Date.now() - cached.ts < 30000 && cached.res && cached.res.ok) {
+    if (!forceRefresh && cached && Date.now() - cached.ts < ttlMs && cached.res && cached.res.ok) {
       renderModalResult(summaryEl, listEl, dk, cached.res);
       return;
     }
 
-    if (summaryEl) summaryEl.textContent = `${dk} · Loading Top 10…`;
+    if (summaryEl) summaryEl.textContent = "Loading Top 10…";
     if (pinnedEl) { pinnedEl.innerHTML = ""; pinnedEl.classList.add("hidden"); }
     if (listEl) {
       listEl.innerHTML = '<div class="py-6 text-center text-xs font-bold text-purple-200/80">Fetching Top 10…</div>';
     }
 
     if (!window.LiveParty || typeof window.LiveParty.fetchDailyLeaderboard !== "function") {
-      if (summaryEl) summaryEl.textContent = `${dk} · Offline`;
+      if (summaryEl) summaryEl.textContent = "Offline";
       if (listEl) {
         listEl.innerHTML = '<div class="py-6 text-center text-xs font-bold text-purple-200/80">Daily Rankings need an internet connection.</div>';
       }
       return;
     }
 
-    const res = await fetchAndCache(dk, { submitFirst: activeTab === "today", forceRefresh });
+    const res = await fetchAndCache(dk, { submitFirst: dk === today, forceRefresh });
     if (lastFetchKey !== dk) return;
     if (res && res.ok) {
-      if (activeTab === "today" && res.myRank > 0) {
+      if (dk === today && res.myRank > 0) {
         const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
         appendUnlockedBanner(newly);
       }
       renderModalResult(summaryEl, listEl, dk, res);
     } else {
-      if (summaryEl) summaryEl.textContent = `${dk} · Unavailable`;
+      if (summaryEl) summaryEl.textContent = "Unavailable";
       if (pinnedEl) { pinnedEl.innerHTML = ""; pinnedEl.classList.add("hidden"); }
       if (listEl) {
         listEl.innerHTML = `<div class="py-6 text-center text-xs font-bold text-purple-200/80">${escapeHtml((res && res.message) || "Could not load Daily Ranking right now.")}</div>`;
@@ -1651,11 +1717,21 @@ const DailyLeaderboardUI = (() => {
     }
   }
 
-  function openModal(tab = "today") {
+  function stepModalDay(delta) {
+    const keys = getBrowsableDateKeys();
+    const current = activeDateKey || getDateKeyForTab("today");
+    const idx = keys.indexOf(current);
+    const nextIdx = idx + delta;
+    if (nextIdx >= 0 && nextIdx < keys.length) {
+      loadModalDate(keys[nextIdx], false);
+    }
+  }
+
+  function openModal(dateOrTab = "today") {
     const modal = document.getElementById("dailyLeaderboardModal");
     if (!modal) return;
     modal.classList.remove("hidden");
-    loadModalTab(tab, false);
+    loadModalDate(dateOrTab, false);
   }
 
   function closeModal() {
@@ -1673,7 +1749,7 @@ const DailyLeaderboardUI = (() => {
         toggleSetNameBtn("btnDailyLbSetName", false);
         const modal = document.getElementById("dailyLeaderboardModal");
         if (modal && !modal.classList.contains("hidden")) {
-          loadModalTab(activeTab, true);
+          loadModalDate(activeDateKey || "today", true);
         } else if (typeof State !== "undefined" && State.screen === "scoreboard" && State.config.mode === "daily") {
           syncAndLoadForScoreboard(State.dailyDateKey);
         }
@@ -1685,19 +1761,41 @@ const DailyLeaderboardUI = (() => {
     if (modalWired) return;
     modalWired = true;
     bindClick("btnOpenDailyLeaderboard", () => openModal("today"));
-    bindClick("btnDailyRankFullModal", () => openModal("today"));
+    bindClick("btnDailyRankFullModal", () => openModal((typeof State !== "undefined" && State.dailyDateKey) || "today"));
     bindClick("btnCloseDailyLb", closeModal);
-    bindClick("dailyLbTabToday", () => loadModalTab("today", false));
-    bindClick("dailyLbTabYesterday", () => loadModalTab("yesterday", false));
-    bindClick("btnDailyLbRefresh", () => loadModalTab(activeTab, true));
+    bindClick("btnDailyLbPrev", () => stepModalDay(-1));
+    bindClick("btnDailyLbNext", () => stepModalDay(1));
+    bindClick("btnDailyLbRefresh", () => loadModalDate(activeDateKey || "today", true));
     bindClick("btnDailyRankSetName", promptSetNameForRanking);
     bindClick("btnDailyLbSetName", promptSetNameForRanking);
+    const weekGrid = document.getElementById("dailyWeekHistory");
+    if (weekGrid) {
+      weekGrid.addEventListener("click", (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest("[data-daily-date]") : null;
+        if (!btn) return;
+        const dk = btn.getAttribute("data-daily-date");
+        if (dk) openModal(dk);
+      });
+    }
     const modal = document.getElementById("dailyLeaderboardModal");
     if (modal) {
       modal.addEventListener("click", (e) => {
         if (e.target === modal) closeModal();
       });
     }
+    document.addEventListener("keydown", (e) => {
+      const m = document.getElementById("dailyLeaderboardModal");
+      if (!m || m.classList.contains("hidden")) return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepModalDay(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepModalDay(1);
+      }
+    });
   }
 
   return {
@@ -1712,6 +1810,10 @@ const DailyLeaderboardUI = (() => {
     syncPast7Ranks,
     renderScoreboardWindow,
     syncAndLoadForScoreboard,
+    openModal,
+    loadModalDate,
+    stepModalDay,
+    getActiveDateKey: () => activeDateKey,
     closeModal,
     bindModalEvents
   };

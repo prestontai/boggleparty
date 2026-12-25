@@ -34,14 +34,14 @@
   <meta name="twitter:image" content="https://prestontai.github.io/poggleparty/icons/og-card-v2.jpg" />
   <meta name="twitter:image:alt" content="Poggle Party 4x4 word-hunting board spelling POGGLE, PARTY, and FAST" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./tailwind.css?v=v95" />
+  <link rel="stylesheet" href="./tailwind.css?v=v96" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800;900&family=Inter:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=v95" />
+  <link rel="stylesheet" href="./styles.css?v=v96" />
   <script>
     document.documentElement.classList.add("app-booting");
     setTimeout(function () { document.documentElement.classList.remove("app-booting"); }, 1200);
@@ -164,9 +164,9 @@
             </div>
             <div id="dailyCompletedView" class="hidden">
               <div class="daily-week-wrap">
-                <div class="mb-1 flex items-center justify-between text-xs font-extrabold uppercase tracking-wider text-white/80">
-                  <span>Past 7 Days</span>
-                  <span id="dailyWeekAvg" class="text-[#32f58c]"></span>
+                <div class="mb-1 flex items-center justify-between gap-2 text-xs font-extrabold uppercase tracking-wider text-white/80">
+                  <span class="truncate">Past 7 Days <span class="daily-week-tap-hint">· Tap a day</span></span>
+                  <span id="dailyWeekAvg" class="shrink-0 text-[#32f58c]"></span>
                 </div>
                 <div id="dailyWeekHistory" class="daily-week-grid grid grid-cols-7 gap-1"></div>
               </div>
@@ -175,7 +175,7 @@
                   <span class="whitespace-nowrap text-sm sm:text-base font-black text-white">🏆 Today's Ranking</span>
                   <span id="dailyLobbyRankBadge" class="shrink-0 whitespace-nowrap rounded-xl border border-[#ffe600]/40 bg-[#ffe600]/20 px-2.5 py-1 text-xs font-black text-[#ffe600]">Top 10 →</span>
                 </div>
-                <div id="dailyLobbyRankSub" class="mt-1 text-xs font-bold text-purple-200/80">Top 10 · Today &amp; Yesterday</div>
+                <div id="dailyLobbyRankSub" class="mt-1 text-xs font-bold text-purple-200/80">Top 10 · Past 7 Days</div>
                 <div id="dailyLobbyTop3" class="hidden daily-lobby-top3 mt-2 grid grid-cols-3 gap-1.5"></div>
               </button>
             </div>
@@ -807,7 +807,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v95</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v96</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>
@@ -960,11 +960,15 @@
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
-          <div class="grid flex-1 grid-cols-2 gap-1 rounded-xl border-2 border-[#170838] bg-[#240544]/90 p-1">
-            <button id="dailyLbTabToday" type="button" class="seg-btn active min-h-[36px] rounded-lg py-1.5 text-xs font-extrabold">Today</button>
-            <button id="dailyLbTabYesterday" type="button" class="seg-btn min-h-[36px] rounded-lg py-1.5 text-xs font-extrabold">Yesterday</button>
+          <div class="daily-lb-nav" role="group" aria-label="Browse Daily Ranking by day">
+            <button id="btnDailyLbPrev" type="button" title="Previous day" aria-label="Previous day" class="daily-lb-nav-btn">‹</button>
+            <div class="daily-lb-nav-center">
+              <div id="dailyLbDateLabel" class="daily-lb-date-label is-today">Today</div>
+              <div id="dailyLbWeekDots" class="daily-lb-dots" aria-hidden="true"></div>
+            </div>
+            <button id="btnDailyLbNext" type="button" title="Next day" aria-label="Next day" class="daily-lb-nav-btn">›</button>
           </div>
-          <button id="btnDailyLbRefresh" type="button" title="Refresh leaderboard" aria-label="Refresh leaderboard" class="min-h-[38px] min-w-[40px] shrink-0 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-extrabold text-white hover:bg-white/20">↻</button>
+          <button id="btnDailyLbRefresh" type="button" title="Refresh leaderboard" aria-label="Refresh leaderboard" class="daily-lb-refresh-btn">↻</button>
         </div>
 
         <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-1.5">
@@ -977,16 +981,16 @@
       </div>
     </div>
 
-  <script src="./data.js?v=v95"></script>
-  <script src="./audio.js?v=v95"></script>
-  <script src="./avatars.js?v=v95"></script>
-  <script src="./qr.js?v=v95"></script>
-  <script src="./engine.js?v=v95"></script>
-  <script src="./storage.js?v=v95"></script>
-  <script src="./themes.js?v=v95"></script>
-  <script src="./live-room.js?v=v95"></script>
-  <script src="./scoreboard.js?v=v95"></script>
-  <script src="./app.js?v=v95"></script>
-  <script type="module" src="./multiplayer.js?v=v95"></script>
+  <script src="./data.js?v=v96"></script>
+  <script src="./audio.js?v=v96"></script>
+  <script src="./avatars.js?v=v96"></script>
+  <script src="./qr.js?v=v96"></script>
+  <script src="./engine.js?v=v96"></script>
+  <script src="./storage.js?v=v96"></script>
+  <script src="./themes.js?v=v96"></script>
+  <script src="./live-room.js?v=v96"></script>
+  <script src="./scoreboard.js?v=v96"></script>
+  <script src="./app.js?v=v96"></script>
+  <script type="module" src="./multiplayer.js?v=v96"></script>
 </body>
 </html>
