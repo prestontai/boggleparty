@@ -108,6 +108,9 @@ let pendingScorePayload = null;
 let lastReactionPushAt = 0;
 let pendingReactionTimer = null;
 let pendingReactionPayload = null;
+let lastRoomSnapAt = 0;
+let roomRefreshInFlight = null;
+let roomRetryTimer = null;
 const listeners = new Set();
 
 function emit() {
@@ -351,14 +354,14 @@ function getServerNowMs() {
   return Date.now() + state.clockOffsetMs;
 }
 
-function detachSubmissionsListener() {
+function detachSubmissionsListener(preserveData = false) {
   if (unsubSubmissions) {
     try { unsubSubmissions(); } catch (_) {}
     unsubSubmissions = null;
   }
   submissionsRoomCode = "";
   submissionsBoardNum = -1;
-  rawSubmissions = [];
+  if (!preserveData) rawSubmissions = [];
 }
 
 function attachSubmissionsListener(roomCode) {
@@ -411,7 +414,11 @@ function maybeAttachSubmissions(roomCode) {
   }
 }
 
-function detachRoomListeners(preserveClockSync = false) {
+function detachRoomListeners(preserveClockSync = false, preserveData = false) {
+  if (roomRetryTimer) {
+    clearTimeout(roomRetryTimer);
+    roomRetryTimer = null;
+  }
   if (pendingScoreTimer) {
     clearTimeout(pendingScoreTimer);
     pendingScoreTimer = null;
@@ -432,14 +439,16 @@ function detachRoomListeners(preserveClockSync = false) {
     try { unsubPlayers(); } catch (_) {}
     unsubPlayers = null;
   }
-  detachSubmissionsListener();
-  rawPlayers = [];
-  cleanedOrphans.clear();
-  seenMemberIds.clear();
+  detachSubmissionsListener(preserveData);
+  if (!preserveData) {
+    rawPlayers = [];
+    cleanedOrphans.clear();
+    seenMemberIds.clear();
+  }
 }
 
-function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
-  detachRoomListeners(preserveClockSync);
+function attachRoomListeners(roomCode, { preserveClockSync = false, preserveData = false } = {}) {
+  detachRoomListeners(preserveClockSync, preserveData);
   if (!auth || !auth.currentUser) return;
 
   const roomRef = doc(db, "rooms", roomCode);
@@ -467,6 +476,9 @@ function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
         state.players = [];
         emit();
         return;
+      }
+      if (!snap.metadata || !snap.metadata.fromCache) {
+        lastRoomSnapAt = Date.now();
       }
       state.roomCode = roomCode;
       state.room = data;
@@ -498,6 +510,20 @@ function attachRoomListeners(roomCode, { preserveClockSync = false } = {}) {
       emit();
     },
     (err) => {
+      const errCode = err && err.code ? err.code : "";
+      const isTransient = ["unavailable", "deadline-exceeded", "aborted", "internal", "resource-exhausted"].includes(errCode);
+      if (isTransient && state.roomCode === roomCode) {
+        console.warn("LiveParty room stream interrupted, re-syncing:", errCode);
+        if (!roomRetryTimer) {
+          roomRetryTimer = setTimeout(() => {
+            roomRetryTimer = null;
+            if (state.roomCode === roomCode) {
+              refreshRoomState({ includeSubmissions: true, reattachIfStale: true }).catch(() => {});
+            }
+          }, 1500);
+        }
+        return;
+      }
       const msg = logFirestoreError(err, OperationType.GET, `rooms/${roomCode}`);
       detachRoomListeners();
       state.roomCode = "";
@@ -1094,7 +1120,10 @@ async function updateMyProfile(profile = {}) {
 async function startRound(isRematch = false) {
   if (!state.roomCode || !state.room || !auth || !auth.currentUser) return false;
   if (state.room.hostUid !== auth.currentUser.uid) return false;
-  if (state.room.status === "playing") return false;
+  if (state.room.status === "playing") {
+    const finOk = await finishRoomRound();
+    if (!finOk) return false;
+  }
 
   const totalSlots = (Array.isArray(state.room.memberIds) ? state.room.memberIds.length : 0)
     + clampInt(state.room.botCount, 0, MAX_BOTS, 0);
@@ -1321,7 +1350,8 @@ async function submitFinalWords(roundNum, words, score) {
   const playerRef = doc(db, "rooms", code, "players", uid);
   const subRef = doc(db, "rooms", code, "submissions", uid);
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  const retryBackoffMs = [450, 800, 1200, 1800, 2400];
+  for (let attempt = 0; attempt < 6; attempt++) {
     if (!auth || !auth.currentUser || auth.currentUser.uid !== uid || state.roomCode !== code) {
       return false;
     }
@@ -1369,12 +1399,12 @@ async function submitFinalWords(roundNum, words, score) {
           attachSubmissionsListener(code);
           return false;
         }
-        if (attempt < 3) {
+        if (attempt < 5) {
           // If host ended early and finishRoomRound hasn't committed yet, retry transitioning room status too
           if (errCode === "permission-denied" && state.room.hostUid === uid && state.room.status === "playing") {
             await finishRoomRound().catch(() => {});
           }
-          const delayMs = 600 * (attempt + 1);
+          const delayMs = retryBackoffMs[attempt] || 1800;
           await new Promise((resolve) => setTimeout(resolve, delayMs));
           continue;
         }
@@ -1826,6 +1856,146 @@ async function saveCloudBackup({ clientUpdatedAtMs, payloadJson, summary } = {})
   }
 }
 
+function timestampMs(ts) {
+  return (ts && typeof ts.toMillis === "function") ? ts.toMillis() : 0;
+}
+
+async function fetchSubmissionsNow(targetCode) {
+  const code = targetCode || state.roomCode;
+  if (!code || !state.room || state.roomCode !== code || !auth || !auth.currentUser || !db) {
+    return false;
+  }
+  const curBoard = Number(state.room.boardNum) || 0;
+  maybeAttachSubmissions(code);
+  const myUid = auth.currentUser.uid;
+  const myDoc = rawPlayers.find((p) => p && p.uid === myUid);
+  const iSubmitted = !!(myDoc && Number(myDoc.submittedRound) === curBoard);
+  const canListSubs = state.room.status !== "lobby" && curBoard >= 1 && (iSubmitted || isLocalSubmitWindowClosed(state.room));
+  try {
+    const [playersSnap, subsSnap] = await Promise.all([
+      getDocs(collection(db, "rooms", code, "players")).catch(() => null),
+      canListSubs ? getDocs(collection(db, "rooms", code, "submissions")).catch(() => null) : Promise.resolve(null)
+    ]);
+    if (state.roomCode !== code) return false;
+    if (playersSnap) {
+      const pList = [];
+      playersSnap.forEach((d) => {
+        const pd = d.data() || {};
+        pList.push({ ...pd, uid: pd.uid || d.id });
+      });
+      rawPlayers = pList;
+    }
+    if (subsSnap) {
+      const sList = [];
+      subsSnap.forEach((d) => {
+        const sd = d.data() || {};
+        sList.push({ ...sd, uid: sd.uid || d.id });
+      });
+      rawSubmissions = sList;
+    }
+    maybeAttachSubmissions(code);
+    rebuildActivePlayers();
+    emit();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function refreshRoomState({ includeSubmissions = false, reattachIfStale = true } = {}) {
+  if (!state.roomCode || !auth || !auth.currentUser || !db) {
+    return Promise.resolve({ ok: false, skipped: true });
+  }
+  if (roomRefreshInFlight) return roomRefreshInFlight;
+  const code = state.roomCode;
+  const myUid = auth.currentUser.uid;
+  const prevRoom = state.room;
+  roomRefreshInFlight = (async () => {
+    try {
+      const [roomSnap, playersSnap] = await Promise.all([
+        getDoc(doc(db, "rooms", code)),
+        getDocs(collection(db, "rooms", code, "players")).catch(() => null)
+      ]);
+      if (state.roomCode !== code) return { ok: false, stale: true };
+      if (!roomSnap.exists()) {
+        detachRoomListeners();
+        state.roomCode = "";
+        state.room = null;
+        state.players = [];
+        state.lastError = "Room was closed.";
+        emit();
+        return { ok: false, gone: true };
+      }
+      const freshRoom = roomSnap.data();
+      if (Array.isArray(freshRoom.memberIds) && !freshRoom.memberIds.includes(myUid)) {
+        detachRoomListeners();
+        state.roomCode = "";
+        state.room = null;
+        state.players = [];
+        emit();
+        return { ok: false, removed: true };
+      }
+      const prevMembers = prevRoom && Array.isArray(prevRoom.memberIds) ? prevRoom.memberIds.join(",") : "";
+      const nextMembers = Array.isArray(freshRoom.memberIds) ? freshRoom.memberIds.join(",") : "";
+      const roomChangedOnServer = !prevRoom
+        || prevRoom.status !== freshRoom.status
+        || Number(prevRoom.boardNum || 0) !== Number(freshRoom.boardNum || 0)
+        || prevRoom.roundSeed !== freshRoom.roundSeed
+        || prevRoom.hostUid !== freshRoom.hostUid
+        || prevMembers !== nextMembers
+        || timestampMs(prevRoom.roundStartAt) !== timestampMs(freshRoom.roundStartAt)
+        || timestampMs(prevRoom.finishedAt) !== timestampMs(freshRoom.finishedAt)
+        || timestampMs(prevRoom.updatedAt) !== timestampMs(freshRoom.updatedAt);
+
+      state.room = freshRoom;
+      state.lastError = "";
+      lastRoomSnapAt = Date.now();
+      if (playersSnap) {
+        const pList = [];
+        playersSnap.forEach((d) => {
+          const pd = d.data() || {};
+          pList.push({ ...pd, uid: pd.uid || d.id });
+        });
+        rawPlayers = pList;
+      }
+
+      const curBoard = Number(freshRoom.boardNum) || 0;
+      const myDoc = rawPlayers.find((p) => p && p.uid === myUid);
+      const iSubmitted = !!(myDoc && Number(myDoc.submittedRound) === curBoard);
+      if (
+        freshRoom.status !== "lobby"
+        && curBoard >= 1
+        && (includeSubmissions || iSubmitted || isLocalSubmitWindowClosed(freshRoom))
+      ) {
+        const subsSnap = await getDocs(collection(db, "rooms", code, "submissions")).catch(() => null);
+        if (state.roomCode !== code) return { ok: false, stale: true };
+        if (subsSnap) {
+          const sList = [];
+          subsSnap.forEach((d) => {
+            const sd = d.data() || {};
+            sList.push({ ...sd, uid: sd.uid || d.id });
+          });
+          rawSubmissions = sList;
+        }
+      }
+
+      maybeAttachSubmissions(code);
+      rebuildActivePlayers();
+      emit();
+
+      if (reattachIfStale && roomChangedOnServer && state.roomCode === code) {
+        attachRoomListeners(code, { preserveClockSync: true, preserveData: true });
+      }
+      return { ok: true, changed: roomChangedOnServer };
+    } catch (err) {
+      return { ok: false, error: (err && err.code) || "error" };
+    } finally {
+      roomRefreshInFlight = null;
+    }
+  })();
+  return roomRefreshInFlight;
+}
+
 window.LiveParty = {
   subscribe,
   getState,
@@ -1846,7 +2016,9 @@ window.LiveParty = {
   pushLiveScore,
   sendReaction,
   submitFinalWords,
-  ensureSubmissionsLoaded: () => maybeAttachSubmissions(state.roomCode),
+  ensureSubmissionsLoaded: () => fetchSubmissionsNow(state.roomCode),
+  refreshRoomState,
+  getLastRoomSnapAt: () => lastRoomSnapAt,
   isSubmitWindowClosed: () => isLocalSubmitWindowClosed(state.room),
   getSubmitWindowRemainingMs: () => getSubmitWindowRemainingMs(state.room),
   finishRoomRound,

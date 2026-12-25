@@ -60,8 +60,17 @@ const LiveRoomController = (() => {
   let activeRoundKey = "";
   let localReactionState = { roundKey: "", reaction: "" };
   let waitingGraceTimer = null;
+  let hostSkipSyncTimer = null;
+  let syncPollTimers = [];
   let postWindowTimer = null;
+  let pendingStartAtTimer = null;
+  let roomWatchdogTimer = null;
+  let lastForegroundSyncAt = 0;
   let waitingGraceExpired = false;
+  let hostCanSkipSync = false;
+  let mySubmitInFlight = false;
+  let pendingOwnSubmit = null; // { roundKey, roundNum, words, score }
+  let submittedRoundWords = { roundKey: "", words: [] };
   let starsRoomCode = "";
   let myWinStreak = 0;
   let lastRoundRoom = "";
@@ -80,6 +89,46 @@ const LiveRoomController = (() => {
   let wired = false;
   let subscribed = false;
   let subscribeAttempts = 0;
+
+  function clearSyncTimers() {
+    if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
+    if (hostSkipSyncTimer) { clearTimeout(hostSkipSyncTimer); hostSkipSyncTimer = null; }
+    if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
+    if (pendingStartAtTimer) { clearTimeout(pendingStartAtTimer); pendingStartAtTimer = null; }
+    if (syncPollTimers.length) {
+      syncPollTimers.forEach(t => clearTimeout(t));
+      syncPollTimers = [];
+    }
+  }
+
+  function stopRoomSyncWatchdog() {
+    if (roomWatchdogTimer) {
+      clearInterval(roomWatchdogTimer);
+      roomWatchdogTimer = null;
+    }
+  }
+
+  function startRoomSyncWatchdog() {
+    if (roomWatchdogTimer) return;
+    roomWatchdogTimer = setInterval(() => {
+      if (document.hidden || !isInRoom() || !window.LiveParty || typeof window.LiveParty.refreshRoomState !== "function") {
+        return;
+      }
+      const playingLocally = State.screen === "game"
+        && State.isLiveRound
+        && State.timeLeft > 0
+        && !State.inCountdown
+        && lpState.room
+        && lpState.room.status === "playing";
+      if (playingLocally) return;
+      const lastAt = typeof window.LiveParty.getLastRoomSnapAt === "function" ? window.LiveParty.getLastRoomSnapAt() : 0;
+      if (lastAt > 0 && Date.now() - lastAt < 3500) return;
+      window.LiveParty.refreshRoomState({
+        includeSubmissions: State.screen === "scoreboard" && State.isLiveRound,
+        reattachIfStale: true
+      }).catch(() => {});
+    }, 4000);
+  }
 
   function getReactionList() {
     return LIVE_REACTIONS.slice();
@@ -136,10 +185,15 @@ const LiveRoomController = (() => {
     if (clearRoundNum) State.liveRoundNum = 0;
     activeRoundKey = "";
     localReactionState = { roundKey: "", reaction: "" };
+    waitingGraceExpired = false;
+    hostCanSkipSync = false;
+    mySubmitInFlight = false;
+    pendingOwnSubmit = null;
+    submittedRoundWords = { roundKey: "", words: [] };
     peerWordsCache.clear();
     if (resetRematch) resetRematchTracking();
-    if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
-    if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
+    clearSyncTimers();
+    if (clearRoomCode) stopRoomSyncWatchdog();
   }
 
   function syncStarsStorageForRoom(roomCode) {
@@ -583,8 +637,13 @@ const LiveRoomController = (() => {
         if (playBtn) { playBtn.textContent = "Need 2+ Players"; playBtn.disabled = true; }
         if (remBtn) { remBtn.textContent = "Rematch"; remBtn.disabled = true; }
       } else if (isWaitingForSubmissions()) {
-        if (playBtn) { playBtn.textContent = "Syncing Players…"; playBtn.disabled = true; }
-        if (remBtn) { remBtn.textContent = "Rematch"; remBtn.disabled = true; }
+        if (hostCanSkipSync) {
+          if (playBtn) { playBtn.textContent = `Start Next (#${nextNum})`; playBtn.disabled = false; }
+          if (remBtn) { remBtn.textContent = "Rematch"; remBtn.disabled = false; }
+        } else {
+          if (playBtn) { playBtn.textContent = "Syncing Players…"; playBtn.disabled = true; }
+          if (remBtn) { remBtn.textContent = "Rematch"; remBtn.disabled = true; }
+        }
       } else {
         if (playBtn) { playBtn.textContent = `Next Board (#${nextNum})`; playBtn.disabled = false; }
         if (remBtn) { remBtn.textContent = "Rematch"; remBtn.disabled = false; }
@@ -800,6 +859,7 @@ const LiveRoomController = (() => {
     }
 
     if (isInRoom() && lpState.room) {
+      startRoomSyncWatchdog();
       const r = lpState.room;
       saveActiveRoomSession(r.roomCode);
       pendingRejoinCode = "";
@@ -824,8 +884,17 @@ const LiveRoomController = (() => {
           ? r.roundStartAt.toMillis()
           : 0;
         if (startMs > 0) {
+          if (pendingStartAtTimer) { clearTimeout(pendingStartAtTimer); pendingStartAtTimer = null; }
           const key = `${r.roomCode}|${r.boardNum}|${r.roundSeed}`;
-          if (key !== activeRoundKey) {
+          const myUid = lpState.user ? lpState.user.uid : "";
+          const myDoc = myUid ? lpState.players.find(p => p.uid === myUid) : null;
+          const alreadySubmittedThisRound = !!(myDoc && (myDoc.hasSubmissionDoc || Number(myDoc.submittedRound) === Number(r.boardNum)));
+          const remMs = (window.LiveParty && typeof window.LiveParty.getPlayingRoomRemainingMs === "function")
+            ? window.LiveParty.getPlayingRoomRemainingMs(r)
+            : 99999;
+          const shouldEnterRound = key !== activeRoundKey
+            || (State.screen !== "game" && State.screen !== "scoreboard" && !alreadySubmittedThisRound && remMs > 1500);
+          if (shouldEnterRound) {
             currentRoundIsRematch = !!(
               r.roomCode === lastRoundRoom
               && r.roundSeed === lastRoundSeed
@@ -838,12 +907,13 @@ const LiveRoomController = (() => {
             localReactionState = { roundKey: key, reaction: "" };
             peerWordsCache.clear();
             waitingGraceExpired = false;
-            if (waitingGraceTimer) { clearTimeout(waitingGraceTimer); waitingGraceTimer = null; }
-            if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
-            closeModal();
-            const myUid = lpState.user ? lpState.user.uid : "";
-            const myDoc = myUid ? lpState.players.find(p => p.uid === myUid) : null;
-            const alreadySubmittedThisRound = !!(myDoc && Number(myDoc.submittedRound) === Number(r.boardNum));
+            hostCanSkipSync = false;
+            mySubmitInFlight = false;
+            pendingOwnSubmit = null;
+            submittedRoundWords = { roundKey: "", words: [] };
+            clearSyncTimers();
+            if (typeof closeAllModals === "function") closeAllModals();
+            else closeModal();
             if (!alreadySubmittedThisRound) {
               window.LiveParty.resetMyRoundDoc(r.boardNum).catch(() => {});
             }
@@ -865,8 +935,16 @@ const LiveRoomController = (() => {
           } else if (State.screen === "scoreboard" && State.isLiveRound) {
             renderScoreboard(true);
           }
+        } else if (!pendingStartAtTimer && window.LiveParty && typeof window.LiveParty.refreshRoomState === "function") {
+          pendingStartAtTimer = setTimeout(() => {
+            pendingStartAtTimer = null;
+            if (isInRoom() && window.LiveParty && typeof window.LiveParty.refreshRoomState === "function") {
+              window.LiveParty.refreshRoomState({ reattachIfStale: true }).catch(() => {});
+            }
+          }, 1500);
         }
       } else if (r.status === "finished") {
+        if (pendingStartAtTimer) { clearTimeout(pendingStartAtTimer); pendingStartAtTimer = null; }
         if (State.screen === "game" && State.isLiveRound) {
           const serverEarly = isCurrentRoundEndedEarly();
           endRound(true, serverEarly !== null ? serverEarly : State.timeLeft > 1);
@@ -874,6 +952,7 @@ const LiveRoomController = (() => {
           renderScoreboard(true);
         }
       } else if (r.status === "lobby") {
+        if (pendingStartAtTimer) { clearTimeout(pendingStartAtTimer); pendingStartAtTimer = null; }
         if ((State.screen === "game" || State.screen === "scoreboard") && State.isLiveRound && !isHost()) {
           clearTimers();
           resetLiveRoundState();
@@ -881,6 +960,9 @@ const LiveRoomController = (() => {
           if (typeof showUpdateToast === "function") showUpdateToast("Host returned the room to Lobby.");
         }
       }
+    } else {
+      stopRoomSyncWatchdog();
+      clearSyncTimers();
     }
 
     if (isInRoom()) {
@@ -974,38 +1056,126 @@ const LiveRoomController = (() => {
     }
   }
 
-  async function onRoundFinished(roundNum, words, score, skipRemoteFinish = false) {
+  function getPendingSyncNames() {
+    if (!isInRoom()) return [];
+    const myUid = lpState.user ? lpState.user.uid : "";
+    return lpState.players
+      .filter(p => p.uid !== myUid && !p.hasSubmissionDoc)
+      .map(p => p.name || "Player");
+  }
+
+  function canHostSkipSync() {
+    return !!(isHost() && hostCanSkipSync && isWaitingForSubmissions());
+  }
+
+  async function retrySyncNow() {
+    if (!isInRoom() || !window.LiveParty) return;
+    if (
+      pendingOwnSubmit
+      && pendingOwnSubmit.roundKey === activeRoundKey
+      && typeof window.LiveParty.isSubmitWindowClosed === "function"
+      && !window.LiveParty.isSubmitWindowClosed()
+    ) {
+      const sub = pendingOwnSubmit;
+      mySubmitInFlight = true;
+      try {
+        const ok = await window.LiveParty.submitFinalWords(sub.roundNum, sub.words, sub.score);
+        if (ok && pendingOwnSubmit === sub) {
+          pendingOwnSubmit = null;
+        }
+      } catch (_) {
+      } finally {
+        if (activeRoundKey === sub.roundKey) mySubmitInFlight = false;
+      }
+    }
+    try {
+      if (typeof window.LiveParty.refreshRoomState === "function") {
+        await window.LiveParty.refreshRoomState({ includeSubmissions: true, reattachIfStale: true });
+      } else if (typeof window.LiveParty.ensureSubmissionsLoaded === "function") {
+        await window.LiveParty.ensureSubmissionsLoaded();
+      }
+    } catch (_) {}
+    if (State.screen === "scoreboard" && State.isLiveRound) {
+      renderScoreboard(true);
+      updateScoreboardButtons(true);
+    }
+  }
+
+  async function onRoundFinished(roundNum, words, score, skipRemoteFinish = false, endedEarly = false) {
     if (!window.LiveParty || !isInRoom()) return;
     const myRoundKey = activeRoundKey;
-    // When host ends early, commit status -> 'finished' before submitting so the anti-sniping rule passes immediately
-    if (!skipRemoteFinish && isHost()) {
-      try { await window.LiveParty.finishRoomRound(); } catch (_) {}
-    }
-    let submitted = false;
-    try {
-      submitted = await window.LiveParty.submitFinalWords(roundNum, words, score);
-    } catch (_) {
-      submitted = false;
-    }
-    if (!submitted && activeRoundKey === myRoundKey && isInRoom() && typeof showUpdateToast === "function") {
-      showUpdateToast("Could not sync your final words — check connection.", true);
-    }
+    const frozenWords = Array.isArray(words) ? words.slice() : [];
+    submittedRoundWords = { roundKey: myRoundKey, words: frozenWords };
     waitingGraceExpired = false;
-    if (waitingGraceTimer) clearTimeout(waitingGraceTimer);
-    if (postWindowTimer) { clearTimeout(postWindowTimer); postWindowTimer = null; }
+    hostCanSkipSync = false;
+    mySubmitInFlight = true;
+    pendingOwnSubmit = null;
+    clearSyncTimers();
+
+    // Start polling, host skip-sync override, and grace timers immediately (don't wait on slow uploads)
+    [2000, 5000].forEach((ms) => {
+      const t = setTimeout(() => {
+        if (activeRoundKey !== myRoundKey || !isInRoom() || !isWaitingForSubmissions()) return;
+        if (window.LiveParty && typeof window.LiveParty.ensureSubmissionsLoaded === "function") {
+          window.LiveParty.ensureSubmissionsLoaded();
+        }
+      }, ms);
+      syncPollTimers.push(t);
+    });
+    hostSkipSyncTimer = setTimeout(() => {
+      hostSkipSyncTimer = null;
+      if (activeRoundKey !== myRoundKey || !isInRoom()) return;
+      hostCanSkipSync = true;
+      if (State.screen === "scoreboard" && State.isLiveRound) {
+        renderScoreboard(true);
+        updateScoreboardButtons(true);
+      }
+    }, 3500);
     waitingGraceTimer = setTimeout(() => {
+      waitingGraceTimer = null;
       if (activeRoundKey !== myRoundKey) return;
       waitingGraceExpired = true;
+      hostCanSkipSync = true;
       if (window.LiveParty && typeof window.LiveParty.ensureSubmissionsLoaded === "function") {
         window.LiveParty.ensureSubmissionsLoaded();
       }
       if (State.screen === "scoreboard" && State.isLiveRound) {
         renderScoreboard(true);
+        updateScoreboardButtons(true);
       }
-      // If own submit failed and window is still open, schedule one follow-up fetch right after window closes
+    }, 8000);
+
+    let submitted = false;
+    try {
+      if (!skipRemoteFinish && isHost() && endedEarly) {
+        // When host ends early, commit status -> 'finished' before submitting so the anti-sniping rule passes immediately
+        try { await window.LiveParty.finishRoomRound(); } catch (_) {}
+        submitted = await window.LiveParty.submitFinalWords(roundNum, frozenWords, score);
+      } else if (!skipRemoteFinish && isHost()) {
+        const [, subRes] = await Promise.all([
+          window.LiveParty.finishRoomRound().catch(() => false),
+          window.LiveParty.submitFinalWords(roundNum, frozenWords, score).catch(() => false)
+        ]);
+        submitted = !!subRes;
+      } else {
+        submitted = await window.LiveParty.submitFinalWords(roundNum, frozenWords, score);
+      }
+    } catch (_) {
+      submitted = false;
+    } finally {
+      if (activeRoundKey === myRoundKey) {
+        mySubmitInFlight = false;
+      }
+    }
+    if (activeRoundKey !== myRoundKey || !isInRoom()) return;
+
+    if (!submitted) {
+      pendingOwnSubmit = { roundKey: myRoundKey, roundNum, words: frozenWords, score };
+      if (typeof showUpdateToast === "function") {
+        showUpdateToast("Could not sync your final words — tap Check or check connection.", true);
+      }
       if (
-        !submitted
-        && window.LiveParty
+        window.LiveParty
         && typeof window.LiveParty.isSubmitWindowClosed === "function"
         && !window.LiveParty.isSubmitWindowClosed()
       ) {
@@ -1021,17 +1191,23 @@ const LiveRoomController = (() => {
           }
           if (State.screen === "scoreboard" && State.isLiveRound) {
             renderScoreboard(true);
+            updateScoreboardButtons(true);
           }
         }, waitMs);
       }
-    }, 6000);
+    }
+    if (State.screen === "scoreboard" && State.isLiveRound) {
+      renderScoreboard(true);
+      updateScoreboardButtons(true);
+    }
   }
 
   function isWaitingForSubmissions() {
     if (!isInRoom() || waitingGraceExpired) return false;
     if (typeof Dictionary !== "undefined" && !Dictionary.isReady()) return true;
-    const roundNum = State.liveRoundNum;
-    return lpState.players.some(p => Number(p.submittedRound) !== roundNum || !p.hasSubmissionDoc);
+    if (mySubmitInFlight) return true;
+    const myUid = lpState.user ? lpState.user.uid : "";
+    return lpState.players.some(p => p.uid !== myUid && !p.hasSubmissionDoc);
   }
 
   function isRoomEndedEarly(room) {
@@ -1040,7 +1216,7 @@ const LiveRoomController = (() => {
     const finMs = (room.finishedAt && typeof room.finishedAt.toMillis === "function") ? room.finishedAt.toMillis() : 0;
     if (startMs <= 0 || finMs <= 0) return null;
     const expectedEndMs = startMs + ((Number(room.timerSec) || 90) + 3) * 1000;
-    return finMs < expectedEndMs - 1500;
+    return finMs < expectedEndMs - 4000;
   }
 
   function isCurrentRoundEndedEarly() {
@@ -1076,12 +1252,13 @@ const LiveRoomController = (() => {
     const dictReady = typeof Dictionary !== "undefined" && Dictionary.isReady();
     return lpState.players.map(p => {
       const isYou = p.uid === myUid;
-      const submitted = Number(p.submittedRound) === roundNum && !!p.hasSubmissionDoc;
       let words = [];
       let isPending = false;
       if (isYou) {
-        words = Array.from(State.foundSet);
-      } else if (!dictReady || !submitted) {
+        words = (activeRoundKey && submittedRoundWords.roundKey === activeRoundKey)
+          ? submittedRoundWords.words.slice()
+          : Array.from(State.foundSet);
+      } else if (!dictReady || !p.hasSubmissionDoc) {
         isPending = true;
       } else {
         const cacheKey = `${p.uid}|${roundNum}|${minLen}|${p.wordsCsv || ""}`;
@@ -1137,6 +1314,14 @@ const LiveRoomController = (() => {
       }
       return;
     }
+    if (isWaitingForSubmissions()) {
+      waitingGraceExpired = true;
+      hostCanSkipSync = false;
+      clearSyncTimers();
+    }
+    const totalSlots = lpState.room
+      ? ((Array.isArray(lpState.room.memberIds) ? lpState.room.memberIds.length : 0) + clamp(Number(lpState.room.botCount) || 0, 0, MAX_BOTS))
+      : 0;
     const startBtn = document.getElementById("btnStartGame");
     const playBtn = document.getElementById("btnPlayAgain");
     const remBtn = document.getElementById("btnRematchSame");
@@ -1152,7 +1337,12 @@ const LiveRoomController = (() => {
     try {
       const ok = await window.LiveParty.startRound(isRematch);
       if (!ok && typeof showUpdateToast === "function") {
-        showUpdateToast("Need at least 2 players (or add a bot) to start.", true);
+        showUpdateToast(
+          totalSlots < 2
+            ? "Need at least 2 players (or add a bot) to start."
+            : "Could not start next round — please try again.",
+          true
+        );
       }
     } catch (_) {
       if (typeof showUpdateToast === "function") showUpdateToast("Could not start round — check connection.", true);
@@ -1560,6 +1750,34 @@ const LiveRoomController = (() => {
       if (!isHost()) return;
       pushHostSettings({ botSkill: val });
     });
+
+    const syncOnResumeOrReconnect = () => {
+      if (document.hidden || !isInRoom() || !window.LiveParty) return;
+      const now = Date.now();
+      if (now - lastForegroundSyncAt < 1500) return;
+      lastForegroundSyncAt = now;
+      if (
+        pendingOwnSubmit
+        && pendingOwnSubmit.roundKey === activeRoundKey
+        && typeof window.LiveParty.isSubmitWindowClosed === "function"
+        && !window.LiveParty.isSubmitWindowClosed()
+      ) {
+        retrySyncNow().catch(() => {});
+        return;
+      }
+      if (typeof window.LiveParty.refreshRoomState === "function") {
+        window.LiveParty.refreshRoomState({
+          includeSubmissions: State.screen === "scoreboard" && State.isLiveRound,
+          reattachIfStale: true
+        }).catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) syncOnResumeOrReconnect();
+    });
+    window.addEventListener("focus", syncOnResumeOrReconnect);
+    window.addEventListener("pageshow", syncOnResumeOrReconnect);
+    window.addEventListener("online", syncOnResumeOrReconnect);
   }
 
   return {
@@ -1572,6 +1790,9 @@ const LiveRoomController = (() => {
     getLiveRosterEntries,
     getScoreboardPlayers,
     isWaitingForSubmissions,
+    canHostSkipSync,
+    getPendingSyncNames,
+    retrySyncNow,
     onValidWord,
     onRoundFinished,
     pushHostSettings,

@@ -2289,6 +2289,47 @@ def run_e2e_checks(base_url: str) -> None:
                 })"""
             )
             assert open_rooms_live_ok.get("ok"), f"Open Rooms LIVE in-place tick / host-width check failed: {open_rooms_live_ok}"
+
+            sync_fixes_ok = page.evaluate(
+                """() => {
+                  try {
+                    const apisOk = typeof window.LiveParty.refreshRoomState === "function"
+                      && typeof window.LiveParty.getLastRoomSnapAt === "function"
+                      && typeof window.LiveParty.ensureSubmissionsLoaded === "function"
+                      && typeof LiveRoomController.canHostSkipSync === "function"
+                      && typeof LiveRoomController.getPendingSyncNames === "function"
+                      && typeof LiveRoomController.retrySyncNow === "function";
+
+                    // Regression: lifting a finger mid-swipe right after endRound() must NOT add a word
+                    State.isLiveRound = false;
+                    startRound(false, null);
+                    const firstEntry = State.solvedWords.entries().next().value;
+                    const path = firstEntry ? firstEntry[1] : [0, 1, 2];
+                    State.isSwiping = true;
+                    State.pointerMovedTiles = true;
+                    State.selectedPath = path.slice();
+                    endRound();
+                    const locked = State.roundLocked === true;
+                    window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 }));
+                    const foundAfter = State.foundSet.size;
+                    const swipingAfter = State.isSwiping;
+                    clearTimers();
+                    showScreen("lobby");
+                    return {
+                      ok: apisOk && locked && foundAfter === 0 && !swipingAfter,
+                      apisOk,
+                      locked,
+                      foundAfter,
+                      swipingAfter
+                    };
+                  } catch (e) {
+                    clearTimers();
+                    showScreen("lobby");
+                    return { ok: false, reason: String(e) };
+                  }
+                }"""
+            )
+            assert sync_fixes_ok.get("ok"), f"Live Play sync / post-round swipe lock check failed: {sync_fixes_ok}"
             live_mode_ok = page.evaluate(
                 """() => {
                   const origInRoom = LiveRoomController.isInRoom;

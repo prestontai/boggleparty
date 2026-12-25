@@ -479,6 +479,49 @@ function scheduleSecondaryScoreboardRender() {
   });
 }
 
+function updateLiveSyncWaitBanner(isLiveRound, waiting, dictReady, players) {
+  const waitBanner = document.getElementById("liveSyncWaitBanner");
+  if (!waitBanner) return;
+  if (!isLiveRound) {
+    waitBanner.classList.add("hidden");
+    return;
+  }
+  const hasPendingPeers = players.some(p => p.isPending);
+  const pendingNames = (typeof LiveRoomController.getPendingSyncNames === "function")
+    ? LiveRoomController.getPendingSyncNames()
+    : [];
+  const namesLabel = pendingNames.length <= 2
+    ? pendingNames.join(", ")
+    : `${pendingNames.slice(0, 2).join(", ")} +${pendingNames.length - 2}`;
+  const canSkip = typeof LiveRoomController.canHostSkipSync === "function" && LiveRoomController.canHostSkipSync();
+  const checkBtnHtml = '<button type="button" data-live-retry-sync="1" class="ml-2 inline-flex items-center rounded-md border border-cyan-200/45 bg-black/30 px-2 py-0.5 text-[10px] font-black text-white hover:bg-black/50 active:scale-95 transition">↻ Check</button>';
+
+  if (waiting) {
+    if (!dictReady) {
+      waitBanner.textContent = "Loading dictionary…";
+    } else if (Date.now() - liveRoundEndedAt < 1400) {
+      waitBanner.textContent = "Tallying final scores…";
+    } else if (canSkip) {
+      waitBanner.innerHTML = `<span>Still syncing: ${escapeHtml(namesLabel || "player")} — start next round anytime</span>${checkBtnHtml}`;
+    } else {
+      const showCheck = Date.now() - liveRoundEndedAt >= 2000;
+      const msg = `Syncing final words${namesLabel ? ` (${namesLabel})` : ""}…`;
+      waitBanner.innerHTML = showCheck
+        ? `<span>${escapeHtml(msg)}</span>${checkBtnHtml}`
+        : escapeHtml(msg);
+    }
+    waitBanner.classList.remove("hidden");
+  } else if (!dictReady) {
+    waitBanner.textContent = "Dictionary still loading — peer words unavailable.";
+    waitBanner.classList.remove("hidden");
+  } else if (hasPendingPeers) {
+    waitBanner.innerHTML = `<span>Didn't finish syncing: ${escapeHtml(namesLabel || "player")} — showing received words</span>${checkBtnHtml}`;
+    waitBanner.classList.remove("hidden");
+  } else {
+    waitBanner.classList.add("hidden");
+  }
+}
+
 function renderScoreboard(isLiveRefresh = false) {
   const isLiveRound = !!(State.isLiveRound && State.config.mode === "party" && typeof LiveRoomController !== "undefined");
   if (isLiveRound && State.roundOutcome !== "no_contest"
@@ -503,8 +546,13 @@ function renderScoreboard(isLiveRefresh = false) {
   const players = computeStandings(isLiveRound, roundOutcome);
   const isMultiplayer = players.length > 1;
   const waiting = isLiveRound && LiveRoomController.isWaitingForSubmissions();
+  const dictReady = typeof Dictionary !== "undefined" && Dictionary.isReady();
   const standingsSig = `${roundOutcome}::` + players.map(p => `${p.id}|${p.total}|${p.words.length}|${p.isPending ? 1 : 0}|${p.isForfeit ? 1 : 0}`).join(";");
   if (isLiveRefresh && !fromTally && standingsSig === lastScoreboardStandingsSig && els.podiumGrid && els.podiumGrid.querySelector("[data-podium-player-id]")) {
+    updateLiveSyncWaitBanner(isLiveRound, waiting, dictReady, players);
+    if (isLiveRound && typeof LiveRoomController.updateScoreboardButtons === "function") {
+      LiveRoomController.updateScoreboardButtons(true);
+    }
     updatePodiumReactionsInPlace(players);
     renderLiveReactionBar(isPartyReactions);
     if (isPartyReactions && State.bots.length > 0 && !waiting) {
@@ -521,7 +569,6 @@ function renderScoreboard(isLiveRefresh = false) {
 
   const top = players[0];
   const hasBots = State.bots.length > 0;
-  const dictReady = typeof Dictionary !== "undefined" && Dictionary.isReady();
   const shouldRecord = !State.roundRecorded && (!isLiveRound || (!waiting && dictReady));
   const beatHardBots = shouldRecord && !isForfeit && !isNoContest && hasBots && isMultiplayer && top.isYou && State.config.botSkill === "pro";
   const prevHardWins = (typeof AchievementsStore !== "undefined" && AchievementsStore.load)
@@ -560,26 +607,7 @@ function renderScoreboard(isLiveRefresh = false) {
     dailyMeta = DailyStore.recordCompletion(State.dailyDateKey, youPlayer.total, youPlayer.words.length, youPlayer.longest || "");
   }
 
-  const waitBanner = document.getElementById("liveSyncWaitBanner");
-  if (waitBanner) {
-    const hasPendingPeers = isLiveRound && players.some(p => p.isPending);
-    if (waiting) {
-      waitBanner.textContent = !dictReady
-        ? "Loading dictionary…"
-        : (Date.now() - liveRoundEndedAt < 1400
-            ? "Tallying final scores…"
-            : "Syncing final words with room…");
-      waitBanner.classList.remove("hidden");
-    } else if (isLiveRound && !dictReady) {
-      waitBanner.textContent = "Dictionary still loading — peer words unavailable.";
-      waitBanner.classList.remove("hidden");
-    } else if (hasPendingPeers) {
-      waitBanner.textContent = "Some players didn't finish syncing — standings reflect received words.";
-      waitBanner.classList.remove("hidden");
-    } else {
-      waitBanner.classList.add("hidden");
-    }
-  }
+  updateLiveSyncWaitBanner(isLiveRound, waiting, dictReady, players);
 
   if (typeof LiveRoomController !== "undefined") {
     LiveRoomController.updateScoreboardButtons(isLiveRound);
@@ -1244,6 +1272,25 @@ function initResultsPager() {
     newAchBannerEl.addEventListener("click", () => {
       newAchBannerEl.classList.add("hidden");
       if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("select");
+    });
+  }
+  const waitBannerEl = document.getElementById("liveSyncWaitBanner");
+  if (waitBannerEl) {
+    waitBannerEl.addEventListener("click", (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-live-retry-sync="1"]') : null;
+      if (!btn || btn.disabled) return;
+      if (typeof LiveRoomController !== "undefined" && typeof LiveRoomController.retrySyncNow === "function") {
+        btn.disabled = true;
+        btn.textContent = "Checking…";
+        LiveRoomController.retrySyncNow().finally(() => {
+          setTimeout(() => {
+            if (btn.isConnected) {
+              btn.disabled = false;
+              btn.textContent = "↻ Check";
+            }
+          }, 900);
+        });
+      }
     });
   }
   if (!vp) return;

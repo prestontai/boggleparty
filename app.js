@@ -59,7 +59,8 @@
       isLiveRound: false,
       inCountdown: false,
       roundRecorded: false,
-      roundOutcome: ""
+      roundOutcome: "",
+      roundLocked: false
     };
 
     // =========================================================================
@@ -657,6 +658,8 @@
       State.activePointerId = null;
       State.roundRecorded = false;
       State.roundOutcome = "";
+      State.roundLocked = false;
+      clearSelection();
       lastHudSec = -1;
       lastHudRatio = "";
       lastHudTier = "";
@@ -961,6 +964,8 @@
     }
 
     function endRound(skipRemoteFinish = false, endedEarly = false) {
+      State.roundLocked = true;
+      clearSelection();
       clearTimers();
       clearLiveRevealTimers();
       if (mpResultVoiceTimer) { clearTimeout(mpResultVoiceTimer); mpResultVoiceTimer = null; }
@@ -999,7 +1004,7 @@
         liveRevealBasePts = myBasePts;
         liveRevealStage = "tally";
         if (isLive) {
-          LiveRoomController.onRoundFinished(State.liveRoundNum, Array.from(State.foundSet), myBasePts, skipRemoteFinish);
+          LiveRoomController.onRoundFinished(State.liveRoundNum, Array.from(State.foundSet), myBasePts, skipRemoteFinish, isEarlyEnd);
         }
         const reduceMotion = prefersReducedMotion();
         liveRevealMinTimer = setTimeout(() => {
@@ -1312,6 +1317,10 @@
 
     function submitCurrentWord() {
       if (State.selectedPath.length === 0) return;
+      if (State.screen !== "game" || State.roundLocked || State.isPaused || State.inCountdown) {
+        clearSelection();
+        return;
+      }
       const word = State.selectedPath.map(i => State.board[i]).join("").toLowerCase();
       const usedPath = State.selectedPath.slice();
       clearSelection();
@@ -1570,6 +1579,10 @@
     function finishSwipeGesture(e) {
       if (!State.isSwiping) return;
       if (e && State.activePointerId !== null && e.pointerId !== State.activePointerId) return;
+      if (State.screen !== "game" || State.roundLocked || State.isPaused || State.inCountdown) {
+        clearSelection();
+        return;
+      }
       cancelTrailRaf();
       State.isSwiping = false;
       State.activePointerId = null;
@@ -2622,10 +2635,20 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v96";
+    const APP_VERSION = "v97";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v97",
+        date: "Dec 25, 2026",
+        title: "Live Play Sync Reliability & Score Lock Fixes",
+        items: [
+          "Fixed a last-second swipe race that could add an extra local word after a round ended and cause mismatched scores between phones",
+          "Upgraded Live Play results syncing with active fallback checks, faster retries, a manual Check button, and an option for the host to start the next round if a player takes too long to sync",
+          "Added active room checking and resume/reconnect recovery so members automatically join newly started rounds without refreshing"
+        ]
+      },
       {
         version: "v96",
         date: "Dec 25, 2026",
