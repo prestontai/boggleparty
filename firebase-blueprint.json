@@ -80,7 +80,7 @@
         },
         "isPublic": {
           "type": "boolean",
-          "description": "Whether room appears in Open Rooms listing while in lobby (immutable; private rooms are joinable only via code, link, or QR)"
+          "description": "Whether room appears in Open Rooms listing while in lobby or playing with at least 30s remaining (immutable; private rooms are joinable only via code, link, or QR)"
         },
         "tzOffsetMin": {
           "type": "integer",

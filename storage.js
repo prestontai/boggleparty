@@ -30,6 +30,7 @@ function formatBotSkillLabel(skill) {
 const PP_CONST = Object.freeze({
   MAX_PLAYERS: 10,
   MAX_BOTS: 3,
+  MID_ROUND_MIN_LEFT_SEC: 30,
   VALID_ROOM_CODE_RX: /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/,
   VALID_WORD_RX: /^[a-z]{3,24}$/,
   VALID_GRID_SIZES: [4, 5, 6],
@@ -165,6 +166,18 @@ const DailyStore = (() => {
     };
   }
 
+  function setDayRank(dateKey, rank) {
+    if (!dateKey) return;
+    const data = load();
+    if (!data.days || !data.days[dateKey]) return;
+    const cleanRank = Math.max(0, Math.floor(Number(rank) || 0));
+    if (cleanRank > 0 && Number(data.days[dateKey].rank || 0) !== cleanRank) {
+      data.days[dateKey].rank = cleanRank;
+      save(data);
+      renderLobbyBadge();
+    }
+  }
+
   function formatDayShort(dateKey) {
     const [y, m, d] = dateKey.split("-").map(Number);
     const dt = new Date(y, m - 1, d);
@@ -182,9 +195,17 @@ const DailyStore = (() => {
     return keys;
   }
 
+  let lastRenderedDateKey = "";
+
   function renderLobbyBadge() {
     const data = load();
     const today = getTodayDateKey();
+    if (lastRenderedDateKey && lastRenderedDateKey !== today) {
+      if (typeof DailyLeaderboardUI !== "undefined" && typeof DailyLeaderboardUI.renderLobbyTop3Preview === "function") {
+        DailyLeaderboardUI.renderLobbyTop3Preview(null);
+      }
+    }
+    lastRenderedDateKey = today;
     const activeStreak = getDisplayStreak(data, today);
     const badge = document.getElementById("dailyStreakBadge");
     if (badge) {
@@ -198,29 +219,23 @@ const DailyStore = (() => {
 
     const panelDate = document.getElementById("dailyPanelDate");
     const panelStreak = document.getElementById("dailyPanelStreak");
-    const panelToday = document.getElementById("dailyPanelTodayStatus");
+    const unplayedView = document.getElementById("dailyUnplayedView");
+    const completedView = document.getElementById("dailyCompletedView");
     const weekGrid = document.getElementById("dailyWeekHistory");
     const weekAvg = document.getElementById("dailyWeekAvg");
     const startBtn = document.getElementById("btnStartGame");
 
     if (panelDate) {
       const info = formatDayShort(today);
-      panelDate.textContent = `Daily Puzzle · ${info.wd} ${info.md}`;
+      panelDate.textContent = `Daily · ${info.wd} ${info.md}`;
     }
     if (panelStreak) {
       panelStreak.textContent = `🔥 ${activeStreak}-Day Streak`;
+      panelStreak.classList.toggle("hidden", activeStreak <= 0);
     }
     const todayRec = data.days[today];
-    if (panelToday) {
-      if (todayRec) {
-        const firstScore = Number(todayRec.firstScore) || 0;
-        const bestScore = Number(todayRec.bestScore) || 0;
-        const words = Number(todayRec.words) || 0;
-        panelToday.innerHTML = `<span class="text-[#32f58c]">✓ Completed today:</span> <b>${firstScore} pts</b> (${words} words)${bestScore > firstScore ? ` · Best replay: ${bestScore}` : ""}`;
-      } else {
-        panelToday.textContent = "Ready to play today's official 90s board!";
-      }
-    }
+    if (unplayedView) unplayedView.classList.toggle("hidden", !!todayRec);
+    if (completedView) completedView.classList.toggle("hidden", !todayRec);
     if (startBtn && typeof State !== "undefined" && State.config.mode === "daily") {
       startBtn.textContent = todayRec ? "REPLAY DAILY" : "PLAY DAILY PUZZLE";
       startBtn.disabled = false;
@@ -235,36 +250,42 @@ const DailyStore = (() => {
         const isToday = k === today;
         const { wd, md } = formatDayShort(k);
         const recScore = rec ? (Number(rec.firstScore) || 0) : 0;
-        const recWords = rec ? (Number(rec.words) || 0) : 0;
+        const recRank = rec ? (Math.floor(Number(rec.rank) || 0)) : 0;
         if (rec) {
           playedCount++;
           scoreSum += recScore;
         }
         return `
-          <div class="flex flex-col items-center justify-center rounded-xl border py-1.5 px-0.5 text-center ${
+          <div class="daily-week-cell flex flex-col items-center justify-center rounded-xl border text-center ${
             isToday
-              ? "border-[#ffe600] bg-[#ffe600]/15"
+              ? "border-[#ffe600]/80 bg-[#ffe600]/15"
               : rec
-                ? "border-[#32f58c]/45 bg-[#32f58c]/15"
+                ? "border-[#32f58c]/50 bg-[#32f58c]/15"
                 : "border-white/10 bg-white/5 opacity-65"
           }">
-            <span class="text-[9px] font-extrabold uppercase ${isToday ? "text-[#ffe600]" : "text-white/75"}">${isToday ? "Today" : wd}</span>
-            <span class="mt-0.5 text-xs font-black leading-none ${rec ? "text-[#32f58c]" : "text-white/40"}">${rec ? recScore : "—"}</span>
-            <span class="mt-0.5 text-[8px] font-semibold text-white/60">${rec ? `${recWords}w` : md}</span>
+            <span class="daily-week-day font-extrabold uppercase ${isToday ? "text-[#ffe600]" : "text-white/75"}">${isToday ? "Today" : wd}</span>
+            <span class="daily-week-pts font-black tabular-nums ${rec ? "text-[#32f58c]" : "text-slate-400"}">${rec ? recScore : "—"}</span>
+            <span class="daily-week-rank font-extrabold tabular-nums ${
+              rec
+                ? (recRank > 0 ? "text-[#ffe600]" : "text-white/60")
+                : "font-semibold text-white/60"
+            }">${rec ? (recRank > 0 ? `#${recRank}` : "—") : md}</span>
           </div>
         `;
       }).join("");
 
       if (weekAvg) {
         weekAvg.textContent = playedCount > 0
-          ? `${playedCount}/7 played · Avg ${Math.round(scoreSum / playedCount)} pts`
-          : "No daily rounds yet";
+          ? `${playedCount}/7 · Avg ${Math.round(scoreSum / playedCount)} pts`
+          : "";
       }
     }
   }
 
   return {
     recordCompletion,
+    setDayRank,
+    getPast7DateKeys,
     renderLobbyBadge,
     getDayRecord,
     getTotalDaysCompleted,
@@ -704,7 +725,7 @@ const AchievementsStore = (() => {
     { id: "daily_no_hint",     cat: "daily", icon: "🧠", title: "Pure Daily",         desc: "Score 50+ points in a Daily Puzzle with 0 hints",           target: 1,   metric: p => p.dailyNoHint50 },
     { id: "daily_replay_beat", cat: "daily", icon: "🔄", title: "Second Wind",        desc: "Beat your official 1st score on a Daily Puzzle replay",     target: 1,   metric: p => p.dailyReplayBeats },
     { id: "daily_weekend",     cat: "daily", icon: "🌅", title: "Weekend Warrior",    desc: "Complete a Daily Puzzle on a Saturday or Sunday",           target: 1,   metric: p => p.dailyWeekendDays },
-    { id: "daily_rank_join",   cat: "daily", icon: "🌐", title: "On the Board",       desc: "Post an official score to the Daily Top 100 ranking",       target: 1,   metric: p => p.dailyRankSubmits },
+    { id: "daily_rank_join",   cat: "daily", icon: "🌐", title: "On the Board",       desc: "Post an official score to the Daily ranking",               target: 1,   metric: p => p.dailyRankSubmits },
     { id: "daily_rank_top10",  cat: "daily", icon: "🔟", title: "Daily Top 10",       desc: "Place in the Top 10 on the Daily ranking",                  target: 1,   metric: p => p.dailyTop10Finishes },
     { id: "daily_rank_podium", cat: "daily", icon: "🏆", title: "Daily Podium",       desc: "Place in the Top 3 on the Daily ranking",                   target: 1,   metric: p => p.dailyTop3Finishes },
     { id: "daily_rank_1",      cat: "daily", icon: "👑", title: "Daily #1",           desc: "Claim the #1 spot on the Daily ranking",                    target: 1,   metric: p => p.dailyFirstPlaces }
@@ -1001,12 +1022,14 @@ const AchievementsStore = (() => {
 })();
 
 // =========================================================================
-// DAILY TOP 100 LEADERBOARD UI CONTROLLER
+// DAILY RANKING (TOP 10) UI CONTROLLER
 // =========================================================================
 const DailyLeaderboardUI = (() => {
   let activeTab = "today";
   let modalWired = false;
   let lastFetchKey = "";
+  let scoreboardFetchSeq = 0;
+  let lastLobbyTop3Res = null;
   const cache = new Map(); // dateKey -> { ts, res }
 
   function rankEntries(entries, myUid = "") {
@@ -1024,6 +1047,40 @@ const DailyLeaderboardUI = (() => {
     const top = list.slice(0, 100).map((e, idx) => ({ ...e, rank: idx + 1 }));
     const myEntry = myUid ? (top.find((e) => e.uid === myUid) || null) : null;
     return { entries: top, myRank: myEntry ? myEntry.rank : 0, myEntry };
+  }
+
+  function buildTop10View(entries, myRank = 0, myUid = "") {
+    const list = Array.isArray(entries) ? entries : [];
+    const total = list.length;
+    const topEntries = list.slice(0, 10);
+    let myEntry = null;
+    if (myUid) {
+      myEntry = list.find((e) => e && e.uid === myUid) || null;
+    }
+    const rawRank = Math.floor(Number(myRank) || 0);
+    if (!myEntry && rawRank >= 1 && rawRank <= total) {
+      myEntry = list[rawRank - 1] || null;
+    }
+    const effRank = rawRank > 0 ? rawRank : (myEntry ? (Math.floor(Number(myEntry.rank) || 0)) : 0);
+    const isInTop10 = !!(myEntry && effRank >= 1 && effRank <= 10);
+    const pinnedSelf = (myEntry && effRank > 10) ? { ...myEntry, rank: effRank } : null;
+    const ptsToTop10 = (pinnedSelf && total >= 10)
+      ? Math.max(0, (Number(list[9].score) || 0) - (Number(pinnedSelf.score) || 0))
+      : 0;
+    return { topEntries, pinnedSelf, ptsToTop10, isInTop10, myRank: effRank, total };
+  }
+
+  function renderPinnedSelfHtml(view, myUid = "") {
+    if (!view || !view.pinnedSelf) return "";
+    const gapLabel = view.ptsToTop10 > 0
+      ? `${view.ptsToTop10} pt${view.ptsToTop10 === 1 ? "" : "s"} from Top 10`
+      : "Tied pts with #10";
+    return `
+      <div class="daily-pinned-divider text-[10px] font-extrabold uppercase tracking-wider text-[#ffe600]">
+        <span>${gapLabel}</span>
+      </div>
+      ${renderRowsHtml([view.pinnedSelf], myUid)}
+    `;
   }
 
   function resolveWithProfiles(entries, profilesByUid) {
@@ -1082,24 +1139,24 @@ const DailyLeaderboardUI = (() => {
         : (e.avatarId || "shiba_pup");
       const rankLabel = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : `#${rank}`;
       const rowCls = isMe
-        ? "border-[#32f58c]/70 bg-gradient-to-r from-[#234f6e]/90 to-[#2a1869]/90"
-        : "border-white/10 bg-[#170b42]/75";
+        ? "border-[#32f58c] bg-[#32f58c]/15"
+        : "border-white/10 bg-[#240544]/90";
       const longestText = e.longest ? ` · ${escapeHtml(String(e.longest).toUpperCase())}` : "";
       return `
         <div ${isMe ? 'data-daily-me="1" ' : ""}class="flex items-center justify-between gap-2 rounded-xl border ${rowCls} px-2.5 py-1.5">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="w-7 shrink-0 text-center text-xs font-black tabular-nums ${rank <= 3 ? "text-base leading-none" : "text-purple-200"}">${rankLabel}</span>
+            <span class="w-8 shrink-0 text-center text-xs sm:text-sm font-black tabular-nums ${rank <= 3 ? "text-base leading-none" : "text-purple-200"}">${rankLabel}</span>
             <span class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#2d0854]">${getAvatarSvg(displayAvatarId)}</span>
             <div class="min-w-0">
               <div class="flex items-center gap-1 min-w-0">
-                <span class="truncate text-xs font-black ${isMe ? "text-[#32f58c]" : "text-white"}">${escapeHtml(displayName)}</span>
-                ${isMe ? '<span class="shrink-0 rounded bg-[#32f58c] px-1 py-0.2 text-[8px] font-black uppercase text-[#170838]">YOU</span>' : ""}
+                <span class="truncate text-xs sm:text-sm font-black ${isMe ? "text-[#32f58c]" : "text-white"}">${escapeHtml(displayName)}</span>
+                ${isMe ? '<span class="shrink-0 rounded bg-[#32f58c] px-1 py-0.5 text-[8px] font-black uppercase text-[#170838]">YOU</span>' : ""}
               </div>
               <div class="truncate text-[10px] font-semibold text-purple-200/80">${Number(e.wordCount) || 0} words${longestText}</div>
             </div>
           </div>
           <div class="shrink-0 text-right">
-            <div class="font-display text-sm font-black leading-none tabular-nums ${isMe ? "text-[#ffe600]" : "text-white"}">${Number(e.score) || 0}</div>
+            <div class="font-display text-base font-black leading-none tabular-nums ${isMe ? "text-[#ffe600]" : "text-white"}">${Number(e.score) || 0}</div>
             <div class="text-[9px] font-bold uppercase text-purple-200/70">pts</div>
           </div>
         </div>
@@ -1121,18 +1178,60 @@ const DailyLeaderboardUI = (() => {
     achBanner.classList.remove("hidden");
   }
 
+  function renderLobbyTop3Preview(res) {
+    lastLobbyTop3Res = res || null;
+    const badge = document.getElementById("dailyLobbyRankBadge");
+    const subEl = document.getElementById("dailyLobbyRankSub");
+    const top3El = document.getElementById("dailyLobbyTop3");
+    if (badge) {
+      badge.textContent = (res && res.ok && res.myRank > 0)
+        ? `#${res.myRank} →`
+        : "Top 10 →";
+    }
+    const entries = (res && res.ok && Array.isArray(res.entries)) ? res.entries.slice(0, 3) : [];
+    if (top3El) {
+      top3El.classList.remove("grid-cols-1", "grid-cols-2", "grid-cols-3");
+      if (entries.length > 0) {
+        top3El.classList.add(entries.length === 1 ? "grid-cols-1" : entries.length === 2 ? "grid-cols-2" : "grid-cols-3");
+        const medals = ["🥇", "🥈", "🥉"];
+        const myUid = res.myUid || "";
+        top3El.innerHTML = entries.map((e, idx) => {
+          const isMe = !!(myUid && e && e.uid === myUid);
+          const name = (isMe && typeof AvatarStore !== "undefined" && typeof AvatarStore.getNickname === "function")
+            ? AvatarStore.getNickname()
+            : ((e && e.name) || "Player");
+          const score = Number(e && e.score) || 0;
+          return `
+            <div class="daily-top3-card flex flex-col items-center rounded-xl border text-center min-w-0 ${
+              isMe ? "border-[#32f58c] bg-[#32f58c]/15" : "border-white/10 bg-black/25"
+            }">
+              <span class="text-sm leading-none">${medals[idx] || `#${idx + 1}`}</span>
+              <span class="mt-0.5 w-full truncate text-[11px] font-black ${isMe ? "text-[#32f58c]" : "text-white"}">${escapeHtml(name)}</span>
+              <span class="text-[10px] font-extrabold tabular-nums text-[#ffe600]">${score} pts</span>
+            </div>
+          `;
+        }).join("");
+        top3El.classList.remove("hidden");
+        if (subEl) subEl.classList.add("hidden");
+      } else {
+        top3El.classList.add("grid-cols-3");
+        top3El.innerHTML = "";
+        top3El.classList.add("hidden");
+        if (subEl) subEl.classList.remove("hidden");
+      }
+    }
+  }
+
+  function refreshLobbySelfName() {
+    if (lastLobbyTop3Res) {
+      renderLobbyTop3Preview(lastLobbyTop3Res);
+    }
+  }
+
   function updateLobbyBadgeFromCache(dateKey) {
     const dk = dateKey || getDateKeyForTab("today");
-    const badge = document.getElementById("dailyLobbyRankBadge");
-    if (!badge) return;
     const cached = cache.get(dk);
-    if (cached && cached.res && cached.res.ok && cached.res.myRank > 0) {
-      badge.textContent = `#${cached.res.myRank} · View →`;
-    } else if (cached && cached.res && cached.res.ok && cached.res.total > 0) {
-      badge.textContent = `${cached.res.total} ranked · View →`;
-    } else {
-      badge.textContent = "View →";
-    }
+    renderLobbyTop3Preview(cached && cached.res ? cached.res : null);
   }
 
   function toggleSetNameBtn(id, show) {
@@ -1160,6 +1259,7 @@ const DailyLeaderboardUI = (() => {
   }
 
   const inFlightByDate = new Map();
+  const past7SyncedKeys = new Set();
 
   function fetchAndCache(dateKey, { submitFirst = false, forceRefresh = false } = {}) {
     const dk = dateKey || getDateKeyForTab("today");
@@ -1180,6 +1280,9 @@ const DailyLeaderboardUI = (() => {
         const res = await window.LiveParty.fetchDailyLeaderboard(dk, 100);
         if (res && res.ok) {
           cache.set(dk, { ts: Date.now(), res });
+          if (res.myRank > 0) {
+            DailyStore.setDayRank(dk, res.myRank);
+          }
           if (dk === getDateKeyForTab("today")) {
             updateLobbyBadgeFromCache(dk);
           }
@@ -1200,13 +1303,86 @@ const DailyLeaderboardUI = (() => {
     fetchAndCache(getDateKeyForTab("today"), { submitFirst: true, forceRefresh: false }).catch(() => {});
   }
 
-  async function syncAndLoadForScoreboard(dateKey) {
-    const dk = dateKey || getDateKeyForTab("today");
-    const listEl = document.getElementById("dailyScoreboardRankList");
+  const past7InFlight = new Set();
+
+  function syncPast7Ranks() {
+    if (!window.LiveParty || typeof window.LiveParty.fetchDailyLeaderboard !== "function") return;
+    const today = getDateKeyForTab("today");
+    const yesterday = DailyStore.getYesterdayDateKey();
+    const keys = DailyStore.getPast7DateKeys();
+    keys.forEach((k) => {
+      if (k === today || past7SyncedKeys.has(k) || past7InFlight.has(k)) return;
+      const rec = DailyStore.getDayRecord(k);
+      if (!rec) return;
+      if (!rec.rank || k === yesterday) {
+        past7InFlight.add(k);
+        fetchAndCache(k, { submitFirst: false, forceRefresh: false })
+          .then((res) => {
+            if (res && res.ok) past7SyncedKeys.add(k);
+          })
+          .catch(() => {})
+          .finally(() => {
+            past7InFlight.delete(k);
+          });
+      }
+    });
+  }
+
+  function renderScoreboardWindow(res) {
+    const titleEl = document.getElementById("dailyRankTitle");
     const pillEl = document.getElementById("dailyYourRankPill");
-    if (pillEl) pillEl.textContent = "Syncing…";
+    const listEl = document.getElementById("dailyScoreboardRankList");
+    const pinnedEl = document.getElementById("dailyScoreboardPinnedSelf");
+    const view = buildTop10View(res && res.entries, res && res.myRank, res && res.myUid);
+    const totalCount = (res && Number(res.total)) || view.total;
+
+    if (titleEl) {
+      titleEl.textContent = "🏆 Top 10";
+    }
+    if (pillEl) {
+      pillEl.textContent = totalCount === 0
+        ? "Be the 1st!"
+        : view.myRank === 1
+          ? "👑 #1 Today!"
+          : view.myRank > 0
+            ? `You: #${view.myRank} / ${totalCount}`
+            : `${totalCount} players`;
+    }
     if (listEl) {
-      listEl.innerHTML = '<div class="py-4 text-center text-xs font-bold text-purple-200/80">Loading today\'s Top 100…</div>';
+      listEl.innerHTML = view.topEntries.length
+        ? renderRowsHtml(view.topEntries, res && res.myUid)
+        : '<div class="py-4 text-center text-xs font-bold text-purple-200/80">No scores posted yet today!</div>';
+      listEl.scrollTop = 0;
+    }
+    if (pinnedEl) {
+      const pinnedHtml = renderPinnedSelfHtml(view, res && res.myUid);
+      pinnedEl.innerHTML = pinnedHtml;
+      pinnedEl.classList.toggle("hidden", !pinnedHtml);
+    }
+    const myRow = (pinnedEl && !pinnedEl.classList.contains("hidden") && pinnedEl.querySelector('[data-daily-me="1"]'))
+      || (listEl && listEl.querySelector('[data-daily-me="1"]'));
+    if (myRow) {
+      myRow.classList.add("rank-slot-pop");
+      if (listEl && listEl.contains(myRow)) {
+        requestAnimationFrame(() => {
+          try { myRow.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (_) {}
+        });
+      }
+    }
+  }
+
+  async function syncAndLoadForScoreboard(dateKey) {
+    const seq = ++scoreboardFetchSeq;
+    const dk = dateKey || getDateKeyForTab("today");
+    const titleEl = document.getElementById("dailyRankTitle");
+    const listEl = document.getElementById("dailyScoreboardRankList");
+    const pinnedEl = document.getElementById("dailyScoreboardPinnedSelf");
+    const pillEl = document.getElementById("dailyYourRankPill");
+    if (titleEl) titleEl.textContent = "🏆 Top 10";
+    if (pillEl) pillEl.textContent = "Syncing…";
+    if (pinnedEl) { pinnedEl.innerHTML = ""; pinnedEl.classList.add("hidden"); }
+    if (listEl) {
+      listEl.innerHTML = '<div class="py-4 text-center text-xs font-bold text-purple-200/80">Loading today\'s Top 10…</div>';
     }
     toggleSetNameBtn("btnDailyRankSetName", !hasCustomName());
 
@@ -1219,28 +1395,18 @@ const DailyLeaderboardUI = (() => {
     }
 
     const res = await fetchAndCache(dk, { submitFirst: true, forceRefresh: true });
+    if (seq !== scoreboardFetchSeq) return;
+    if (typeof State !== "undefined" && (State.screen !== "scoreboard" || State.config.mode !== "daily")) return;
     if (res && res.ok) {
-      if (pillEl) {
-        pillEl.textContent = res.myRank > 0 ? `You: #${res.myRank} / ${res.total}` : `${res.total} players`;
-      }
-      if (listEl) {
-        listEl.innerHTML = res.entries.length
-          ? renderRowsHtml(res.entries, res.myUid)
-          : '<div class="py-4 text-center text-xs font-bold text-purple-200/80">No scores posted yet today!</div>';
-        const myRow = listEl.querySelector('[data-daily-me="1"]');
-        if (myRow) {
-          myRow.classList.add("rank-slot-pop");
-          requestAnimationFrame(() => {
-            try { myRow.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (_) {}
-          });
-        }
-      }
+      renderScoreboardWindow(res);
       if (res.myRank > 0) {
         const newly = AchievementsStore.evaluateDailyRank({ dateKey: dk, rank: res.myRank, totalPlayers: res.total });
         appendUnlockedBanner(newly);
       }
     } else {
+      if (titleEl) titleEl.textContent = "🏆 Top 10";
       if (pillEl) pillEl.textContent = "Offline";
+      if (pinnedEl) { pinnedEl.innerHTML = ""; pinnedEl.classList.add("hidden"); }
       if (listEl) {
         listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">${escapeHtml((res && res.message) || "Rankings unavailable right now.")}</div>`;
       }
@@ -1248,15 +1414,25 @@ const DailyLeaderboardUI = (() => {
   }
 
   function renderModalResult(summaryEl, listEl, dk, res) {
+    const pinnedEl = document.getElementById("dailyLbPinnedSelf");
+    const view = buildTop10View(res && res.entries, res && res.myRank, res && res.myUid);
+    const totalCount = (res && Number(res.total)) || view.total;
     if (summaryEl) {
-      summaryEl.textContent = res.myRank > 0
-        ? `${dk} · You ranked #${res.myRank} of ${res.total}`
-        : `${dk} · Top ${res.total} official 1st-try scores`;
+      summaryEl.textContent = totalCount === 0
+        ? `${dk} · No official scores yet`
+        : view.myRank > 0
+          ? `${dk} · You ranked #${view.myRank} of ${totalCount}`
+          : `${dk} · Top ${Math.min(10, totalCount)} official 1st-try scores`;
     }
     if (listEl) {
-      listEl.innerHTML = res.entries.length
-        ? renderRowsHtml(res.entries, res.myUid)
+      listEl.innerHTML = view.topEntries.length
+        ? renderRowsHtml(view.topEntries, res && res.myUid)
         : '<div class="py-6 text-center text-xs font-bold text-purple-200/80">No scores recorded for this day yet.</div>';
+    }
+    if (pinnedEl) {
+      const pinnedHtml = renderPinnedSelfHtml(view, res && res.myUid);
+      pinnedEl.innerHTML = pinnedHtml;
+      pinnedEl.classList.toggle("hidden", !pinnedHtml);
     }
   }
 
@@ -1271,6 +1447,7 @@ const DailyLeaderboardUI = (() => {
     lastFetchKey = dk;
     const summaryEl = document.getElementById("dailyLbSummary");
     const listEl = document.getElementById("dailyLbList");
+    const pinnedEl = document.getElementById("dailyLbPinnedSelf");
     toggleSetNameBtn("btnDailyLbSetName", activeTab === "today" && !hasCustomName());
 
     const cached = cache.get(dk);
@@ -1279,9 +1456,10 @@ const DailyLeaderboardUI = (() => {
       return;
     }
 
-    if (summaryEl) summaryEl.textContent = `${dk} · Loading Top 100…`;
+    if (summaryEl) summaryEl.textContent = `${dk} · Loading Top 10…`;
+    if (pinnedEl) { pinnedEl.innerHTML = ""; pinnedEl.classList.add("hidden"); }
     if (listEl) {
-      listEl.innerHTML = '<div class="py-6 text-center text-xs font-bold text-purple-200/80">Fetching leaderboard…</div>';
+      listEl.innerHTML = '<div class="py-6 text-center text-xs font-bold text-purple-200/80">Fetching Top 10…</div>';
     }
 
     if (!window.LiveParty || typeof window.LiveParty.fetchDailyLeaderboard !== "function") {
@@ -1302,6 +1480,7 @@ const DailyLeaderboardUI = (() => {
       renderModalResult(summaryEl, listEl, dk, res);
     } else {
       if (summaryEl) summaryEl.textContent = `${dk} · Unavailable`;
+      if (pinnedEl) { pinnedEl.innerHTML = ""; pinnedEl.classList.add("hidden"); }
       if (listEl) {
         listEl.innerHTML = `<div class="py-6 text-center text-xs font-bold text-purple-200/80">${escapeHtml((res && res.message) || "Could not load Daily Ranking right now.")}</div>`;
       }
@@ -1324,7 +1503,7 @@ const DailyLeaderboardUI = (() => {
     if (typeof AvatarStore === "undefined" || typeof AvatarStore.openModal !== "function") return;
     AvatarStore.openModal({
       requireCustomName: true,
-      promptText: "Pick a display name for the Daily Top 100 leaderboard!",
+      promptText: "Pick a display name for the Daily Ranking!",
       onComplete: () => {
         toggleSetNameBtn("btnDailyRankSetName", false);
         toggleSetNameBtn("btnDailyLbSetName", false);
@@ -1359,10 +1538,15 @@ const DailyLeaderboardUI = (() => {
 
   return {
     rankEntries,
+    buildTop10View,
     resolveWithProfiles,
     invalidateCache,
     renderRowsHtml,
+    renderLobbyTop3Preview,
+    refreshLobbySelfName,
     prefetchToday,
+    syncPast7Ranks,
+    renderScoreboardWindow,
     syncAndLoadForScoreboard,
     closeModal,
     bindModalEvents

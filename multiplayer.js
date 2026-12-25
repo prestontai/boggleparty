@@ -37,6 +37,7 @@ const OperationType = {
 const {
   MAX_PLAYERS,
   MAX_BOTS,
+  MID_ROUND_MIN_LEFT_SEC = 30,
   VALID_ROOM_CODE_RX: VALID_CODE_RX,
   VALID_WORD_RX,
   VALID_GRID_SIZES,
@@ -45,6 +46,7 @@ const {
   VALID_BOT_SKILLS,
   LIVE_REACTIONS
 } = window.PP_CONST;
+const MID_ROUND_MIN_LEFT_MS = MID_ROUND_MIN_LEFT_SEC * 1000;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const VALID_DATE_KEY_RX = /^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$/;
 const VALID_REACTION_SET = new Set(LIVE_REACTIONS.map(r => r.id));
@@ -60,6 +62,17 @@ const OPEN_ROOM_MAX_AGE_MS = 20 * 60 * 1000;
 const MAX_CLOCK_SYNC_RTT_MS = 8000;
 const MAX_CLOCK_OFFSET_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_BASE_URL = "https://prestontai.github.io/poggleparty/";
+
+function getPlayingRoomRemainingMs(room, nowMs = getServerNowMs()) {
+  if (!room || room.status !== "playing") return 0;
+  const startMs = typeof room.roundStartAtMs === "number"
+    ? room.roundStartAtMs
+    : ((room.roundStartAt && typeof room.roundStartAt.toMillis === "function") ? room.roundStartAt.toMillis() : 0);
+  if (startMs <= 0) return 0;
+  const timerSec = Number(room.timerSec) || 90;
+  const roundEndMs = startMs + (timerSec + 3) * 1000;
+  return Math.max(0, Math.min(timerSec * 1000, roundEndMs - nowMs));
+}
 
 const state = {
   ready: false,
@@ -751,8 +764,17 @@ async function joinRoom(rawCodeOrUrl, profile = {}, opts = {}) {
       const alreadyMember = members.includes(uid);
 
       if (!alreadyMember) {
-        if (data.status !== "lobby") {
-          return { ok: false, message: `Room ${code} is currently mid-round. Ask the host to return to Lobby first.` };
+        if (data.status === "lobby") {
+          // Always joinable while room has space
+        } else if (data.status === "playing") {
+          // Defer exact 30s cutoff to server rules when client clock hasn't calibrated yet
+          const remMs = getPlayingRoomRemainingMs(data, getServerNowMs());
+          const minLocalMs = state.clockOffsetMs !== 0 ? (MID_ROUND_MIN_LEFT_MS - 2000) : -30000;
+          if (remMs < minLocalMs) {
+            return { ok: false, message: `Room ${code} has under ${MID_ROUND_MIN_LEFT_SEC}s left in this round — wait for the next round.` };
+          }
+        } else {
+          return { ok: false, message: `Room ${code} is finishing a round — wait a moment for the next round.` };
         }
         if (members.length >= MAX_PLAYERS) {
           return { ok: false, message: `Room ${code} is full (${MAX_PLAYERS}/${MAX_PLAYERS} players).` };
@@ -768,7 +790,7 @@ async function joinRoom(rawCodeOrUrl, profile = {}, opts = {}) {
     });
   } catch (err) {
     if (err && err.code === "permission-denied") {
-      return { ok: false, message: `Room ${code} is currently mid-round. Ask the host to return to Lobby first.` };
+      return { ok: false, message: `Room ${code} has under ${MID_ROUND_MIN_LEFT_SEC}s left or isn't accepting players right now.` };
     }
     return { ok: false, message: reportErr(err, OperationType.UPDATE, `rooms/${code}`) };
   }
@@ -777,27 +799,39 @@ async function joinRoom(rawCodeOrUrl, profile = {}, opts = {}) {
     return joinOutcome || { ok: false, message: `Could not join room ${code}.` };
   }
 
+  const isPlayingJoin = joinOutcome.room.status === "playing";
+  const joinBoardNum = isPlayingJoin ? (clampInt(joinOutcome.room.boardNum, 0, 999, 0)) : 0;
   const playerRef = doc(db, "rooms", code, "players", uid);
   const playerDoc = {
     uid,
     name: sanitizeName(profile.name),
     avatarId: sanitizeAvatarId(profile.avatarId),
-    roundNum: 0,
+    roundNum: joinBoardNum,
     liveScore: 0,
     liveWordCount: 0,
     submittedRound: 0,
     updatedAt: serverTimestamp()
   };
+  let seededPlayer = { ...playerDoc, updatedAt: null };
   try {
     // Always inspect existing doc so a stale orphan doc (e.g. submittedRound == boardNum) never fails update rules
     const existingPlayer = await getDoc(playerRef);
     beginSelfClockSync();
     if (existingPlayer.exists()) {
-      await updateDoc(playerRef, {
+      const prevData = existingPlayer.data() || {};
+      const patch = {
         name: playerDoc.name,
         avatarId: playerDoc.avatarId,
         updatedAt: serverTimestamp()
-      });
+      };
+      if (isPlayingJoin && !joinOutcome.alreadyMember) {
+        patch.roundNum = joinBoardNum;
+        patch.liveScore = 0;
+        patch.liveWordCount = 0;
+        patch.submittedRound = 0;
+      }
+      await updateDoc(playerRef, patch);
+      seededPlayer = { ...prevData, ...patch, uid, updatedAt: prevData.updatedAt || null };
     } else {
       await setDoc(playerRef, playerDoc);
     }
@@ -826,6 +860,8 @@ async function joinRoom(rawCodeOrUrl, profile = {}, opts = {}) {
 
   state.roomCode = code;
   state.room = joinOutcome.room;
+  rawPlayers = [seededPlayer];
+  rebuildActivePlayers();
   attachRoomListeners(code, { preserveClockSync: true });
   upsertMyProfile({ name: playerDoc.name, avatarId: playerDoc.avatarId }).catch(() => {});
   emit();
@@ -1072,7 +1108,8 @@ async function resetMyRoundDoc(roundNum) {
   const uid = auth.currentUser.uid;
   const safeRound = clampInt(roundNum, 0, 999, 0);
   const playerRef = doc(db, "rooms", state.roomCode, "players", uid);
-  beginSelfClockSync();
+  const startedOwnSync = !clockSyncReq;
+  if (startedOwnSync) beginSelfClockSync();
   const promise = updateDoc(playerRef, {
     roundNum: safeRound,
     liveScore: 0,
@@ -1080,7 +1117,7 @@ async function resetMyRoundDoc(roundNum) {
     submittedRound: 0,
     updatedAt: serverTimestamp()
   }).catch(() => {
-    clockSyncReq = null;
+    if (startedOwnSync) clockSyncReq = null;
   });
   pendingReset = { roundNum: safeRound, promise };
   try {
@@ -1465,12 +1502,13 @@ function sortAndFilterOpenRooms(rooms, opts = {}) {
   const myTz = opts.myTzOffsetMin !== undefined ? Number(opts.myTzOffsetMin) : new Date().getTimezoneOffset();
   const myUid = typeof opts.myUid === "string" ? opts.myUid : "";
   const maxAgeMs = opts.maxAgeMs !== undefined ? Number(opts.maxAgeMs) : OPEN_ROOM_MAX_AGE_MS;
+  const minPlayingLeftMs = opts.minPlayingLeftMs !== undefined ? Number(opts.minPlayingLeftMs) : MID_ROUND_MIN_LEFT_MS;
   const list = Array.isArray(rooms) ? rooms : [];
 
   const filtered = [];
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
-    if (!r || r.status !== "lobby" || r.isPublic !== true) continue;
+    if (!r || (r.status !== "lobby" && r.status !== "playing") || r.isPublic !== true) continue;
     const members = Array.isArray(r.memberIds) ? r.memberIds : [];
     if (myUid && members.includes(myUid)) continue;
     const humanCount = members.length;
@@ -1478,12 +1516,26 @@ function sortAndFilterOpenRooms(rooms, opts = {}) {
     const totalSlots = humanCount + botCount;
     if (humanCount >= MAX_PLAYERS) continue;
     const updatedAtMs = Number(r.updatedAtMs) || 0;
-    if (updatedAtMs <= 0 || (nowMs - updatedAtMs) > maxAgeMs) continue;
+    let roundStartAtMs = 0;
+    let roundLeftSec = 0;
+    if (r.status === "lobby") {
+      if (updatedAtMs <= 0 || (nowMs - updatedAtMs) > maxAgeMs) continue;
+    } else {
+      roundStartAtMs = typeof r.roundStartAtMs === "number"
+        ? r.roundStartAtMs
+        : ((r.roundStartAt && typeof r.roundStartAt.toMillis === "function") ? r.roundStartAt.toMillis() : 0);
+      const remMs = getPlayingRoomRemainingMs({ ...r, roundStartAtMs }, nowMs);
+      if (remMs < minPlayingLeftMs) continue;
+      roundLeftSec = Math.floor(remMs / 1000);
+    }
     filtered.push({
       roomCode: String(r.roomCode || ""),
       hostUid: String(r.hostUid || ""),
       hostName: typeof r.hostName === "string" ? r.hostName : "",
       hostAvatarId: typeof r.hostAvatarId === "string" ? r.hostAvatarId : "",
+      status: r.status,
+      roundStartAtMs,
+      roundLeftSec,
       memberIds: members.slice(),
       humanCount,
       botCount,
@@ -1508,10 +1560,10 @@ function sortAndFilterOpenRooms(rooms, opts = {}) {
   return filtered;
 }
 
-function buildOpenRoomsQuery(cap) {
+function buildOpenRoomsQuery(status, cap) {
   return query(
     collection(db, "rooms"),
-    where("status", "==", "lobby"),
+    where("status", "==", status),
     where("isPublic", "==", true),
     orderBy("updatedAt", "desc"),
     limit(cap)
@@ -1527,13 +1579,35 @@ function extractRawRooms(snap) {
       : ((data.createdAt && typeof data.createdAt.toMillis === "function")
           ? data.createdAt.toMillis()
           : 0);
+    const roundStartAtMs = (data.roundStartAt && typeof data.roundStartAt.toMillis === "function")
+      ? data.roundStartAt.toMillis()
+      : 0;
     raw.push({
       ...data,
       roomCode: typeof data.roomCode === "string" && data.roomCode ? data.roomCode : d.id,
-      updatedAtMs
+      updatedAtMs,
+      roundStartAtMs
     });
   });
   return raw;
+}
+
+function mergeRawRooms(lobbyList, playingList) {
+  const map = new Map();
+  const add = (list) => {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!r || !r.roomCode) continue;
+      const prev = map.get(r.roomCode);
+      if (!prev || (Number(r.updatedAtMs) || 0) >= (Number(prev.updatedAtMs) || 0)) {
+        map.set(r.roomCode, r);
+      }
+    }
+  };
+  add(lobbyList);
+  add(playingList);
+  return Array.from(map.values());
 }
 
 async function hydrateOpenRooms(raw) {
@@ -1541,7 +1615,8 @@ async function hydrateOpenRooms(raw) {
     nowMs: getServerNowMs(),
     myTzOffsetMin: new Date().getTimezoneOffset(),
     myUid: auth && auth.currentUser ? auth.currentUser.uid : "",
-    maxAgeMs: OPEN_ROOM_MAX_AGE_MS
+    maxAgeMs: OPEN_ROOM_MAX_AGE_MS,
+    minPlayingLeftMs: MID_ROUND_MIN_LEFT_MS + 3000
   });
   const hostProfiles = await fetchProfilesByUids(filtered.map((r) => r.hostUid));
   return filtered.map((r) => {
@@ -1565,8 +1640,17 @@ async function fetchOpenRooms(maxRooms = 30) {
   }
   const cap = clampInt(maxRooms, 1, 30, 30);
   try {
-    const snap = await getDocs(buildOpenRoomsQuery(cap));
-    const raw = extractRawRooms(snap);
+    const [lobbySnap, playingSnap] = await Promise.all([
+      getDocs(buildOpenRoomsQuery("lobby", cap)),
+      getDocs(buildOpenRoomsQuery("playing", cap)).catch((err) => {
+        console.warn("Playing open rooms fetch skipped:", (err && err.code) || err);
+        return null;
+      })
+    ]);
+    const raw = mergeRawRooms(
+      extractRawRooms(lobbySnap),
+      playingSnap ? extractRawRooms(playingSnap) : []
+    );
     const rooms = await hydrateOpenRooms(raw);
     return { ok: true, rooms };
   } catch (err) {
@@ -1581,11 +1665,31 @@ async function fetchOpenRooms(maxRooms = 30) {
 
 function subscribeOpenRooms(onUpdate, maxRooms = 30) {
   let cancelled = false;
-  let activeUnsub = null;
+  let unsubLobby = null;
+  let unsubPlaying = null;
+  let lobbyRaw = [];
+  let playingRaw = [];
+  let lobbyReady = false;
+  let playingReady = false;
   let snapSeq = 0;
   const cap = clampInt(maxRooms, 1, 30, 30);
   const safeNotify = (payload) => {
     if (!cancelled && typeof onUpdate === "function") onUpdate(payload);
+  };
+  const pushMerged = async () => {
+    const raw = mergeRawRooms(lobbyRaw, playingRaw);
+    if (raw.length === 0 && !(lobbyReady && playingReady)) return;
+    const seq = ++snapSeq;
+    try {
+      const rooms = await hydrateOpenRooms(raw);
+      if (cancelled || seq !== snapSeq) return;
+      if (rooms.length === 0 && !(lobbyReady && playingReady)) return;
+      safeNotify({ ok: true, rooms, raw });
+    } catch (err) {
+      if (cancelled || seq !== snapSeq) return;
+      console.warn("Open rooms hydrate failed:", (err && err.code) || err);
+      safeNotify({ ok: false, rooms: [], message: "Could not load open rooms right now." });
+    }
   };
 
   (async () => {
@@ -1599,36 +1703,50 @@ function subscribeOpenRooms(onUpdate, maxRooms = 30) {
       });
       return;
     }
-    activeUnsub = onSnapshot(
-      buildOpenRoomsQuery(cap),
-      async (snap) => {
+    unsubLobby = onSnapshot(
+      buildOpenRoomsQuery("lobby", cap),
+      (snap) => {
         if (cancelled) return;
         if (snap.empty && snap.metadata && snap.metadata.fromCache) return;
-        const seq = ++snapSeq;
-        const raw = extractRawRooms(snap);
-        try {
-          const rooms = await hydrateOpenRooms(raw);
-          if (cancelled || seq !== snapSeq) return;
-          safeNotify({ ok: true, rooms, raw });
-        } catch (err) {
-          if (cancelled || seq !== snapSeq) return;
-          console.warn("Open rooms hydrate failed:", (err && err.code) || err);
-          safeNotify({ ok: false, rooms: [], message: "Could not load open rooms right now." });
-        }
+        lobbyReady = true;
+        lobbyRaw = extractRawRooms(snap);
+        pushMerged();
       },
       (err) => {
         if (cancelled) return;
+        lobbyReady = true;
         console.warn("Open rooms stream error:", (err && err.code) || err);
         safeNotify({ ok: false, rooms: [], message: "Could not load open rooms right now." });
+      }
+    );
+    unsubPlaying = onSnapshot(
+      buildOpenRoomsQuery("playing", cap),
+      (snap) => {
+        if (cancelled) return;
+        if (snap.empty && snap.metadata && snap.metadata.fromCache) return;
+        playingReady = true;
+        playingRaw = extractRawRooms(snap);
+        pushMerged();
+      },
+      (err) => {
+        if (cancelled) return;
+        playingReady = true;
+        console.warn("Playing open rooms stream skipped:", (err && err.code) || err);
+        playingRaw = [];
+        pushMerged();
       }
     );
   })();
 
   return () => {
     cancelled = true;
-    if (activeUnsub) {
-      try { activeUnsub(); } catch (_) {}
-      activeUnsub = null;
+    if (unsubLobby) {
+      try { unsubLobby(); } catch (_) {}
+      unsubLobby = null;
+    }
+    if (unsubPlaying) {
+      try { unsubPlaying(); } catch (_) {}
+      unsubPlaying = null;
     }
   };
 }
@@ -1640,6 +1758,7 @@ window.LiveParty = {
   isValidDateKey,
   getShareUrl,
   getServerNowMs,
+  getPlayingRoomRemainingMs,
   ensureSession: ensureAnonymousSession,
   createRoom,
   joinRoom,

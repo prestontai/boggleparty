@@ -98,6 +98,15 @@ def run_static_checks(repo_root: Path) -> None:
     assert "AUDIO_CACHE_NAME" in sw_text and "k !== AUDIO_CACHE_NAME" in sw_text, (
         "sw.js must maintain and preserve persistent AUDIO_CACHE_NAME on activate"
     )
+    sw_ver_match = re.search(r'const\s+CACHE_NAME\s*=\s*"poggle-party-pwa-(v\d+)"', sw_text)
+    app_ver_match = re.search(r'const\s+APP_VERSION\s*=\s*"(v\d+)"', app_js)
+    badge_ver_match = re.search(r'id="settingsVersionBadge"[^>]*>(v\d+)<', index_html)
+    assert sw_ver_match and app_ver_match and badge_ver_match, (
+        "Could not parse version strings in sw.js / app.js / index.html"
+    )
+    assert sw_ver_match.group(1) == app_ver_match.group(1) == badge_ver_match.group(1), (
+        f"Version mismatch: sw.js={sw_ver_match.group(1)}, app.js={app_ver_match.group(1)}, badge={badge_ver_match.group(1)}"
+    )
     audio_mp3s = list((repo_root / "audio").glob("*.mp3"))
     assert len(audio_mp3s) == 23, f"Expected 23 binary MP3 files in audio/, found {len(audio_mp3s)}"
     assert (repo_root / "live-room.js").read_text(encoding="utf-8").find("QR Image") == -1, (
@@ -119,6 +128,8 @@ def run_static_checks(repo_root: Path) -> None:
     for iref in sorted(icon_refs):
         rel = iref[2:]
         assert (repo_root / rel).is_file(), f"Icon/share asset '{iref}' missing on disk at {repo_root / rel}"
+    rules_text = (repo_root / "firestore.rules").read_text(encoding="utf-8")
+    assert "canJoinPlayingRoom" in rules_text, "firestore.rules must define canJoinPlayingRoom for mid-round joins"
     print(f"PASS [Static 3/3]: sw.js CORE_ASSETS & app.js MODULAR_ASSETS cover all {len(referenced)} local index.html refs + API bypass guard + 23 audio MP3s + {len(icon_refs)} icon/share assets present")
 
 
@@ -309,15 +320,27 @@ def run_e2e_checks(base_url: str) -> None:
             print(f"PASS [1/11]: Boot & Lobby (Dictionary: {dict_count:,} words, theme='{boot_theme['active']}', 0 cold audio fetches, no overflow)")
 
             # 2. Lobby Mode Controls (Party / Survival / Daily)
+            mode_y_party = page.locator("#modeGroup").bounding_box()["y"]
             page.click('#modeGroup [data-mode="daily"]')
+            mode_y_daily = page.locator("#modeGroup").bounding_box()["y"]
+            assert abs(mode_y_daily - mode_y_party) <= 2, f"Expected #modeGroup anchored in Daily (party={mode_y_party}, daily={mode_y_daily})"
             assert_visible(page, "#dailySummaryPanel")
+            assert_visible(page, "#dailyUnplayedView")
+            assert_hidden(page, "#dailyCompletedView")
+            assert_hidden(page, "#btnOpenDailyLeaderboard")
             assert_hidden(page, "#gridMinLenSection")
             assert_hidden(page, "#timerSection")
             assert_hidden(page, "#partyPlayersSection")
             assert_hidden(page, "#survivalDiffSection")
-            assert page.locator("#dailyWeekHistory > *").count() == 7, "Expected 7 entries in #dailyWeekHistory"
+            assert page.locator("#dailyPanelTodayStatus").count() == 0, "Expected #dailyPanelTodayStatus removed"
+            unplayed_text = page.locator("#dailyUnplayedView").text_content() or ""
+            for token in ("4×4", "90s", "3+"):
+                assert token in unplayed_text, f"Expected '{token}' in #dailyUnplayedView, got '{unplayed_text}'"
+            assert (page.locator("#btnStartGame").text_content() or "").strip() == "PLAY DAILY PUZZLE", "Expected PLAY DAILY PUZZLE CTA when unplayed"
 
             page.click('#modeGroup [data-mode="survival"]')
+            mode_y_surv = page.locator("#modeGroup").bounding_box()["y"]
+            assert abs(mode_y_surv - mode_y_party) <= 2, f"Expected #modeGroup anchored in Survival (party={mode_y_party}, surv={mode_y_surv})"
             assert_hidden(page, "#dailySummaryPanel")
             assert_visible(page, "#gridMinLenSection")
             assert_hidden(page, "#timerSection")
@@ -759,16 +782,11 @@ def run_e2e_checks(base_url: str) -> None:
 
             # 8. Daily Puzzle Core Experience & Top 100 Ranking
             page.click('#modeGroup [data-mode="daily"]')
-            assert_visible(page, "#btnOpenDailyLeaderboard")
+            assert_visible(page, "#dailyUnplayedView")
+            assert_hidden(page, "#dailyCompletedView")
+            assert_hidden(page, "#btnOpenDailyLeaderboard")
             assert_in_viewport(page, "#btnStartGame", "daily lobby mobile")
             assert_no_overflow(page, "daily lobby mobile")
-            page.click("#btnOpenDailyLeaderboard")
-            assert_visible(page, "#dailyLeaderboardModal")
-            assert_visible(page, "#dailyLbTabToday")
-            assert_visible(page, "#dailyLbTabYesterday")
-            assert_no_overflow(page, "daily leaderboard modal mobile")
-            page.click("#btnCloseDailyLb")
-            assert_hidden(page, "#dailyLeaderboardModal")
 
             page.click("#btnStartGame")
             assert_visible(page, "#screenGame")
@@ -799,17 +817,234 @@ def run_e2e_checks(base_url: str) -> None:
             assert_hidden(page, "#dailyEndConfirmModal")
             assert_visible(page, "#screenScoreboard")
             assert_visible(page, "#dailyRankCard")
+            assert_hidden(page, "#podiumGrid")
+            assert_hidden(page, "#btnRematchSame")
+            assert (page.locator("#btnPlayAgain").text_content() or "").strip() == "Replay Daily", "Expected Replay Daily button on Daily scoreboard"
             assert_hidden(page, "#liveReactionBar")
             assert_no_overflow(page, "daily scoreboard mobile")
 
-            # Daily replay bypasses confirmation guard
+            # Verify Top 10 + pinned #11+ view helper & scoreboard render
+            view_ok = page.evaluate(
+                """() => {
+                  const mk = (n) => Array.from({ length: n }, (_, i) => ({
+                    uid: "u" + (i + 1), name: "P" + (i + 1), avatarId: "shiba_pup",
+                    score: 200 - i * 2, wordCount: 20, longest: "word", rank: i + 1
+                  }));
+                  const v1 = DailyLeaderboardUI.buildTop10View(mk(40), 1, "u1");
+                  const v10 = DailyLeaderboardUI.buildTop10View(mk(40), 10, "u10");
+                  const v11 = DailyLeaderboardUI.buildTop10View(mk(40), 11, "u11");
+                  const v15 = DailyLeaderboardUI.buildTop10View(mk(40), 15, "u15");
+                  const v0 = DailyLeaderboardUI.buildTop10View(mk(40), 0, "unranked");
+                  const vSmall = DailyLeaderboardUI.buildTop10View(mk(5), 3, "u3");
+                  const tied = mk(12);
+                  tied[10].score = tied[9].score;
+                  const vTied = DailyLeaderboardUI.buildTop10View(tied, 11, "u11");
+                  const noRankField = mk(12).map(({ rank, ...rest }) => rest);
+                  const vDefRank = DailyLeaderboardUI.buildTop10View(noRankField, 12, "u12");
+                  return (
+                    v1.topEntries.length === 10 && v1.pinnedSelf === null && v1.isInTop10 === true
+                    && v10.topEntries.length === 10 && v10.pinnedSelf === null && v10.isInTop10 === true
+                    && v11.topEntries.length === 10 && v11.pinnedSelf && v11.pinnedSelf.rank === 11 && v11.ptsToTop10 === 2 && v11.isInTop10 === false
+                    && v15.topEntries.length === 10 && v15.pinnedSelf && v15.pinnedSelf.rank === 15 && v15.ptsToTop10 === 10 && v15.isInTop10 === false
+                    && v0.topEntries.length === 10 && v0.pinnedSelf === null && v0.isInTop10 === false
+                    && vSmall.topEntries.length === 5 && vSmall.pinnedSelf === null && vSmall.isInTop10 === true
+                    && vTied.pinnedSelf && vTied.ptsToTop10 === 0
+                    && vDefRank.pinnedSelf && vDefRank.pinnedSelf.rank === 12
+                  );
+                }"""
+            )
+            assert view_ok, "DailyLeaderboardUI.buildTop10View edge cases failed"
+
+            render_win_ok = page.evaluate(
+                """() => {
+                  const list = Array.from({ length: 40 }, (_, i) => ({
+                    uid: "u" + (i + 1), name: "Player " + (i + 1), avatarId: "shiba_pup",
+                    score: 180 - i * 2, wordCount: 25, longest: "puzzle", rank: i + 1
+                  }));
+                  DailyLeaderboardUI.renderScoreboardWindow({ entries: list, myRank: 15, myUid: "u15", total: 40 });
+                  const title15 = document.getElementById("dailyRankTitle").textContent;
+                  const rows15 = document.querySelectorAll("#dailyScoreboardRankList > *").length;
+                  const pinEl15 = document.getElementById("dailyScoreboardPinnedSelf");
+                  const pinShown15 = !pinEl15.classList.contains("hidden");
+                  const pinText15 = pinEl15.textContent || "";
+
+                  const tied = list.slice(0, 12).map(x => ({ ...x }));
+                  tied[10].score = tied[9].score;
+                  DailyLeaderboardUI.renderScoreboardWindow({ entries: tied, myRank: 11, myUid: "u11", total: 12 });
+                  const tiedText = document.getElementById("dailyScoreboardPinnedSelf").textContent || "";
+
+                  DailyLeaderboardUI.renderScoreboardWindow({ entries: [], myRank: 0, myUid: "u1", total: 0 });
+                  const emptyPill = document.getElementById("dailyYourRankPill").textContent;
+
+                  DailyLeaderboardUI.renderScoreboardWindow({ entries: list, myRank: 1, myUid: "u1", total: 40 });
+                  const title1 = document.getElementById("dailyRankTitle").textContent;
+                  const pill1 = document.getElementById("dailyYourRankPill").textContent;
+                  const rows1 = document.querySelectorAll("#dailyScoreboardRankList > *").length;
+                  const pinHidden1 = document.getElementById("dailyScoreboardPinnedSelf").classList.contains("hidden");
+                  return (
+                    title15 === "🏆 Top 10" && rows15 === 10 && pinShown15 && pinText15.includes("#15") && pinText15.includes("from Top 10")
+                    && tiedText.includes("Tied pts with #10")
+                    && emptyPill === "Be the 1st!"
+                    && title1 === "🏆 Top 10" && pill1 === "👑 #1 Today!" && rows1 === 10 && pinHidden1
+                  );
+                }"""
+            )
+            assert render_win_ok, "DailyLeaderboardUI.renderScoreboardWindow failed for #15, tied #11, empty, or #1"
+
+            # Verify collapsible Your Words drawer on Daily scoreboard
+            assert_visible(page, "#btnDailyToggleMyWords")
+            assert_hidden(page, "#dailyMyWordsDrawer")
+            page.click("#btnDailyToggleMyWords")
+            assert_visible(page, "#dailyMyWordsDrawer")
+            assert daily_word.upper() in (page.locator("#dailyMyWordsDrawer").text_content() or ""), "Expected found Daily word inside drawer"
+            page.click("#btnDailyToggleMyWords")
+            assert_hidden(page, "#dailyMyWordsDrawer")
+
+            # Verify syncPast7Ranks retries after a failed/offline fetch (does not permanently blacklist)
+            retry_ok = page.evaluate(
+                """() => new Promise((resolve) => {
+                  const origFetch = window.LiveParty && window.LiveParty.fetchDailyLeaderboard;
+                  const yest = DailyStore.getYesterdayDateKey();
+                  const KEY = "poggle_daily_meta_v1";
+                  const prevDaily = localStorage.getItem(KEY);
+                  let calls = 0;
+                  try {
+                    const data = JSON.parse(prevDaily || "{}");
+                    data.days = data.days || {};
+                    data.days[yest] = { firstScore: 42, bestScore: 42, words: 11, longest: "table" };
+                    localStorage.setItem(KEY, JSON.stringify(data));
+                    DailyLeaderboardUI.invalidateCache();
+                    window.LiveParty.fetchDailyLeaderboard = async (dk) => {
+                      if (dk === yest) calls++;
+                      return calls === 1 ? { ok: false, message: "offline" } : { ok: true, entries: [], total: 0, myRank: 0, myUid: "u" };
+                    };
+                    DailyLeaderboardUI.syncPast7Ranks();
+                    setTimeout(() => {
+                      DailyLeaderboardUI.syncPast7Ranks();
+                      setTimeout(() => {
+                        if (prevDaily === null) localStorage.removeItem(KEY);
+                        else localStorage.setItem(KEY, prevDaily);
+                        window.LiveParty.fetchDailyLeaderboard = origFetch;
+                        DailyLeaderboardUI.invalidateCache();
+                        resolve(calls >= 2);
+                      }, 80);
+                    }, 80);
+                  } catch (e) {
+                    if (prevDaily === null) localStorage.removeItem(KEY);
+                    else localStorage.setItem(KEY, prevDaily);
+                    window.LiveParty.fetchDailyLeaderboard = origFetch;
+                    resolve(false);
+                  }
+                })"""
+            )
+            assert retry_ok, "Expected syncPast7Ranks to retry after offline/failed fetch"
+
+            # Completed Daily lobby view shows 7-day history with points + #rank (no word count), prominent Today's Ranking with inline Top 3, and modal
+            page.evaluate("() => DailyStore.setDayRank(State.dailyDateKey, 15)")
             page.click("#btnBackLobby")
             assert_visible(page, "#screenLobby")
+            assert_hidden(page, "#dailyUnplayedView")
+            assert_visible(page, "#dailyCompletedView")
+            assert page.locator("#dailyWeekHistory > *").count() == 7, "Expected 7 entries in #dailyWeekHistory"
+            today_tile_text = page.locator("#dailyWeekHistory > *").last.text_content() or ""
+            assert "#15" in today_tile_text, f"Expected '#15' in today's 7-day tile, got '{today_tile_text}'"
+            assert "1w" not in today_tile_text, f"Did not expect word count '1w' in today's tile, got '{today_tile_text}'"
+            assert (page.locator("#btnStartGame").text_content() or "").strip() == "REPLAY DAILY", "Expected REPLAY DAILY CTA after completing"
+            assert "Today's Ranking" in (page.locator("#btnOpenDailyLeaderboard").text_content() or ""), "Expected Today's Ranking label"
+            assert "Top 100" not in (page.locator("#dailyCompletedView").text_content() or ""), "Did not expect Top 100 in #dailyCompletedView"
+
+            page.evaluate(
+                """() => {
+                  const list = Array.from({ length: 15 }, (_, i) => ({
+                    uid: "u" + (i + 1), name: "P" + (i + 1), avatarId: "shiba_pup",
+                    score: 120 - i * 3, wordCount: 22, longest: "puzzle", rank: i + 1
+                  }));
+                  DailyLeaderboardUI.renderLobbyTop3Preview({ ok: true, entries: list, myRank: 15, myUid: "u15", total: 15 });
+                }"""
+            )
+            assert_visible(page, "#dailyLobbyTop3")
+            assert page.locator("#dailyLobbyTop3 > *").count() == 3, "Expected 3 entries in #dailyLobbyTop3"
+            assert_no_overflow(page, "daily completed lobby mobile")
+
+            # Verify compact iPhone SE viewport (375x667) fits cleanly without overflow, then restore 390x844
+            page.set_viewport_size({"width": 375, "height": 667})
+            page.wait_for_timeout(120)
+            assert_hidden(page, "#dailyLobbyTop3")
+            assert_in_viewport(page, "#btnStartGame", "daily completed lobby 375x667")
+            assert_no_overflow(page, "daily completed lobby 375x667")
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_timeout(120)
+
+            assert_visible(page, "#btnOpenDailyLeaderboard")
+            page.click("#btnOpenDailyLeaderboard")
+            assert_visible(page, "#dailyLeaderboardModal")
+            assert_visible(page, "#dailyLbTabToday")
+            assert_visible(page, "#dailyLbTabYesterday")
+            modal_empty_ok = page.evaluate(
+                """() => {
+                  const s = document.getElementById("dailyLbSummary");
+                  const l = document.getElementById("dailyLbList");
+                  const p = document.getElementById("dailyLbPinnedSelf");
+                  const list15 = Array.from({ length: 15 }, (_, i) => ({
+                    uid: "u" + (i + 1), name: "P" + (i + 1), avatarId: "shiba_pup",
+                    score: 150 - i * 2, wordCount: 20, longest: "word", rank: i + 1
+                  }));
+                  const v = DailyLeaderboardUI.buildTop10View(list15, 15, "u15");
+                  p.innerHTML = DailyLeaderboardUI.renderRowsHtml([v.pinnedSelf], "u15");
+                  p.classList.remove("hidden");
+                  const pinHas15 = (p.textContent || "").includes("#15");
+                  p.classList.add("hidden");
+                  s.textContent = "2026-12-24 · No official scores yet";
+                  return pinHas15 && !s.textContent.includes("Top 0") && !l.textContent.includes("Top 100");
+                }"""
+            )
+            assert modal_empty_ok, "Daily modal pinned self or empty-state check failed"
+            assert "Top 100" not in (page.locator("#dailyLeaderboardModal").text_content() or ""), "Did not expect Top 100 in modal"
+            assert_no_overflow(page, "daily leaderboard modal mobile")
+            page.click("#btnCloseDailyLb")
+            assert_hidden(page, "#dailyLeaderboardModal")
+
+            # Daily replay bypasses confirmation guard
             page.click("#btnStartGame")
             assert_visible(page, "#screenGame")
             page.click("#btnEndNow")
             assert_hidden(page, "#dailyEndConfirmModal")
             assert_visible(page, "#screenScoreboard")
+            assert_visible(page, "#dailyRankCard")
+            assert_hidden(page, "#podiumGrid")
+            assert_hidden(page, "#btnRematchSame")
+
+            # Regression guard for P0 #2: returning to Lobby while in a Live room from Daily Scoreboard reconciles mode DOM
+            p0_lobby_ok = page.evaluate(
+                """() => {
+                  const origInRoom = LiveRoomController.isInRoom;
+                  try {
+                    LiveRoomController.isInRoom = () => true;
+                    showScreen("lobby");
+                    const dailyHidden = document.getElementById("dailySummaryPanel").classList.contains("hidden");
+                    const gridShown = !document.getElementById("gridMinLenSection").classList.contains("hidden");
+                    const timerShown = !document.getElementById("timerSection").classList.contains("hidden");
+                    return dailyHidden && gridShown && timerShown;
+                  } finally {
+                    LiveRoomController.isInRoom = origInRoom;
+                  }
+                }"""
+            )
+            assert p0_lobby_ok, "P0 #2 regression: entering Live room from Daily Scoreboard left Lobby mode DOM stale"
+
+            # Regression guard for P0 #1: Daily -> Party vs Bots tally card MUST unhide #podiumGrid
+            p0_tally_ok = page.evaluate(
+                """() => {
+                  applyLobbyConfig({ mode: "party", playerCount: 2, botSkill: "sharp" });
+                  startRound(false);
+                  endRound(false, false);
+                  const grid = document.getElementById("podiumGrid");
+                  const visible = grid && !grid.classList.contains("hidden") && getComputedStyle(grid).display !== "none";
+                  cancelScoreReveal(true);
+                  return !!visible;
+                }"""
+            )
+            assert p0_tally_ok, "P0 #1 regression: #podiumGrid stayed hidden on Party tally after playing Daily"
 
             rank_ok = page.evaluate(
                 """() => {
@@ -930,7 +1165,7 @@ def run_e2e_checks(base_url: str) -> None:
 
             page.click("#btnBackLobby")
             assert_visible(page, "#screenLobby")
-            print(f"PASS [8/11]: Daily Puzzle Core Experience (Top 100 modal & card, tie-break/cap, daily achievements, word='{daily_word}')")
+            print(f"PASS [8/11]: Daily Puzzle Core Experience (Top 10 modal & card, pinned #11+, Your Words, P0 guards, daily achievements, word='{daily_word}')")
 
             # 9. Stats, History, Reload Persistence & Mode Filters
             page.reload(wait_until="domcontentloaded")
@@ -1009,7 +1244,15 @@ def run_e2e_checks(base_url: str) -> None:
             assert_no_overflow(page, "party 6x6 desktop")
             page.click("#btnGameExit")
             assert_visible(page, "#screenLobby")
-            print("PASS [10/11]: Desktop Viewport (1280x800) & 5x5 / 6x6 Boards")
+
+            desk_y_party = page.locator("#modeGroup").bounding_box()["y"]
+            page.click('#modeGroup [data-mode="daily"]')
+            desk_y_daily = page.locator("#modeGroup").bounding_box()["y"]
+            assert abs(desk_y_daily - desk_y_party) <= 2, f"Expected #modeGroup anchored on desktop Daily (party={desk_y_party}, daily={desk_y_daily})"
+            assert_visible(page, "#dailySummaryPanel")
+            assert_no_overflow(page, "daily lobby desktop")
+            page.click('#modeGroup [data-mode="party"]')
+            print("PASS [10/11]: Desktop Viewport (1280x800), Daily Lobby & 5x5 / 6x6 Boards")
 
             # 11. Live Play Multiplayer (Zero-Sign-In Modal, QR Round-Trip, Deterministic Bots, Deep Link)
             page.set_viewport_size({"width": 390, "height": 844})
@@ -1207,6 +1450,10 @@ def run_e2e_checks(base_url: str) -> None:
                     { roomCode: "BOTS01", status: "lobby", isPublic: true, memberIds: ["h1","h2","h3","h4","h5","h6","h7","h8"], botCount: 3, tzOffsetMin: 480, updatedAtMs: now - 2000 },
                     { roomCode: "OLD001", status: "lobby", isPublic: true, memberIds: ["h1"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - (21 * 60 * 1000) },
                     { roomCode: "PLAY01", status: "playing", isPublic: true, memberIds: ["h1"], botCount: 1, tzOffsetMin: 480, updatedAtMs: now - 1000 },
+                    { roomCode: "PLAYOK", status: "playing", isPublic: true, memberIds: ["h1"], botCount: 0, timerSec: 90, roundStartAtMs: now - 40000, tzOffsetMin: 480, updatedAtMs: now - 40000 },
+                    { roomCode: "PLAYCD", status: "playing", isPublic: true, memberIds: ["h1"], botCount: 0, timerSec: 30, roundStartAtMs: now - 1500, tzOffsetMin: 480, updatedAtMs: now - 1500 },
+                    { roomCode: "PLAYLO", status: "playing", isPublic: true, memberIds: ["h1"], botCount: 0, timerSec: 90, roundStartAtMs: now - 65000, tzOffsetMin: 480, updatedAtMs: now - 65000 },
+                    { roomCode: "PLAY30", status: "playing", isPublic: true, memberIds: ["h1"], botCount: 0, timerSec: 30, roundStartAtMs: now - 5000, tzOffsetMin: 480, updatedAtMs: now - 5000 },
                     { roomCode: "MINE01", status: "lobby", isPublic: true, memberIds: ["me"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - 1000 },
                     { roomCode: "FAR001", status: "lobby", isPublic: true, memberIds: ["h2"], botCount: 0, tzOffsetMin: 0, updatedAtMs: now - 500 },
                     { roomCode: "SAME_O", status: "lobby", isPublic: true, memberIds: ["h3"], botCount: 0, tzOffsetMin: 480, updatedAtMs: now - 60000 },
@@ -1217,10 +1464,16 @@ def run_e2e_checks(base_url: str) -> None:
                     myTzOffsetMin: 480,
                     myUid: "me"
                   });
-                  return res.map(r => r.roomCode).join(",") === "BOTS01,SAME_N,SAME_O,FAR001";
+                  const codesOk = res.map(r => r.roomCode).join(",") === "PLAYCD,BOTS01,SAME_N,PLAYOK,SAME_O,FAR001";
+                  const playOk = res.find(r => r.roomCode === "PLAYOK");
+                  const playCd = res.find(r => r.roomCode === "PLAYCD");
+                  const remOk = window.LiveParty.getPlayingRoomRemainingMs({ status: "playing", timerSec: 90, roundStartAtMs: now - 40000 }, now) === 53000
+                    && window.LiveParty.getPlayingRoomRemainingMs({ status: "playing", timerSec: 30, roundStartAtMs: now - 1500 }, now) === 30000
+                    && window.LiveParty.getPlayingRoomRemainingMs({ status: "lobby", timerSec: 90, roundStartAtMs: now }, now) === 0;
+                  return codesOk && playOk?.roundLeftSec === 53 && playCd?.roundLeftSec === 30 && remOk;
                 }"""
             )
-            assert open_rooms_ok, "sortAndFilterOpenRooms filtering or ordering check failed"
+            assert open_rooms_ok, "sortAndFilterOpenRooms mid-round filtering or ordering check failed"
 
             # QR encode + decode round-trip (0 deg AND rotated 90 deg) for room invite link
             invite_url = f"{base_url}/index.html?room=K7M4XP"
@@ -1542,7 +1795,123 @@ def run_e2e_checks(base_url: str) -> None:
                 })"""
             )
             assert cd_vo_ok.get("ok"), f"Countdown voiceover timing / single-player isolation check failed: {cd_vo_ok}"
-            print("PASS [11/11]: Live Play Multiplayer (no sign-in UI, name prompt gate, win stars, QR 0°/90° decode, 0–3 bots, ?room= deep link)")
+
+            mid_round_join_ok = page.evaluate(
+                """() => new Promise((resolve) => {
+                  const origTrigger = VoiceoverEngine.triggerCue;
+                  const origRematch = LiveRoomController.isCurrentRoundRematch;
+                  const calls = [];
+                  try {
+                    VoiceoverEngine.triggerCue = (k) => { calls.push(k); };
+                    LiveRoomController.isCurrentRoundRematch = () => false;
+                    startRound(false, {
+                      roomCode: "MIDRND",
+                      boardNum: 1,
+                      roundSeed: "mid_test",
+                      gridSize: 4,
+                      minLen: 3,
+                      timerSec: 90,
+                      botCount: 2,
+                      botSkill: "sharp",
+                      isHost: false,
+                      revealAtMs: window.LiveParty.getServerNowMs() - 25000
+                    });
+                    const cdOv = document.getElementById("roundCountdownOverlay");
+                    const noCountdown = !State.inCountdown && (!cdOv || cdOv.classList.contains("hidden"));
+                    const clockOk = State.elapsedSec >= 24 && State.timeLeft >= 63 && State.timeLeft <= 67;
+                    setTimeout(() => {
+                      const snappyCue = calls.filter(c => c === "round_start").length === 1
+                        && calls.filter(c => c === "mp_round_start").length === 0;
+                      clearTimers();
+                      State.isLiveRound = false;
+                      showScreen("lobby");
+                      VoiceoverEngine.triggerCue = origTrigger;
+                      LiveRoomController.isCurrentRoundRematch = origRematch;
+                      resolve({ ok: noCountdown && clockOk && snappyCue, noCountdown, clockOk, snappyCue, elapsedSec: State.elapsedSec, timeLeft: State.timeLeft, calls });
+                    }, 280);
+                  } catch (e) {
+                    clearTimers();
+                    State.isLiveRound = false;
+                    showScreen("lobby");
+                    VoiceoverEngine.triggerCue = origTrigger;
+                    LiveRoomController.isCurrentRoundRematch = origRematch;
+                    resolve({ ok: false, reason: String(e) });
+                  }
+                })"""
+            )
+            assert mid_round_join_ok.get("ok"), f"Mid-round Live Play join check failed: {mid_round_join_ok}"
+
+            # Open Rooms LIVE pill layout & in-place 1s countdown tick (never destroys Join button mid-tap)
+            open_rooms_live_ok = page.evaluate(
+                """() => new Promise((resolve) => {
+                  const origSub = window.LiveParty.subscribeOpenRooms;
+                  const origFetch = window.LiveParty.fetchOpenRooms;
+                  const origFilter = window.LiveParty.sortAndFilterOpenRooms;
+                  const startMs = Date.now() - 20000;
+                  const room = {
+                    roomCode: "LIVETK",
+                    hostUid: "h1",
+                    hostName: "PrestonTai",
+                    hostAvatarId: "shiba_pup",
+                    status: "playing",
+                    roundStartAtMs: startMs,
+                    roundLeftSec: 70,
+                    memberIds: ["h1"],
+                    humanCount: 1,
+                    botCount: 0,
+                    totalSlots: 1,
+                    gridSize: 4,
+                    minLen: 3,
+                    timerSec: 90,
+                    botSkill: "sharp",
+                    isPublic: true,
+                    tzOffsetMin: new Date().getTimezoneOffset(),
+                    updatedAtMs: Date.now()
+                  };
+                  try {
+                    window.LiveParty.fetchOpenRooms = async () => ({ ok: true, rooms: [room] });
+                    window.LiveParty.subscribeOpenRooms = (cb) => {
+                      setTimeout(() => cb({ ok: true, rooms: [room] }), 10);
+                      return () => {};
+                    };
+                    document.getElementById("btnOpenPartyRoom").click();
+                    const tabJoin = document.getElementById("partyTabJoin");
+                    if (tabJoin) tabJoin.click();
+                    const btnRef = document.getElementById("btnRefreshOpenRooms");
+                    if (btnRef) btnRef.click();
+                    setTimeout(() => {
+                      const btnBefore = document.querySelector('#openRoomsList [data-join-room-code="LIVETK"]');
+                      const pill = document.querySelector('#openRoomsList [data-live-left="LIVETK"]');
+                      const textBefore = pill ? pill.textContent : "";
+                      const hostSpan = btnBefore ? btnBefore.parentElement.querySelector(".truncate.text-xs") : null;
+                      const hostWidth = hostSpan ? hostSpan.getBoundingClientRect().width : 0;
+                      setTimeout(() => {
+                        const btnAfter = document.querySelector('#openRoomsList [data-join-room-code="LIVETK"]');
+                        const textAfter = pill ? pill.textContent : "";
+                        LiveRoomController.closeModal();
+                        window.LiveParty.subscribeOpenRooms = origSub;
+                        window.LiveParty.fetchOpenRooms = origFetch;
+                        window.LiveParty.sortAndFilterOpenRooms = origFilter;
+                        resolve({
+                          ok: !!btnBefore && btnBefore === btnAfter && !!pill && textBefore !== textAfter && hostWidth >= 60,
+                          sameNode: btnBefore === btnAfter,
+                          textBefore,
+                          textAfter,
+                          hostWidth
+                        });
+                      }, 1300);
+                    }, 200);
+                  } catch (e) {
+                    LiveRoomController.closeModal();
+                    window.LiveParty.subscribeOpenRooms = origSub;
+                    window.LiveParty.fetchOpenRooms = origFetch;
+                    window.LiveParty.sortAndFilterOpenRooms = origFilter;
+                    resolve({ ok: false, reason: String(e) });
+                  }
+                })"""
+            )
+            assert open_rooms_live_ok.get("ok"), f"Open Rooms LIVE in-place tick / host-width check failed: {open_rooms_live_ok}"
+            print("PASS [11/11]: Live Play Multiplayer (no sign-in UI, name prompt gate, win stars, QR 0°/90° decode, 0–3 bots, ?room= deep link, mid-round join & LIVE tick)")
         finally:
             browser.close()
 

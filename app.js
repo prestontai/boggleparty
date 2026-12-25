@@ -484,7 +484,23 @@
       if (name === "lobby") {
         if (typeof HistoryStore !== "undefined") HistoryStore.renderLobbyStrip();
         if (typeof AchievementsStore !== "undefined") AchievementsStore.renderDockCount();
-        if (typeof DailyStore !== "undefined") DailyStore.renderLobbyBadge();
+        const inLiveRoom = typeof LiveRoomController !== "undefined" && LiveRoomController.isInRoom();
+        if (inLiveRoom) {
+          State.config.mode = "party";
+          if (typeof setSegmentActive === "function") setSegmentActive("modeGroup", "mode", "party");
+          if (els.timerSection) els.timerSection.classList.remove("hidden");
+          const gridMinEl = document.getElementById("gridMinLenSection");
+          if (gridMinEl) gridMinEl.classList.remove("hidden");
+          const dailyPanel = document.getElementById("dailySummaryPanel");
+          if (dailyPanel) dailyPanel.classList.add("hidden");
+          const survDiffEl = document.getElementById("survivalDiffSection");
+          if (survDiffEl) survDiffEl.classList.add("hidden");
+        } else {
+          if (typeof DailyStore !== "undefined") DailyStore.renderLobbyBadge();
+          if (State.config.mode === "daily" && typeof DailyStore !== "undefined" && typeof DailyLeaderboardUI !== "undefined" && typeof getTodayDateKey === "function" && DailyStore.getDayRecord(getTodayDateKey())) {
+            DailyLeaderboardUI.syncPast7Ranks();
+          }
+        }
         if (typeof LiveRoomController !== "undefined") LiveRoomController.renderUI();
       }
       // Always snap immediately to the top so the board / scoreboard is centered in view
@@ -1060,11 +1076,15 @@
         VoiceoverEngine.preloadPack("multiplayer");
       }
 
+      const isMidRoundJoin = !!(isLive && liveOpts.revealAtMs && typeof window.LiveParty !== "undefined"
+        && (liveOpts.revealAtMs - window.LiveParty.getServerNowMs()) <= 150);
       const isLiveRematchNow = isLive && typeof LiveRoomController !== "undefined" && LiveRoomController.isCurrentRoundRematch();
       const isOfflinePartyRematch = !isLive && reuseBoard && State.config.mode === "party" && State.bots.length > 0;
-      const startCueKey = (isLiveRematchNow || isOfflinePartyRematch)
-        ? "mp_rematch_start"
-        : (isLive ? "mp_round_start" : "round_start");
+      const startCueKey = isMidRoundJoin
+        ? "round_start"
+        : ((isLiveRematchNow || isOfflinePartyRematch)
+            ? "mp_rematch_start"
+            : (isLive ? "mp_round_start" : "round_start"));
       let countdownVoiceHandled = false;
 
       let liveClockStarted = false;
@@ -1074,8 +1094,18 @@
         State.inCountdown = false;
         if (cdOv) cdOv.classList.add("hidden");
         if (isLive && computeLiveServerClock()) {
+          const offsetNow = (typeof window.LiveParty !== "undefined" && typeof window.LiveParty.getState === "function")
+            ? Number(window.LiveParty.getState().clockOffsetMs || 0)
+            : 0;
+          if (isMidRoundJoin && State.timeLeft <= 0 && offsetNow === 0) {
+            State.timeLeft = 1;
+          }
+          if (isMidRoundJoin && State.timeLeft <= 33) {
+            mpThirtySpoken = true;
+          }
           advanceBotsToElapsed();
           updateHUD();
+          if (isMidRoundJoin) renderPartyRoster();
           if (State.timeLeft <= 0) {
             endRound();
             return;
@@ -2504,7 +2534,7 @@
               ? `Room ${State.liveRoomCode} · Board #${State.liveRoundNum} · Ended early (${formatTime(earlyElapsedSec)}/${formatTime(State.config.timerSec)}) · ${State.activeGridSize}×${State.activeGridSize} · Min ${State.config.minLen} Letters`
               : `Ended early (${formatTime(earlyElapsedSec)}/${formatTime(State.config.timerSec)}) · ${State.activeGridSize}×${State.activeGridSize} Grid · Min ${State.config.minLen} Letters`)
           : State.config.mode === "daily"
-            ? `${State.dailyDateKey} · 4×4 Daily Board · 🔥 ${dailyMeta ? dailyMeta.streak : 1}-Day Streak${dailyMeta && !dailyMeta.isFirstToday ? ` (Official 1st try: ${dailyMeta.firstScore} pts)` : ""}`
+            ? `${State.dailyDateKey} · ${youPlayer.words.length} word${youPlayer.words.length === 1 ? "" : "s"}${youPlayer.longest ? ` · Best: ${youPlayer.longest.toUpperCase()}` : ""} · 🔥 ${dailyMeta ? dailyMeta.streak : 1}d${dailyMeta && !dailyMeta.isFirstToday ? ` · Official 1st: ${dailyMeta.firstScore} pts` : ""}`
             : State.config.mode === "survival"
               ? `Survival Mode (${survDiffLabel}) · Survived ${formatTime(State.elapsedSec)} · Ended on ${survDimsLabel} Grid · Min ${State.config.minLen} Letters`
               : isLiveRound
@@ -2516,27 +2546,30 @@
         LiveRoomController.recordRoundWinners(State.liveRoomCode, State.liveRoundNum, players);
       }
 
+      const isDailyBoard = State.config.mode === "daily";
       const reduceMotion = prefersReducedMotion();
-      renderPodiumCards(players, {
-        isLiveRound,
-        isLiveRefresh,
-        isPartyReveal,
-        isPartyReactions,
-        isMultiplayer,
-        fromTally,
-        waiting,
-        botDiffLabel,
-        uniqueBonus,
-        prevExpandedPlayerId,
-        prevPodiumScrollTop,
-        standingsSig,
-        reduceMotion,
-        beatHardBots,
-        youPlayer,
-        roundOutcome,
-        isForfeit,
-        isNoContest
-      });
+      if (!isDailyBoard) {
+        renderPodiumCards(players, {
+          isLiveRound,
+          isLiveRefresh,
+          isPartyReveal,
+          isPartyReactions,
+          isMultiplayer,
+          fromTally,
+          waiting,
+          botDiffLabel,
+          uniqueBonus,
+          prevExpandedPlayerId,
+          prevPodiumScrollTop,
+          standingsSig,
+          reduceMotion,
+          beatHardBots,
+          youPlayer,
+          roundOutcome,
+          isForfeit,
+          isNoContest
+        });
+      }
 
       if (shouldRecord && youPlayer) {
         recordCompletedRound(players, youPlayer, {
@@ -2551,14 +2584,33 @@
       }
 
       const dailyRankCard = document.getElementById("dailyRankCard");
-      const isDailyBoard = State.config.mode === "daily";
       if (dailyRankCard) dailyRankCard.classList.toggle("hidden", !isDailyBoard);
+      const dailyWordsBtn = document.getElementById("btnDailyToggleMyWords");
+      const dailyWordsDrawer = document.getElementById("dailyMyWordsDrawer");
+      if (dailyWordsBtn && dailyWordsDrawer) {
+        if (isDailyBoard && youPlayer && Array.isArray(youPlayer.scored) && youPlayer.scored.length > 0) {
+          dailyWordsBtn.textContent = `Words (${youPlayer.scored.length}) ▾`;
+          dailyWordsBtn.setAttribute("aria-expanded", "false");
+          dailyWordsBtn.classList.remove("hidden");
+          dailyWordsDrawer.classList.add("hidden");
+          dailyWordsDrawer.innerHTML = youPlayer.scored.map(w => `
+            <span class="rounded-lg border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white">
+              ${escapeHtml(String(w.word || "").toUpperCase())} <span class="text-[#ffe600]">+${Number(w.pts) || 0}</span>
+            </span>
+          `).join("");
+        } else {
+          dailyWordsBtn.classList.add("hidden");
+          dailyWordsBtn.setAttribute("aria-expanded", "false");
+          dailyWordsDrawer.classList.add("hidden");
+          dailyWordsDrawer.innerHTML = "";
+        }
+      }
       if (els.podiumGrid) {
+        els.podiumGrid.classList.toggle("hidden", isDailyBoard);
         els.podiumGrid.classList.toggle("flex-1", !isDailyBoard);
         els.podiumGrid.classList.toggle("md:grid", !isDailyBoard);
         els.podiumGrid.classList.toggle("md:grid-cols-2", !isDailyBoard);
-        els.podiumGrid.classList.toggle("shrink-0", isDailyBoard);
-        els.podiumGrid.classList.toggle("max-h-[42%]", isDailyBoard);
+        els.podiumGrid.classList.remove("shrink-0", "max-h-[42%]");
       }
       if (isDailyBoard && (shouldRecord || !isLiveRefresh) && typeof DailyLeaderboardUI !== "undefined") {
         DailyLeaderboardUI.syncAndLoadForScoreboard(State.dailyDateKey);
@@ -2598,8 +2650,8 @@
       renderLiveReactionBar(false);
       lastScoreboardStandingsSig = "";
       if (els.podiumGrid) {
+        els.podiumGrid.classList.remove("hidden", "shrink-0", "max-h-[42%]");
         els.podiumGrid.classList.add("flex-1", "md:grid", "md:grid-cols-2");
-        els.podiumGrid.classList.remove("shrink-0", "max-h-[42%]");
       }
       els.winnerHeadline.textContent = isNoContest ? "Round Ended Early — Tallying…" : "Tallying Your Score…";
       els.winnerSubline.textContent = isLiveRound
@@ -3122,8 +3174,10 @@
       }
       if (isDaily) {
         DailyStore.renderLobbyBadge();
-        if (typeof DailyLeaderboardUI !== "undefined" && typeof DailyLeaderboardUI.prefetchToday === "function") {
-          DailyLeaderboardUI.prefetchToday();
+        const completedToday = typeof getTodayDateKey === "function" && !!DailyStore.getDayRecord(getTodayDateKey());
+        if (completedToday && typeof DailyLeaderboardUI !== "undefined") {
+          if (typeof DailyLeaderboardUI.prefetchToday === "function") DailyLeaderboardUI.prefetchToday();
+          if (typeof DailyLeaderboardUI.syncPast7Ranks === "function") DailyLeaderboardUI.syncPast7Ranks();
         }
       }
       if (typeof LiveRoomController !== "undefined") LiveRoomController.renderUI();
@@ -3275,6 +3329,18 @@
     if (dailyEndConfirmModal) {
       dailyEndConfirmModal.addEventListener("click", (e) => {
         if (e.target === dailyEndConfirmModal) closeDailyEndConfirm();
+      });
+    }
+    const btnDailyToggleMyWords = document.getElementById("btnDailyToggleMyWords");
+    if (btnDailyToggleMyWords) {
+      btnDailyToggleMyWords.addEventListener("click", () => {
+        const drawer = document.getElementById("dailyMyWordsDrawer");
+        if (!drawer) return;
+        const opening = drawer.classList.contains("hidden");
+        drawer.classList.toggle("hidden", !opening);
+        btnDailyToggleMyWords.setAttribute("aria-expanded", String(opening));
+        const cur = btnDailyToggleMyWords.textContent || "Words ▾";
+        btnDailyToggleMyWords.textContent = cur.replace(/[▾▴]$/, opening ? "▴" : "▾");
       });
     }
 
@@ -3650,10 +3716,20 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v87";
+    const APP_VERSION = "v88";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v88",
+        date: "Dec 25, 2026",
+        title: "Daily Puzzle Refresh & Mid-Round Live Join",
+        items: [
+          "Simplified Daily Puzzle lobby with a focused rules card on first entry, larger 7-day points + #rank history after playing, and a Today's Ranking card with a live Top 3 preview",
+          "Unified Daily Rankings on Top 10 across results and the ranking modal, pinning your rank below a points-to-Top-10 gap divider when ranked #11+, plus a collapsible Your Words drawer",
+          "Join active Live Play rooms mid-round whenever 30s+ remain, with live countdown badges in Open Rooms"
+        ]
+      },
       {
         version: "v87",
         date: "Dec 24, 2026",
@@ -3814,6 +3890,9 @@
         }
       } else {
         unlockAllAudio();
+        if (State.screen === "lobby" && typeof DailyStore !== "undefined") {
+          DailyStore.renderLobbyBadge();
+        }
         if (State.screen === "game" && State.isLiveRound) {
           syncLiveRoundClock();
         }

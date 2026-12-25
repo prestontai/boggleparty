@@ -233,6 +233,9 @@
         }
         if (typeof DailyLeaderboardUI !== "undefined" && typeof DailyLeaderboardUI.invalidateCache === "function") {
           try { DailyLeaderboardUI.invalidateCache(); } catch (_) {}
+          if (typeof DailyLeaderboardUI.refreshLobbySelfName === "function") {
+            try { DailyLeaderboardUI.refreshLobbySelfName(); } catch (_) {}
+          }
         }
       }
 

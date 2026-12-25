@@ -84,8 +84,8 @@ rules_version = '2';
 // Access Matrix
 // ===============================================================
 // /rooms/{roomCode}
-//   - get:    Authenticated user when room does not exist yet, is in 'lobby', or caller is in memberIds
-//   - list:   Authenticated user whose UID is in resource.data.memberIds OR public lobby room (status == 'lobby' && isPublic == true, limit 1-30)
+//   - get:    Authenticated user when room does not exist yet, is in 'lobby', is playing with >= 30s left, or caller is in memberIds
+//   - list:   Authenticated user whose UID is in resource.data.memberIds OR public room (status in ['lobby', 'playing'] && isPublic == true, limit 1-30)
 //   - create: Authenticated creator as sole member & host in 'lobby' (boardNum == 0, valid schema)
 //   - update: Exactly one of 4 narrow branches (all require isValidRoom & updatedAt == request.time):
 //               (1) Host strict state-machine transition:
@@ -98,7 +98,7 @@ rules_version = '2';
 //                     - finished -> lobby: immediate, round metadata/rules locked
 //                     (lobby->finished, playing->playing, and finished->finished are denied)
 //               (2) Host leave handoff (FIFO removeAll([self]); hostUid == remaining[0])
-//               (3) Guest self-join in 'lobby' (memberIds.size() < 10; FIFO concat([self]))
+//               (3) Guest self-join in 'lobby' or 'playing' with >= 30s left (memberIds.size() < 10; FIFO concat([self]))
 //               (4) Non-host self-leave (FIFO removeAll([self]))
 //   - delete: Host only when sole remaining member (memberIds == [request.auth.uid])
 //
@@ -460,9 +460,16 @@ service cloud.firestore {
         && request.resource.data.hostUid == request.resource.data.memberIds[0];
     }
 
+    function canJoinPlayingRoom(data) {
+      return data.status == 'playing'
+        && data.roundStartAt is timestamp
+        && data.timerSec is int
+        && request.time <= data.roundStartAt + duration.value(data.timerSec - 27, 's');
+    }
+
     function isGuestSelfJoin() {
       return !(request.auth.uid in resource.data.memberIds)
-        && resource.data.status == 'lobby'
+        && (resource.data.status == 'lobby' || canJoinPlayingRoom(resource.data))
         && resource.data.memberIds.size() < 10
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
         && request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid]);
@@ -597,6 +604,7 @@ service cloud.firestore {
         && (
           resource == null
           || resource.data.status == 'lobby'
+          || canJoinPlayingRoom(resource.data)
           || request.auth.uid in resource.data.memberIds
         );
 
@@ -604,7 +612,7 @@ service cloud.firestore {
         && (
           request.auth.uid in resource.data.memberIds
           || (
-            resource.data.status == 'lobby'
+            resource.data.status in ['lobby', 'playing']
             && resource.data.isPublic == true
             && request.query.limit is int
             && request.query.limit >= 1

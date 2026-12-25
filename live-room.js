@@ -304,6 +304,9 @@ const LiveRoomController = (() => {
     }
     listEl.innerHTML = rooms.map(r => {
       const ruleText = `${Number(r.gridSize) || 4}×${Number(r.gridSize) || 4} · ${Number(r.timerSec) || 90}s · ${Number(r.minLen) || 3}+`;
+      const livePill = r.status === "playing" && Number(r.roundLeftSec) > 0
+        ? `<span data-live-left="${escapeHtml(r.roomCode)}" class="shrink-0 rounded bg-[#32f58c]/20 px-1.5 py-0.5 text-[9px] font-black text-[#32f58c] tabular-nums">LIVE · ${formatTime(Number(r.roundLeftSec))}</span>`
+        : "";
       return `
         <div class="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#170b42]/80 px-2.5 py-2">
           <div class="flex items-center gap-2 min-w-0">
@@ -311,22 +314,33 @@ const LiveRoomController = (() => {
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="truncate text-xs font-black text-white">${escapeHtml(r.hostName || "Host")}</span>
-                <span class="shrink-0 rounded bg-white/10 px-1 py-0.2 text-[9px] font-bold text-[#ffe600] tabular-nums">${Number(r.humanCount) || 1}/${MAX_PLAYERS}</span>
+                <span class="shrink-0 rounded bg-white/10 px-1 py-0.5 text-[9px] font-bold text-[#ffe600] tabular-nums">${Number(r.humanCount) || 1}/${MAX_PLAYERS}</span>
               </div>
-              <div class="truncate text-[10px] font-semibold text-purple-200/80">${ruleText}</div>
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="truncate text-[10px] font-semibold text-purple-200/80">${ruleText}</span>
+                ${livePill}
+              </div>
             </div>
           </div>
           <button type="button" data-join-room-code="${escapeHtml(r.roomCode)}" class="bp-cta font-display shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold">Join</button>
         </div>
       `;
     }).join("");
+    latestOpenRoomsStructSig = getOpenRoomsStructSig(rooms);
+  }
+
+  function getOpenRoomsStructSig(rooms) {
+    if (!Array.isArray(rooms)) return "";
+    return rooms.map(r => `${r.roomCode}:${r.status || "lobby"}:${Number(r.humanCount) || 1}:${Number(r.botCount) || 0}:${Number(r.gridSize) || 4}:${Number(r.timerSec) || 90}:${Number(r.minLen) || 3}:${r.hostName || ""}:${r.hostAvatarId || ""}`).join("|");
   }
 
   const OPEN_ROOMS_CACHE_TTL_MS = 15 * 1000;
+  const OPEN_ROOMS_MIN_DISPLAY_LEFT_MS = (PP_CONST.MID_ROUND_MIN_LEFT_SEC + 3) * 1000;
   let openRoomsCache = null; // { ts, rooms }
   let unsubOpenRooms = null;
   let openRoomsAgeTimer = null;
   let latestOpenRooms = null;
+  let latestOpenRoomsStructSig = "";
 
   function isJoinModalOpen() {
     const modal = document.getElementById("partyRoomModal");
@@ -344,25 +358,49 @@ const LiveRoomController = (() => {
     }
   }
 
+  function filterRoomsNow(rooms) {
+    if (!Array.isArray(rooms) || !window.LiveParty || typeof window.LiveParty.sortAndFilterOpenRooms !== "function") {
+      return Array.isArray(rooms) ? rooms : [];
+    }
+    const nowMs = typeof window.LiveParty.getServerNowMs === "function" ? window.LiveParty.getServerNowMs() : Date.now();
+    const myUid = lpState.user && lpState.user.uid ? lpState.user.uid : "";
+    return window.LiveParty.sortAndFilterOpenRooms(rooms, {
+      nowMs,
+      myTzOffsetMin: new Date().getTimezoneOffset(),
+      myUid,
+      minPlayingLeftMs: OPEN_ROOMS_MIN_DISPLAY_LEFT_MS
+    });
+  }
+
+  function updateOpenRoomCountdownsInPlace(rooms) {
+    const listEl = document.getElementById("openRoomsList");
+    if (!listEl || !Array.isArray(rooms)) return;
+    for (let i = 0; i < rooms.length; i++) {
+      const r = rooms[i];
+      if (!r || r.status !== "playing") continue;
+      const pill = listEl.querySelector(`[data-live-left="${r.roomCode}"]`);
+      if (pill) {
+        pill.textContent = `LIVE · ${formatTime(Number(r.roundLeftSec) || 0)}`;
+      }
+    }
+  }
+
   function startOpenRoomsAgeTimer() {
     if (openRoomsAgeTimer) clearInterval(openRoomsAgeTimer);
     openRoomsAgeTimer = setInterval(() => {
       if (!isJoinModalOpen() || !latestOpenRooms || !window.LiveParty || typeof window.LiveParty.sortAndFilterOpenRooms !== "function") {
         return;
       }
-      const nowMs = typeof window.LiveParty.getServerNowMs === "function" ? window.LiveParty.getServerNowMs() : Date.now();
-      const myUid = lpState.user && lpState.user.uid ? lpState.user.uid : "";
-      const fresh = window.LiveParty.sortAndFilterOpenRooms(latestOpenRooms, {
-        nowMs,
-        myTzOffsetMin: new Date().getTimezoneOffset(),
-        myUid
-      });
-      if (fresh.length !== latestOpenRooms.length) {
-        latestOpenRooms = fresh;
-        openRoomsCache = { ts: Date.now(), rooms: fresh };
+      const fresh = filterRoomsNow(latestOpenRooms);
+      const nextStructSig = getOpenRoomsStructSig(fresh);
+      latestOpenRooms = fresh;
+      openRoomsCache = { ts: Date.now(), rooms: fresh };
+      if (nextStructSig !== latestOpenRoomsStructSig) {
         renderOpenRooms(fresh);
+      } else {
+        updateOpenRoomCountdownsInPlace(fresh);
       }
-    }, 30000);
+    }, 1000);
   }
 
   async function loadOpenRooms(forceRefresh = false) {
@@ -375,6 +413,7 @@ const LiveRoomController = (() => {
     if (forceRefresh) {
       openRoomsCache = null;
       latestOpenRooms = null;
+      latestOpenRoomsStructSig = "";
       detachOpenRoomsListener();
       if (listEl) {
         listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">Refreshing open rooms…</div>`;
@@ -387,7 +426,10 @@ const LiveRoomController = (() => {
     const hasFreshCache = !forceRefresh && !!(openRoomsCache && (Date.now() - openRoomsCache.ts) < OPEN_ROOMS_CACHE_TTL_MS);
     if (!forceRefresh) {
       if (hasFreshCache) {
-        renderOpenRooms(openRoomsCache.rooms);
+        const filteredCached = filterRoomsNow(openRoomsCache.rooms);
+        latestOpenRooms = filteredCached;
+        openRoomsCache = { ts: openRoomsCache.ts, rooms: filteredCached };
+        renderOpenRooms(filteredCached);
       } else if (listEl) {
         listEl.innerHTML = `<div class="py-4 text-center text-xs font-bold text-purple-200/80">Checking open rooms…</div>`;
       }
@@ -399,7 +441,12 @@ const LiveRoomController = (() => {
         if (res && res.ok) {
           latestOpenRooms = res.rooms || [];
           openRoomsCache = { ts: Date.now(), rooms: latestOpenRooms };
-          renderOpenRooms(latestOpenRooms);
+          const nextStructSig = getOpenRoomsStructSig(latestOpenRooms);
+          if (nextStructSig !== latestOpenRoomsStructSig || !listEl || !listEl.querySelector("[data-join-room-code]")) {
+            renderOpenRooms(latestOpenRooms);
+          } else {
+            updateOpenRoomCountdownsInPlace(latestOpenRooms);
+          }
         } else if (!openRoomsCache || forceRefresh) {
           renderOpenRooms([], (res && res.message) || "Could not load open rooms right now.");
         }
@@ -475,9 +522,26 @@ const LiveRoomController = (() => {
   }
 
   function updateScoreboardButtons(isLiveRound) {
+    const actionBar = document.getElementById("scoreboardActionBar");
     const playBtn = document.getElementById("btnPlayAgain");
     const remBtn = document.getElementById("btnRematchSame");
     const backBtn = document.getElementById("btnBackLobby");
+    const isDaily = !isLiveRound && typeof State !== "undefined" && State.config && State.config.mode === "daily";
+    if (isDaily) {
+      if (playBtn) { playBtn.textContent = "Replay Daily"; playBtn.disabled = false; }
+      if (remBtn) remBtn.classList.add("hidden");
+      if (actionBar) {
+        actionBar.classList.remove("grid-cols-3");
+        actionBar.classList.add("grid-cols-2");
+      }
+      if (backBtn) { backBtn.textContent = "Lobby"; }
+      return;
+    }
+    if (remBtn) remBtn.classList.remove("hidden");
+    if (actionBar) {
+      actionBar.classList.remove("grid-cols-2");
+      actionBar.classList.add("grid-cols-3");
+    }
     if (!isLiveRound || !isInRoom()) {
       if (playBtn) { playBtn.textContent = "New Board"; playBtn.disabled = false; }
       if (remBtn) { remBtn.textContent = "Rematch"; remBtn.disabled = false; }
@@ -705,24 +769,22 @@ const LiveRoomController = (() => {
       if (typeof VoiceoverEngine !== "undefined" && VoiceoverEngine.isEnabled()) {
         VoiceoverEngine.preloadPack("multiplayer");
       }
-      if (State.screen === "lobby") {
-        State.config.mode = "party";
-        State.config.gridSize = r.gridSize;
-        State.config.minLen = r.minLen;
-        State.config.timerSec = r.timerSec;
-        State.config.botSkill = r.botSkill;
-        setSegmentActive("modeGroup", "mode", "party");
-        setSegmentActive("gridGroup", "grid", r.gridSize);
-        setSegmentActive("minLenGroup", "minlen", r.minLen);
-        setSegmentActive("timerGroup", "time", r.timerSec);
-        els.timerSection.classList.remove("hidden");
-        const gridMinEl = document.getElementById("gridMinLenSection");
-        if (gridMinEl) gridMinEl.classList.remove("hidden");
-        const dailyPanel = document.getElementById("dailySummaryPanel");
-        if (dailyPanel) dailyPanel.classList.add("hidden");
-        const survDiffEl = document.getElementById("survivalDiffSection");
-        if (survDiffEl) survDiffEl.classList.add("hidden");
-      }
+      State.config.mode = "party";
+      State.config.gridSize = r.gridSize;
+      State.config.minLen = r.minLen;
+      State.config.timerSec = r.timerSec;
+      State.config.botSkill = r.botSkill;
+      setSegmentActive("modeGroup", "mode", "party");
+      setSegmentActive("gridGroup", "grid", r.gridSize);
+      setSegmentActive("minLenGroup", "minlen", r.minLen);
+      setSegmentActive("timerGroup", "time", r.timerSec);
+      if (els.timerSection) els.timerSection.classList.remove("hidden");
+      const gridMinEl = document.getElementById("gridMinLenSection");
+      if (gridMinEl) gridMinEl.classList.remove("hidden");
+      const dailyPanel = document.getElementById("dailySummaryPanel");
+      if (dailyPanel) dailyPanel.classList.add("hidden");
+      const survDiffEl = document.getElementById("survivalDiffSection");
+      if (survDiffEl) survDiffEl.classList.add("hidden");
 
       if (r.status === "playing" && r.roundSeed) {
         // Wait until Firestore commits the server roundStartAt Timestamp (avoids double-starting on host)
@@ -766,6 +828,7 @@ const LiveRoomController = (() => {
               revealAtMs: startMs + 3000
             });
           } else if (State.screen === "game" && State.isLiveRound) {
+            if (typeof syncLiveRoundClock === "function") syncLiveRoundClock();
             renderPartyRoster();
           } else if (State.screen === "scoreboard" && State.isLiveRound) {
             renderScoreboard(true);
@@ -863,7 +926,9 @@ const LiveRoomController = (() => {
       const inp = document.getElementById("roomJoinInput");
       if (inp) inp.value = "";
       closeModal();
-      showScreen("lobby");
+      if (!isInRoom() || !lpState.room || lpState.room.status === "lobby") {
+        showScreen("lobby");
+      }
     } catch (_) {
       showStatus("roomJoinStatus", "Could not join room right now. Please retry.", true);
     } finally {
