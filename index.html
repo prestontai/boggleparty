@@ -118,17 +118,16 @@
           <!-- Mode (Anchored Top) -->
           <div class="shrink-0">
             <div class="grid grid-cols-3 gap-2" id="modeGroup">
-              <button data-mode="party" class="seg-btn active rounded-2xl px-2 py-3.5 text-center">
-                <div class="text-sm sm:text-base font-extrabold">🎉 Party</div>
+              <button data-mode="party" class="seg-btn mode-tab-btn active rounded-2xl px-1.5 py-3.5 text-center">
+                <span class="mode-tab-lbl font-extrabold">🎉 Party</span>
               </button>
-              <button data-mode="survival" class="seg-btn rounded-2xl px-2 py-3.5 text-center">
-                <div class="text-sm sm:text-base font-extrabold">⏱️ Survival</div>
+              <button data-mode="survival" class="seg-btn mode-tab-btn rounded-2xl px-1.5 py-3.5 text-center">
+                <span class="mode-tab-lbl font-extrabold">⏱️ Survival</span>
               </button>
-              <button data-mode="daily" class="seg-btn rounded-2xl px-2 py-3.5 text-center">
-                <div class="flex items-center justify-center gap-1">
-                  <span class="text-sm sm:text-base font-extrabold">📅 Daily</span>
-                  <span id="dailyStreakBadge" class="hidden rounded bg-[#ffe600] px-1 py-0.5 text-[10px] font-black text-[#1e0338]">🔥0</span>
-                </div>
+              <button data-mode="daily" class="seg-btn mode-tab-btn relative rounded-2xl px-1.5 py-3.5 text-center">
+                <span id="dailyUnplayedDot" aria-label="Today's Daily Puzzle available" class="hidden daily-notify-dot"></span>
+                <span class="mode-tab-lbl font-extrabold">📅 Daily</span>
+                <span id="dailyStreakBadge" class="hidden daily-streak-badge rounded bg-[#ffe600] px-1 py-0.5 text-[10px] font-black text-[#1e0338]">🔥0</span>
               </button>
             </div>
           </div>
@@ -143,18 +142,21 @@
               <span id="dailyPanelStreak" class="hidden shrink-0 whitespace-nowrap rounded-xl border border-[#ffe600]/40 bg-[#ffe600]/15 px-2.5 py-1 text-xs font-black text-[#ffe600]">🔥 0</span>
             </div>
             <div id="dailyUnplayedView">
-              <div class="grid grid-cols-3 gap-2.5">
+              <div class="daily-rules-grid grid grid-cols-3 gap-2.5">
                 <div class="daily-rule-tile rounded-2xl border border-white/15 bg-black/25 text-center">
                   <div class="daily-rule-val font-display font-black text-white">4×4</div>
                   <div class="daily-rule-lbl font-extrabold uppercase tracking-wider text-purple-200/80">Grid</div>
+                  <div class="daily-rule-hint text-white/60 font-semibold">Fixed board</div>
                 </div>
                 <div class="daily-rule-tile rounded-2xl border border-white/15 bg-black/25 text-center">
                   <div class="daily-rule-val font-display font-black text-[#ffe600]">90s</div>
                   <div class="daily-rule-lbl font-extrabold uppercase tracking-wider text-purple-200/80">Timer</div>
+                  <div class="daily-rule-hint text-white/60 font-semibold">Official clock</div>
                 </div>
                 <div class="daily-rule-tile rounded-2xl border border-white/15 bg-black/25 text-center">
                   <div class="daily-rule-val font-display font-black text-[#32f58c]">3+</div>
                   <div class="daily-rule-lbl font-extrabold uppercase tracking-wider text-purple-200/80">Letters</div>
+                  <div class="daily-rule-hint text-white/60 font-semibold">Min word</div>
                 </div>
               </div>
               <div class="daily-rule-note rounded-2xl border border-white/10 bg-white/5 text-center">
@@ -168,7 +170,7 @@
                   <span>Past 7 Days</span>
                   <span id="dailyWeekAvg" class="text-[#32f58c]"></span>
                 </div>
-                <div id="dailyWeekHistory" class="grid grid-cols-7 gap-1"></div>
+                <div id="dailyWeekHistory" class="daily-week-grid grid grid-cols-7 gap-1"></div>
               </div>
               <button id="btnOpenDailyLeaderboard" type="button" class="daily-ranking-btn shrink-0 w-full rounded-2xl border-2 border-[#ffe600]/55 bg-[#2d0854]/90 text-left hover:brightness-110 active:scale-[0.99] transition">
                 <div class="flex items-center justify-between gap-2">
@@ -181,9 +183,34 @@
             </div>
           </div>
 
+          <!-- Survival Mode Fluid Info Card (shown only in Survival Mode) -->
+          <div id="survivalSummaryPanel" class="hidden rounded-2xl border-2 border-white/15 bg-black/20">
+            <div class="shrink-0 flex items-center justify-between gap-2">
+              <div class="daily-panel-title font-black text-[#ffe600] whitespace-nowrap">⏱️ Survival Mode</div>
+              <span id="survivalBestBadge" class="hidden shrink-0 whitespace-nowrap rounded-xl border border-[#32f58c]/50 bg-[#32f58c]/15 px-2.5 py-1 text-xs font-black text-[#32f58c]">🏆 Best 00:00</span>
+            </div>
+            <div class="survival-rules-grid grid grid-cols-3 gap-2">
+              <div class="survival-rule-tile rounded-2xl border border-white/15 bg-black/25 text-center">
+                <div class="survival-rule-val font-display font-black text-white">4×4→6×6</div>
+                <div class="daily-rule-lbl font-extrabold uppercase tracking-wider text-purple-200/80">4 Stages</div>
+              </div>
+              <div class="survival-rule-tile rounded-2xl border border-white/15 bg-black/25 text-center">
+                <div class="survival-rule-val font-display font-black text-[#ffe600]">45s</div>
+                <div class="daily-rule-lbl font-extrabold uppercase tracking-wider text-purple-200/80">Start</div>
+              </div>
+              <div class="survival-rule-tile rounded-2xl border border-white/15 bg-black/25 text-center">
+                <div class="survival-rule-val font-display font-black text-[#32f58c]">+Time</div>
+                <div class="daily-rule-lbl font-extrabold uppercase tracking-wider text-purple-200/80">Per Word</div>
+              </div>
+            </div>
+            <div id="survivalTierDesc" class="survival-tier-desc shrink-0 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-center text-xs font-bold text-purple-200/80">
+              Med · Balanced drain · 3 tiles swap · 60s max clock
+            </div>
+          </div>
+
           <!-- Grid Size & Min Letters -->
-          <div id="gridMinLenSection" class="grid grid-cols-2 gap-2.5 sm:gap-3.5">
-            <div>
+          <div id="gridMinLenSection" class="shrink-0 grid grid-cols-2 gap-2.5 sm:gap-3.5">
+            <div id="gridPickerCol">
               <label class="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-200">Grid</label>
               <div class="grid grid-cols-3 gap-1.5" id="gridGroup">
                 <button data-grid="4" class="seg-btn active rounded-xl py-3 text-sm font-extrabold">4×4</button>
@@ -191,7 +218,7 @@
                 <button data-grid="6" class="seg-btn rounded-xl py-3 text-sm font-extrabold">6×6</button>
               </div>
             </div>
-            <div>
+            <div id="minLenPickerCol">
               <label class="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-200">Min Letters</label>
               <div class="grid grid-cols-3 gap-1.5" id="minLenGroup">
                 <button data-minlen="3" class="seg-btn active rounded-xl py-3 text-sm font-extrabold">3+</button>
@@ -235,7 +262,7 @@
           </div>
 
           <!-- Survival Difficulty (shown only in Survival Mode) -->
-          <div id="survivalDiffSection" class="hidden">
+          <div id="survivalDiffSection" class="hidden shrink-0">
             <label class="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-200">Survival Difficulty</label>
             <div class="grid grid-cols-3 gap-1.5" id="survivalDiffGroup">
               <button data-surv-skill="casual" class="seg-btn rounded-xl py-3 text-xs sm:text-sm font-extrabold">Easy</button>
@@ -771,7 +798,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v88</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v89</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>

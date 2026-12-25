@@ -733,12 +733,17 @@ const LiveRoomController = (() => {
           startBtn.disabled = true;
         }
       }
+      const dailyDot = document.getElementById("dailyUnplayedDot");
+      if (dailyDot) dailyDot.classList.add("hidden");
     } else {
       setRuleButtonsDisabled(false);
       const startBtn = document.getElementById("btnStartGame");
       if (startBtn && State.config.mode !== "daily") {
-        startBtn.textContent = "START ROUND";
+        startBtn.textContent = State.config.mode === "survival" ? "START SURVIVAL" : "START ROUND";
         startBtn.disabled = false;
+      }
+      if (typeof DailyStore !== "undefined" && typeof DailyStore.renderLobbyBadge === "function") {
+        DailyStore.renderLobbyBadge();
       }
     }
 
@@ -781,10 +786,18 @@ const LiveRoomController = (() => {
       if (els.timerSection) els.timerSection.classList.remove("hidden");
       const gridMinEl = document.getElementById("gridMinLenSection");
       if (gridMinEl) gridMinEl.classList.remove("hidden");
+      const gridColEl = document.getElementById("gridPickerCol");
+      if (gridColEl) gridColEl.classList.remove("hidden");
+      const minLenColEl = document.getElementById("minLenPickerCol");
+      if (minLenColEl) minLenColEl.classList.remove("col-span-2");
       const dailyPanel = document.getElementById("dailySummaryPanel");
       if (dailyPanel) dailyPanel.classList.add("hidden");
+      const survPanel = document.getElementById("survivalSummaryPanel");
+      if (survPanel) survPanel.classList.add("hidden");
       const survDiffEl = document.getElementById("survivalDiffSection");
       if (survDiffEl) survDiffEl.classList.add("hidden");
+      const dailyDot = document.getElementById("dailyUnplayedDot");
+      if (dailyDot) dailyDot.classList.add("hidden");
 
       if (r.status === "playing" && r.roundSeed) {
         // Wait until Firestore commits the server roundStartAt Timestamp (avoids double-starting on host)

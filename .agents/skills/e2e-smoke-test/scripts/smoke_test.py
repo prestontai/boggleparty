@@ -320,13 +320,42 @@ def run_e2e_checks(base_url: str) -> None:
             print(f"PASS [1/11]: Boot & Lobby (Dictionary: {dict_count:,} words, theme='{boot_theme['active']}', 0 cold audio fetches, no overflow)")
 
             # 2. Lobby Mode Controls (Party / Survival / Daily)
+            assert_visible(page, "#dailyUnplayedDot")
             mode_y_party = page.locator("#modeGroup").bounding_box()["y"]
             page.click('#modeGroup [data-mode="daily"]')
             mode_y_daily = page.locator("#modeGroup").bounding_box()["y"]
             assert abs(mode_y_daily - mode_y_party) <= 2, f"Expected #modeGroup anchored in Daily (party={mode_y_party}, daily={mode_y_daily})"
+            assert_visible(page, "#dailyUnplayedDot")
+            # Returning player with yesterday's streak & today unplayed: dot + streak badge must not overlap
+            overlap_check = page.evaluate(
+                """() => {
+                    const yKey = DailyStore.getPast7DateKeys()[5];
+                    localStorage.setItem('poggle_daily_meta_v1', JSON.stringify({
+                        streak: 3, bestStreak: 3, lastDate: yKey,
+                        days: { [yKey]: { firstScore: 50, bestScore: 50, words: 14, longest: 'apple' } }
+                    }));
+                    DailyStore.renderLobbyBadge();
+                    const dot = document.getElementById('dailyUnplayedDot');
+                    const badge = document.getElementById('dailyStreakBadge');
+                    const res = {
+                        dotHidden: dot.classList.contains('hidden'),
+                        badgeHidden: badge.classList.contains('hidden'),
+                        dotRect: dot.getBoundingClientRect().toJSON(),
+                        badgeRect: badge.getBoundingClientRect().toJSON(),
+                    };
+                    localStorage.removeItem('poggle_daily_meta_v1');
+                    DailyStore.renderLobbyBadge();
+                    return res;
+                }"""
+            )
+            assert not overlap_check["dotHidden"] and not overlap_check["badgeHidden"], f"Expected both dot and streak badge visible: {overlap_check}"
+            assert overlap_check["badgeRect"]["right"] <= overlap_check["dotRect"]["left"], (
+                f"Expected #dailyStreakBadge left of #dailyUnplayedDot when unplayed with streak: {overlap_check}"
+            )
             assert_visible(page, "#dailySummaryPanel")
             assert_visible(page, "#dailyUnplayedView")
             assert_hidden(page, "#dailyCompletedView")
+            assert_hidden(page, "#survivalSummaryPanel")
             assert_hidden(page, "#btnOpenDailyLeaderboard")
             assert_hidden(page, "#gridMinLenSection")
             assert_hidden(page, "#timerSection")
@@ -342,18 +371,42 @@ def run_e2e_checks(base_url: str) -> None:
             mode_y_surv = page.locator("#modeGroup").bounding_box()["y"]
             assert abs(mode_y_surv - mode_y_party) <= 2, f"Expected #modeGroup anchored in Survival (party={mode_y_party}, surv={mode_y_surv})"
             assert_hidden(page, "#dailySummaryPanel")
+            assert_visible(page, "#survivalSummaryPanel")
             assert_visible(page, "#gridMinLenSection")
+            assert_hidden(page, "#gridPickerCol")
+            assert_visible(page, "#minLenPickerCol")
+            assert page.evaluate("() => document.getElementById('minLenPickerCol').classList.contains('col-span-2')"), "Expected col-span-2 on #minLenPickerCol in Survival"
             assert_hidden(page, "#timerSection")
             assert_hidden(page, "#partyPlayersSection")
             assert_visible(page, "#survivalDiffSection")
             assert page.locator("#survivalDiffGroup button").count() == 3, "Expected 3 survival difficulty buttons"
+            assert (page.locator("#btnStartGame").text_content() or "").strip() == "START SURVIVAL", "Expected START SURVIVAL CTA"
+            page.click('#survivalDiffGroup [data-surv-skill="casual"]')
+            assert "Easy" in (page.locator("#survivalTierDesc").text_content() or ""), "Expected Easy description in #survivalTierDesc"
+            page.click('#survivalDiffGroup [data-surv-skill="pro"]')
+            assert "Hard" in (page.locator("#survivalTierDesc").text_content() or ""), "Expected Hard description in #survivalTierDesc"
+            page.click('#survivalDiffGroup [data-surv-skill="sharp"]')
+            assert "Med" in (page.locator("#survivalTierDesc").text_content() or ""), "Expected Med description in #survivalTierDesc"
+            assert_no_overflow(page, "survival lobby mobile")
+
+            # Verify compact iPhone SE (375x667) Survival lobby fits cleanly without overflow
+            page.set_viewport_size({"width": 375, "height": 667})
+            page.wait_for_timeout(120)
+            assert_in_viewport(page, "#btnStartGame", "survival lobby 375x667")
+            assert_no_overflow(page, "survival lobby 375x667")
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_timeout(120)
 
             page.click('#modeGroup [data-mode="party"]')
             assert_hidden(page, "#dailySummaryPanel")
+            assert_hidden(page, "#survivalSummaryPanel")
             assert_visible(page, "#gridMinLenSection")
+            assert_visible(page, "#gridPickerCol")
+            assert page.evaluate("() => !document.getElementById('minLenPickerCol').classList.contains('col-span-2')"), "Expected col-span-2 removed in Party"
             assert_visible(page, "#timerSection")
             assert_visible(page, "#partyPlayersSection")
             assert_hidden(page, "#survivalDiffSection")
+            assert (page.locator("#btnStartGame").text_content() or "").strip() == "START ROUND", "Expected START ROUND CTA in Party"
             print("PASS [2/11]: Lobby Mode Controls (Party / Survival / Daily)")
 
             # 3. Lobby Modals (Help, Profile/Avatar, Settings)
@@ -943,6 +996,7 @@ def run_e2e_checks(base_url: str) -> None:
             page.evaluate("() => DailyStore.setDayRank(State.dailyDateKey, 15)")
             page.click("#btnBackLobby")
             assert_visible(page, "#screenLobby")
+            assert_hidden(page, "#dailyUnplayedDot")
             assert_hidden(page, "#dailyUnplayedView")
             assert_visible(page, "#dailyCompletedView")
             assert page.locator("#dailyWeekHistory > *").count() == 7, "Expected 7 entries in #dailyWeekHistory"

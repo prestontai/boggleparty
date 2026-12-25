@@ -234,6 +234,11 @@ const DailyStore = (() => {
       panelStreak.classList.toggle("hidden", activeStreak <= 0);
     }
     const todayRec = data.days[today];
+    const unplayedDot = document.getElementById("dailyUnplayedDot");
+    const inLiveRoom = typeof LiveRoomController !== "undefined" && typeof LiveRoomController.isInRoom === "function" && LiveRoomController.isInRoom();
+    if (unplayedDot) {
+      unplayedDot.classList.toggle("hidden", !!todayRec || inLiveRoom);
+    }
     if (unplayedView) unplayedView.classList.toggle("hidden", !!todayRec);
     if (completedView) completedView.classList.toggle("hidden", !todayRec);
     if (startBtn && typeof State !== "undefined" && State.config.mode === "daily") {
@@ -488,13 +493,22 @@ const HistoryStore = (() => {
   function renderLobbyStrip() {
     const list = load();
     const dockBest = document.getElementById("dockBestScore");
-    if (!dockBest) return;
+    const survBest = document.getElementById("survivalBestBadge");
     if (!list.length) {
-      dockBest.textContent = "Best: —";
+      if (dockBest) dockBest.textContent = "Best: —";
+      if (survBest) survBest.classList.add("hidden");
       return;
     }
     const s = computeSummary(list);
-    dockBest.textContent = s.highScore ? `Best: ${Number(s.highScore.score) || 0}` : "Best: —";
+    if (dockBest) dockBest.textContent = s.highScore ? `Best: ${Number(s.highScore.score) || 0}` : "Best: —";
+    if (survBest) {
+      if (s.bestSurvivalSec > 0) {
+        survBest.textContent = `🏆 Best ${formatTime(s.bestSurvivalSec)}`;
+        survBest.classList.remove("hidden");
+      } else {
+        survBest.classList.add("hidden");
+      }
+    }
   }
 
   function renderStatsScreen() {

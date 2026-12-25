@@ -491,10 +491,18 @@
           if (els.timerSection) els.timerSection.classList.remove("hidden");
           const gridMinEl = document.getElementById("gridMinLenSection");
           if (gridMinEl) gridMinEl.classList.remove("hidden");
+          const gridColEl = document.getElementById("gridPickerCol");
+          if (gridColEl) gridColEl.classList.remove("hidden");
+          const minLenColEl = document.getElementById("minLenPickerCol");
+          if (minLenColEl) minLenColEl.classList.remove("col-span-2");
           const dailyPanel = document.getElementById("dailySummaryPanel");
           if (dailyPanel) dailyPanel.classList.add("hidden");
+          const survPanel = document.getElementById("survivalSummaryPanel");
+          if (survPanel) survPanel.classList.add("hidden");
           const survDiffEl = document.getElementById("survivalDiffSection");
           if (survDiffEl) survDiffEl.classList.add("hidden");
+          const dailyDot = document.getElementById("dailyUnplayedDot");
+          if (dailyDot) dailyDot.classList.add("hidden");
         } else {
           if (typeof DailyStore !== "undefined") DailyStore.renderLobbyBadge();
           if (State.config.mode === "daily" && typeof DailyStore !== "undefined" && typeof DailyLeaderboardUI !== "undefined" && typeof getTodayDateKey === "function" && DailyStore.getDayRecord(getTodayDateKey())) {
@@ -3130,6 +3138,19 @@
       });
     }
 
+    function renderSurvivalLobbySummary() {
+      const descEl = document.getElementById("survivalTierDesc");
+      if (!descEl) return;
+      const skill = State.config.survivalSkill;
+      if (skill === "casual") {
+        descEl.textContent = "Easy · Gentle drain · 3 tiles swap · 60s max clock";
+      } else if (skill === "pro") {
+        descEl.textContent = "Hard · Fast drain · 4 tiles swap · 60s max clock";
+      } else {
+        descEl.textContent = "Med · Balanced drain · 3 tiles swap · 60s max clock";
+      }
+    }
+
     function applyLobbyConfig(cfg = {}) {
       if (cfg.mode === "party" || cfg.mode === "survival" || cfg.mode === "daily") {
         State.config.mode = cfg.mode;
@@ -3161,16 +3182,28 @@
       els.partyPlayersSection.classList.toggle("hidden", !isParty || inLiveRoom);
       const survDiffEl = document.getElementById("survivalDiffSection");
       if (survDiffEl) survDiffEl.classList.toggle("hidden", !isSurvival || inLiveRoom);
+      const survPanel = document.getElementById("survivalSummaryPanel");
+      if (survPanel) survPanel.classList.toggle("hidden", !isSurvival || inLiveRoom);
       els.botSkillWrap.classList.toggle("opacity-40", State.config.playerCount === 1);
       els.botSkillWrap.classList.toggle("pointer-events-none", State.config.playerCount === 1);
       const gridMinEl = document.getElementById("gridMinLenSection");
       if (gridMinEl) gridMinEl.classList.toggle("hidden", isDaily);
+      const gridColEl = document.getElementById("gridPickerCol");
+      if (gridColEl) gridColEl.classList.toggle("hidden", isSurvival && !inLiveRoom);
+      const minLenColEl = document.getElementById("minLenPickerCol");
+      if (minLenColEl) minLenColEl.classList.toggle("col-span-2", isSurvival && !inLiveRoom);
       const dailyPanel = document.getElementById("dailySummaryPanel");
       if (dailyPanel) dailyPanel.classList.toggle("hidden", !isDaily);
       const startBtn = document.getElementById("btnStartGame");
       if (startBtn && !isDaily && !inLiveRoom) {
-        startBtn.textContent = "START ROUND";
+        startBtn.textContent = isSurvival ? "START SURVIVAL" : "START ROUND";
         startBtn.disabled = false;
+      }
+      if (isSurvival) {
+        renderSurvivalLobbySummary();
+        if (typeof HistoryStore !== "undefined" && typeof HistoryStore.renderLobbyStrip === "function") {
+          HistoryStore.renderLobbyStrip();
+        }
       }
       if (isDaily) {
         DailyStore.renderLobbyBadge();
@@ -3217,6 +3250,7 @@
 
     bindSegmentGroup("survivalDiffGroup", "survSkill", (val) => {
       State.config.survivalSkill = val;
+      renderSurvivalLobbySummary();
     });
 
     document.getElementById("btnStartGame").addEventListener("click", () => {
@@ -3716,10 +3750,20 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v88";
+    const APP_VERSION = "v89";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v89",
+        date: "Dec 25, 2026",
+        title: "Fluid Lobby Cards & Daily Reminder Dot",
+        items: [
+          "Redesigned the Survival lobby with a fluid info card, personal best badge, live difficulty summary, and full-width Min Letters picker while keeping mode tabs and Start buttons anchored",
+          "Refined Daily lobby spacing and proportions across mobile screen heights, with single-line mode tabs and a corner streak badge",
+          "Added a pulsing notification dot on the Daily button whenever today's puzzle hasn't been played yet"
+        ]
+      },
       {
         version: "v88",
         date: "Dec 25, 2026",
