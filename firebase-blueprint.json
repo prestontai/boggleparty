@@ -402,6 +402,69 @@
         "summary",
         "updatedAt"
       ]
+    },
+    "Suggestion": {
+      "title": "Player Suggestion",
+      "description": "Write-only free-form player feedback submitted from the Rules & Tips modal (max 150 chars, unreadable by clients).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated player UID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Display nickname at submit time (1..10 printable ASCII chars, non-blank)",
+          "minLength": 1,
+          "maxLength": 10,
+          "pattern": "^[ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]{1,10}$"
+        },
+        "text": {
+          "type": "string",
+          "description": "Suggestion message (1..150 characters, non-blank)",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "App version tag when submitted (e.g., v98)",
+          "pattern": "^v[0-9]{1,5}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Triage status tag. Clients must create with 'new' (enforced by firestore.rules); updated only by admin/developer via Firestore REST/Console.",
+          "enum": ["new", "triaged", "planned", "in_progress", "done", "wont_do"]
+        },
+        "triageNote": {
+          "type": "string",
+          "description": "Optional admin-only internal triage note added via Firestore REST/Console.",
+          "maxLength": 500
+        },
+        "resolvedInVersion": {
+          "type": "string",
+          "description": "Optional admin-only app version tag where the suggestion was addressed (e.g., v99).",
+          "pattern": "^v[0-9]{1,5}$"
+        },
+        "triagedAt": {
+          "type": "string",
+          "description": "Optional admin-only Firestore timestamp of last triage update (stored natively as Timestamp)."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Firestore server timestamp when submitted (equals request.time; stored natively as Timestamp)"
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "text",
+        "appVersion",
+        "status",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -428,6 +491,10 @@
     "/saves/{playerUid}": {
       "schema": "PlayerSave",
       "description": "Private owner-only cloud save backup document (owner get, no list, owner create/update with strict 65536-character cap and immutable uid, no delete)"
+    },
+    "/suggestions/{suggestionId}": {
+      "schema": "Suggestion",
+      "description": "Write-only drop box for player suggestions (authenticated create with 1..150 char text, status == 'new', and createdAt == request.time; no client get/list/update/delete; admin-only triage status updates via Firestore REST/Console)"
     }
   }
 }

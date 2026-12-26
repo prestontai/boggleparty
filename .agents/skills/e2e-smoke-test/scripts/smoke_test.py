@@ -152,6 +152,16 @@ def run_static_checks(repo_root: Path) -> None:
     assert "match /saves/{playerUid}" in rules_text and "isValidSave" in rules_text, (
         "firestore.rules must protect /saves/{playerUid} with isValidSave"
     )
+    assert "match /suggestions/{suggestionId}" in rules_text and "isValidSuggestion" in rules_text, (
+        "firestore.rules must protect /suggestions/{suggestionId} with isValidSuggestion"
+    )
+    assert "data.status == 'new'" in rules_text, (
+        "firestore.rules must enforce data.status == 'new' on suggestion create"
+    )
+    mp_text = (repo_root / "multiplayer.js").read_text(encoding="utf-8")
+    assert 'status: "new"' in mp_text, (
+        "multiplayer.js must write status: \"new\" when submitting suggestions"
+    )
     print(f"PASS [Static 3/3]: sw.js CORE_ASSETS & app.js MODULAR_ASSETS cover all {len(referenced)} local index.html refs + API bypass guard + 23 audio MP3s + {len(icon_refs)} icon/share assets present")
 
 
@@ -464,6 +474,49 @@ def run_e2e_checks(base_url: str) -> None:
             assert "Live Play" in help_text and "emoji reactions" in help_text.lower(), (
                 f"Expected Live Play guide in #helpModal, got: {help_text[:200]}"
             )
+            page.locator("#suggestionBoxCard").scroll_into_view_if_needed()
+            assert_visible(page, "#suggestionBoxCard")
+            assert_visible(page, "#suggestionInput")
+            assert_visible(page, "#suggestionCharCount")
+            assert_visible(page, "#btnSendSuggestion")
+            assert page.locator("#suggestionInput").get_attribute("maxlength") == "150", "Expected maxlength=150 on #suggestionInput"
+            assert page.locator("#btnSendSuggestion").is_disabled(), "Expected Send disabled when suggestion is empty"
+            assert (page.locator("#suggestionCharCount").text_content() or "").strip() == "0 / 150", "Expected initial counter 0 / 150"
+            suggestion_ok = page.evaluate(
+                """async () => {
+                  const inp = document.getElementById("suggestionInput");
+                  const cnt = document.getElementById("suggestionCharCount");
+                  const btn = document.getElementById("btnSendSuggestion");
+                  const st = document.getElementById("suggestionStatus");
+                  const orig = window.LiveParty && window.LiveParty.submitSuggestion;
+                  let captured = null;
+                  try {
+                    if (window.LiveParty) {
+                      window.LiveParty.submitSuggestion = async (payload) => {
+                        captured = payload;
+                        return { ok: true, uid: "u-test" };
+                      };
+                    }
+                    inp.value = "x".repeat(170);
+                    inp.dispatchEvent(new Event("input", { bubbles: true }));
+                    const clampedLen = inp.value.length;
+                    const maxCls = cnt.classList.contains("suggestion-counter-max");
+                    const maxTxt = (cnt.textContent || "").trim();
+                    const btnEnabled = !btn.disabled;
+                    btn.click();
+                    await new Promise((r) => setTimeout(r, 80));
+                    const sentOk = !!captured && captured.text.length === 150;
+                    const cleared = inp.value === "" && (cnt.textContent || "").trim() === "0 / 150" && btn.disabled;
+                    const hasSentMsg = (st.textContent || "").includes("Sent");
+                    return { ok: clampedLen === 150 && maxCls && maxTxt === "150 / 150" && btnEnabled && sentOk && cleared && hasSentMsg, clampedLen, maxCls, maxTxt, btnEnabled, sentOk, cleared, hasSentMsg };
+                  } finally {
+                    if (window.LiveParty && orig) window.LiveParty.submitSuggestion = orig;
+                    inp.value = "";
+                    inp.dispatchEvent(new Event("input", { bubbles: true }));
+                  }
+                }"""
+            )
+            assert suggestion_ok.get("ok"), f"Suggestion Box check failed: {suggestion_ok}"
             page.click("#btnCloseHelp")
             assert_hidden(page, "#helpModal")
 

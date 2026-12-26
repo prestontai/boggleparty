@@ -1856,6 +1856,36 @@ async function saveCloudBackup({ clientUpdatedAtMs, payloadJson, summary } = {})
   }
 }
 
+async function submitSuggestion({ text, name, appVersion } = {}) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { ok: false, offline: true, message: "You appear offline — reconnect to send." };
+  }
+  const cleanText = String(text || "").replace(/\r\n/g, "\n").trim().slice(0, 150);
+  if (!cleanText) {
+    return { ok: false, message: "Write a short suggestion first." };
+  }
+  const session = await ensureAnonymousSession();
+  if (!session || !session.ok || !db) {
+    return { ok: false, message: (session && session.message) || "Could not connect right now." };
+  }
+  const safeName = sanitizeName(name !== undefined ? name : getLocalAvatarProfile().name);
+  const rawVer = String(appVersion || "").trim();
+  const safeVer = /^v\d{1,5}$/.test(rawVer) ? rawVer : "v0";
+  try {
+    await setDoc(doc(collection(db, "suggestions")), {
+      uid: session.uid,
+      name: safeName,
+      text: cleanText,
+      appVersion: safeVer,
+      status: "new",
+      createdAt: serverTimestamp()
+    });
+    return { ok: true, uid: session.uid };
+  } catch (_) {
+    return { ok: false, message: "Couldn't send right now — please try again." };
+  }
+}
+
 function timestampMs(ts) {
   return (ts && typeof ts.toMillis === "function") ? ts.toMillis() : 0;
 }
@@ -2030,7 +2060,8 @@ window.LiveParty = {
   resolveDailyEntriesWithProfiles,
   submitDailyScore,
   fetchDailyLeaderboard,
-  saveCloudBackup
+  saveCloudBackup,
+  submitSuggestion
 };
 try { window.dispatchEvent(new Event("poggle:liveparty-ready")); } catch (_) {}
 

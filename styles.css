@@ -1614,6 +1614,65 @@
       opacity: 0.85;
       cursor: wait;
     }
+    .suggestion-textarea {
+      width: 100%;
+      display: block;
+      resize: none;
+      border-radius: 0.75rem;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      background: #1c0638;
+      padding: 9px 11px;
+      font-size: 16px;
+      line-height: 1.35;
+      font-weight: 600;
+      color: #ffffff;
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .suggestion-textarea::placeholder {
+      color: rgba(255, 255, 255, 0.42);
+      font-weight: 600;
+    }
+    .suggestion-textarea:focus {
+      outline: none;
+      border-color: #ffe600;
+      box-shadow: 0 0 0 2px rgba(255, 230, 0, 0.22);
+    }
+    .suggestion-send-btn {
+      appearance: none;
+      -webkit-appearance: none;
+      min-height: 38px;
+      min-width: 78px;
+      padding: 0 16px;
+      border-radius: 0.75rem;
+      border: 2px solid #170838;
+      background: #ffe600;
+      color: #170838;
+      font-size: 0.8rem;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      box-shadow: 0 3px 0 #170838;
+      cursor: pointer;
+      touch-action: manipulation;
+      flex-shrink: 0;
+      transition: transform 120ms ease, filter 120ms ease, opacity 120ms ease;
+    }
+    .suggestion-send-btn:hover:not(:disabled) {
+      filter: brightness(1.06);
+    }
+    .suggestion-send-btn:active:not(:disabled) {
+      transform: translateY(1px) scale(0.97);
+    }
+    .suggestion-send-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    .suggestion-counter-warn {
+      color: #ffe600 !important;
+    }
+    .suggestion-counter-max {
+      color: #ff6b9d !important;
+    }
     @media (prefers-reduced-motion: reduce) {
       .btn-spinner {
         animation-duration: 1.8s;

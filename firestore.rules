@@ -157,6 +157,11 @@ rules_version = '2';
 //   - update: Owner only, valid 6-field schema, uid immutable, updatedAt == request.time
 //   - delete: Denied (false)
 //
+// /suggestions/{suggestionId}
+//   - get/list:      Denied (false — admin-only read via console/REST)
+//   - create:        Authenticated, valid 5-field schema (uid == request.auth.uid, text 1..150 chars non-blank), createdAt == request.time
+//   - update/delete: Denied (false)
+//
 // Default: Deny all other paths.
 // ===============================================================
 
@@ -295,6 +300,29 @@ service cloud.firestore {
         && data.payloadJson[0:1] == '{'
         && isValidSaveSummary(data.summary)
         && data.updatedAt is timestamp;
+    }
+
+    function isValidSuggestion(data, playerUid) {
+      return data.keys().hasAll([
+          'uid', 'name', 'text', 'appVersion', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'text', 'appVersion', 'status', 'createdAt'
+        ])
+        && data.uid is string
+        && data.uid == playerUid
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.name is string
+        && data.name.matches('^[ !#$%()*+,./0-9:;=?@_a-zA-Z{|}~-]{1,10}$')
+        && data.name.trim().size() >= 1
+        && data.text is string
+        && data.text.size() >= 1 && data.text.size() <= 150
+        && data.text.trim().size() >= 1
+        && data.appVersion is string
+        && data.appVersion.matches('^v[0-9]{1,5}$')
+        && data.status is string
+        && data.status == 'new'
+        && data.createdAt is timestamp;
     }
 
     function isSubmitWindowOpen(room) {
@@ -830,6 +858,16 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
 
       allow delete: if false;
+    }
+
+    match /suggestions/{suggestionId} {
+      allow get, list: if false;
+
+      allow create: if isAuthenticated()
+        && isValidSuggestion(request.resource.data, request.auth.uid)
+        && request.resource.data.createdAt == request.time;
+
+      allow update, delete: if false;
     }
 
     match /{document=**} {

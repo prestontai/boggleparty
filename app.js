@@ -2108,7 +2108,100 @@
       startRound(false);
     });
 
+    const initSuggestionBox = (() => {
+      const SUGGESTION_MAX_CHARS = 150;
+      const SUGGESTION_COOLDOWN_MS = 15000;
+      const input = document.getElementById("suggestionInput");
+      const counter = document.getElementById("suggestionCharCount");
+      const statusEl = document.getElementById("suggestionStatus");
+      const sendBtn = document.getElementById("btnSendSuggestion");
+      let sending = false;
+      let lastSentAt = 0;
+
+      function setStatus(msg, cls = "text-slate-300") {
+        if (!statusEl) return;
+        statusEl.textContent = msg;
+        statusEl.className = `text-[11px] font-bold truncate min-w-0 ${cls}`;
+      }
+
+      function syncUi() {
+        if (!input || !counter || !sendBtn) return;
+        if (input.value.length > SUGGESTION_MAX_CHARS) {
+          input.value = input.value.slice(0, SUGGESTION_MAX_CHARS);
+        }
+        const len = input.value.length;
+        counter.textContent = `${len} / ${SUGGESTION_MAX_CHARS}`;
+        counter.classList.toggle("suggestion-counter-warn", len >= 120 && len < SUGGESTION_MAX_CHARS);
+        counter.classList.toggle("suggestion-counter-max", len >= SUGGESTION_MAX_CHARS);
+        sendBtn.disabled = sending || input.value.trim().length < 1;
+      }
+
+      if (input) {
+        input.addEventListener("input", () => {
+          if (statusEl && statusEl.textContent && !sending) setStatus("");
+          syncUi();
+        });
+      }
+      if (sendBtn && input) {
+        sendBtn.addEventListener("click", async () => {
+          if (sending) return;
+          const clean = input.value.trim();
+          if (!clean) {
+            syncUi();
+            return;
+          }
+          if (lastSentAt > 0 && Date.now() - lastSentAt < SUGGESTION_COOLDOWN_MS) {
+            setStatus("Please wait a few seconds before sending another.", "text-[#ffe600]");
+            return;
+          }
+          if (!window.LiveParty || typeof window.LiveParty.submitSuggestion !== "function") {
+            setStatus("Still connecting — try again in a moment.", "text-rose-300");
+            return;
+          }
+          sending = true;
+          input.disabled = true;
+          sendBtn.disabled = true;
+          sendBtn.innerHTML = '<span class="inline-flex items-center justify-center gap-1.5"><span class="btn-spinner" aria-hidden="true"></span><span>Sending…</span></span>';
+          setStatus("");
+          try {
+            const name = (typeof AvatarStore !== "undefined" && typeof AvatarStore.getNickname === "function")
+              ? AvatarStore.getNickname()
+              : "You";
+            const res = await window.LiveParty.submitSuggestion({
+              text: clean,
+              name,
+              appVersion: typeof APP_VERSION === "string" ? APP_VERSION : "v0"
+            });
+            if (res && res.ok) {
+              input.value = "";
+              lastSentAt = Date.now();
+              if (typeof AudioEngine !== "undefined") AudioEngine.wordValid(4);
+              if (typeof HapticsEngine !== "undefined") HapticsEngine.trigger("valid");
+              setStatus("✓ Sent! Thanks for the feedback.", "text-[#32f58c]");
+            } else {
+              setStatus((res && res.message) || "Couldn't send — check connection.", "text-rose-300");
+            }
+          } catch (_) {
+            setStatus("Couldn't send — check connection.", "text-rose-300");
+          } finally {
+            sending = false;
+            input.disabled = false;
+            sendBtn.textContent = "Send";
+            syncUi();
+          }
+        });
+      }
+
+      return {
+        onOpen() {
+          if (!sending) setStatus("");
+          syncUi();
+        }
+      };
+    })();
+
     document.getElementById("btnOpenHelp").addEventListener("click", () => {
+      initSuggestionBox.onOpen();
       document.getElementById("helpModal").classList.remove("hidden");
     });
     document.getElementById("btnCloseHelp").addEventListener("click", () => {
@@ -2635,10 +2728,18 @@
     // LiveRoomController extracted to live-room.js
 
     // Curated Patch Notes & Version Badge in Settings
-    const APP_VERSION = "v97";
+    const APP_VERSION = "v98";
     const PATCH_SEEN_KEY = "poggle_last_seen_version_v1";
     const MAX_PATCH_NOTES = 5;
     const PATCH_NOTES = [
+      {
+        version: "v98",
+        date: "Dec 25, 2026",
+        title: "Suggestion Box in Rules & Tips",
+        items: [
+          "Added a 150-character Suggestion Box at the bottom of Rules & Tips so players can send ideas, bug reports, or feature requests directly from the app"
+        ]
+      },
       {
         version: "v97",
         date: "Dec 25, 2026",

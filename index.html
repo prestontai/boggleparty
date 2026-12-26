@@ -34,14 +34,14 @@
   <meta name="twitter:image" content="https://prestontai.github.io/poggleparty/icons/og-card-v2.jpg" />
   <meta name="twitter:image:alt" content="Poggle Party 4x4 word-hunting board spelling POGGLE, PARTY, and FAST" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./tailwind.css?v=v97" />
+  <link rel="stylesheet" href="./tailwind.css?v=v98" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800;900&family=Inter:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=v97" />
+  <link rel="stylesheet" href="./styles.css?v=v98" />
   <script>
     document.documentElement.classList.add("app-booting");
     setTimeout(function () { document.documentElement.classList.remove("app-booting"); }, 1200);
@@ -686,6 +686,26 @@
               <li><b>Rapid Streaks:</b> Land 3–7+ words within 0.75s of each other for escalating British voiceover callouts (audio only, no score effect).</li>
             </ul>
           </div>
+
+          <div id="suggestionBoxCard" class="rounded-xl border border-[#ffe600]/35 bg-[#170b42]/80 p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-extrabold text-[#ffe600]">💡 Suggestion Box</div>
+              <span id="suggestionCharCount" class="text-[10px] font-extrabold tabular-nums text-purple-200/75">0 / 150</span>
+            </div>
+            <p class="text-[11px] text-slate-300 leading-snug">Got an idea, bug report, or feature request? Drop a quick note below.</p>
+            <textarea
+              id="suggestionInput"
+              rows="5"
+              maxlength="150"
+              placeholder="Share a suggestion (max 150 characters)…"
+              aria-label="Suggestion text (max 150 characters)"
+              class="suggestion-textarea"
+            ></textarea>
+            <div class="flex items-center justify-between gap-2">
+              <span id="suggestionStatus" aria-live="polite" class="text-[11px] font-bold text-slate-300 truncate min-w-0"></span>
+              <button id="btnSendSuggestion" type="button" disabled class="suggestion-send-btn">Send</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -807,7 +827,7 @@
             <span class="flex items-center gap-1.5">
               <span>📋</span>
               <span>What's New</span>
-              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v97</span>
+              <span id="settingsVersionBadge" class="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#ffe600]">v98</span>
               <span id="patchNotesNewBadge" class="hidden rounded-md bg-[#32f58c] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#170838]">NEW</span>
             </span>
             <span id="patchNotesChev" class="text-[11px] opacity-80 transition-transform duration-200">▾</span>
@@ -981,16 +1001,16 @@
       </div>
     </div>
 
-  <script src="./data.js?v=v97"></script>
-  <script src="./audio.js?v=v97"></script>
-  <script src="./avatars.js?v=v97"></script>
-  <script src="./qr.js?v=v97"></script>
-  <script src="./engine.js?v=v97"></script>
-  <script src="./storage.js?v=v97"></script>
-  <script src="./themes.js?v=v97"></script>
-  <script src="./live-room.js?v=v97"></script>
-  <script src="./scoreboard.js?v=v97"></script>
-  <script src="./app.js?v=v97"></script>
-  <script type="module" src="./multiplayer.js?v=v97"></script>
+  <script src="./data.js?v=v98"></script>
+  <script src="./audio.js?v=v98"></script>
+  <script src="./avatars.js?v=v98"></script>
+  <script src="./qr.js?v=v98"></script>
+  <script src="./engine.js?v=v98"></script>
+  <script src="./storage.js?v=v98"></script>
+  <script src="./themes.js?v=v98"></script>
+  <script src="./live-room.js?v=v98"></script>
+  <script src="./scoreboard.js?v=v98"></script>
+  <script src="./app.js?v=v98"></script>
+  <script type="module" src="./multiplayer.js?v=v98"></script>
 </body>
 </html>
